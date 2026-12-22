@@ -1,0 +1,113 @@
+# Runs chosen basics-gate checks off-screen on a GitHub Windows runner, against the fake server only, for when no PC is on. It builds the
+# dev app first (the gate's dev checks need it). The whole gate still needs the build PC. The pictures are in the run's "offscreen"
+# artifact, and small copies are in the log ("Pictures in the log"), which a cloud session can read when it can't fetch an artifact.
+name: Off-screen checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      checks:
+        description: "Gate check ids, comma-separated (tools/gate/manifest)"
+        required: true
+        default: playback121
+      themes:
+        description: "Themes, comma-separated"
+        required: true
+        default: DriveIn,Cinematic,Editorial,Classic
+      mode:
+        description: "Dark or Light"
+        required: true
+        default: Dark
+  push:
+    branches: ["claude/**"]
+    paths:
+      - .github/workflows/offscreen.yml
+      - tools/gate/checks/7-playback121.ps1
+
+permissions:
+  contents: read
+
+concurrency:
+  group: offscreen-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LIBMPV_FROM: "1.20.0"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  offscreen:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: libmpv from the last release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "Nixie-$env:LIBMPV_FROM-win-x64.zip"
+          $dir = "$env:RUNNER_TEMP\last"; New-Item -ItemType Directory $dir | Out-Null
+          gh release download "v$env:LIBMPV_FROM" -R $env:GITHUB_REPOSITORY -p $name -p "$name.sha256" -D $dir
+          if ($LASTEXITCODE) { throw 'no release zip' }
+          $want = ((Get-Content "$dir\$name.sha256") -split ' ')[0]
+          if ((Get-FileHash "$dir\$name").Hash -ne $want) { throw 'the release zip does not match its .sha256' }
+          Expand-Archive "$dir\$name" "$dir\x"
+          "LIBMPV_DIR=$dir\x\Nixie-$env:LIBMPV_FROM-win-x64\app\libmpv" >> $env:GITHUB_ENV
+      - name: mpv, for the test video
+        shell: pwsh
+        run: winget install --id mpv-player.mpv-CI.MSVC -e --accept-source-agreements --accept-package-agreements --disable-interactivity
+      - name: Build the app
+        shell: pwsh
+        run: dotnet build ui\FluentFin.sln -c Debug -p:Platform=x64 "-p:LibmpvDir=$env:LIBMPV_DIR" -v:minimal -nologo
+      # the runner's display is 1024 x 768: the window opens as on a 1600 x 1000 one (HarnessMonitor.cs)
+      - name: The checks
+        shell: powershell
+        env:
+          CHECKS: ${{ inputs.checks || 'playback121' }}
+          THEMES: ${{ inputs.themes || 'DriveIn,Cinematic,Editorial,Classic' }}
+          MODE: ${{ inputs.mode || 'Dark' }}
+        run: |
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
+          py -3 -m venv "$env:RUNNER_TEMP\venv"
+          $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
+          & $py -m pip install --quiet -e "backend[all]"
+          $exe = (Get-ChildItem ui\FluentFin\bin\x64\Debug -Recurse -Filter Nixie.exe | Select-Object -First 1).FullName
+          .\tools\gate\run-gate.ps1 -Exe $exe -Out "$env:RUNNER_TEMP\gate" -Python $py -Checks ($env:CHECKS -split ',') -Themes ($env:THEMES -split ',') -Parallel 2 -JobEnv NIXIE_HARNESS_MONITOR=1600x1000,NIXIE_THEME=$env:MODE
+          $code = $LASTEXITCODE
+          foreach ($f in Get-ChildItem "$env:RUNNER_TEMP\gate" -Recurse -Filter result.json) {
+            foreach ($c in (Get-Content $f.FullName -Raw -Encoding utf8 | ConvertFrom-Json).checks.PSObject.Properties) {
+              "$(if ($c.Value.ok) { 'ok  ' } else { 'FAIL' }) [$($f.Directory.Name)] $($c.Name): $($c.Value.detail)"
+            }
+          }
+          exit $code
+      - name: Pictures in the log
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $codec = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+          $q = New-Object Drawing.Imaging.EncoderParameters 1
+          $q.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), 72L
+          foreach ($f in @(Get-ChildItem "$env:RUNNER_TEMP\gate" -Recurse -Filter *.png | Where-Object { $_.Directory.Name -eq 'shots' } | Sort-Object FullName | Select-Object -First 40)) {
+            $img = [Drawing.Image]::FromFile($f.FullName)
+            $w = [Math]::Min(1280, $img.Width); $h = [int]($img.Height * $w / $img.Width)
+            $small = New-Object Drawing.Bitmap $img, $w, $h
+            $m = New-Object IO.MemoryStream; $small.Save($m, $codec, $q)
+            $text = [Convert]::ToBase64String($m.ToArray())
+            "PICTURE $($f.FullName.Substring("$env:RUNNER_TEMP\gate".Length + 1) -replace '\\', '/')"
+            for ($i = 0; $i -lt $text.Length; $i += 4000) { "PIC " + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+            'PICTURE END'
+            $img.Dispose(); $small.Dispose()
+          }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: offscreen
+          path: |
+            ${{ runner.temp }}/gate/**/*.png
+            ${{ runner.temp }}/gate/**/*.json
+            ${{ runner.temp }}/gate/**/*.log

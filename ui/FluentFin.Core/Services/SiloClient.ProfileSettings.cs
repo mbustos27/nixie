@@ -14,8 +14,8 @@ public sealed record SiloSettingsSaved(SiloProfileValues Taken, SiloProfileValue
 
 /// <summary>
 /// Nixie 1.16 (Silo, your way): the signed-in Silo profile's own playback settings, read from Silo and saved there, so they follow the profile
-/// to its other apps; with a choice for this PC only on top (<see cref="SiloProfileSettings.Resolve"/>). Not used by Settings or the players
-/// yet: those still read <see cref="SiloClient.GetCurrentUser"/>'s, kept on this PC.
+/// to its other apps; with a choice for this PC only on top (<see cref="SiloProfileSettings.Resolve"/>). Settings &gt; Playback shows and changes
+/// them (1.21), and the players follow what is in force (<see cref="SessionInfo.CurrentUser"/>'s configuration, <see cref="SiloTrackChoice"/>).
 /// </summary>
 public interface ISiloProfileSettings
 {
@@ -33,6 +33,23 @@ public interface ISiloProfileSettings
 	/// couldn't be kept.
 	/// </summary>
 	bool KeepOnThisPc(SiloProfileValues values);
+
+	/// <summary>
+	/// The settings in force from what this PC keeps, with nothing asked of Silo. <paramref name="copyIsFresh"/>: the copy is what Silo just
+	/// answered, so its values are said to be Silo's. Null with no native sign-in.
+	/// </summary>
+	SiloResolvedSettings? KeptProfileSettings(bool copyIsFresh);
+}
+
+/// <summary>Nixie 1.21: the profile settings of the client in use, through the app's router; null for a Jellyfin server or before a native sign-in.</summary>
+public static class SiloProfileSettingsOf
+{
+	public static ISiloProfileSettings? Client(Contracts.Services.IJellyfinClient? client) => (client is ServerClient router ? router.Active : client) switch
+	{
+		SiloClient silo => silo.HomeSession is not null ? silo : null,
+		ISiloProfileSettings own => own,
+		_ => null,
+	};
 }
 
 public sealed partial class SiloClient : ISiloProfileSettings
@@ -60,7 +77,51 @@ public sealed partial class SiloClient : ISiloProfileSettings
 			store.Change(key, kept => kept with { Copy = silo }); // only a read that answered replaces the copy
 		}
 
-		return SiloProfileSettings.Resolve(store.InForce(key), silo);
+		return Follow(SiloProfileSettings.Resolve(store.InForce(key), silo));
+	}
+
+	public SiloResolvedSettings? KeptProfileSettings(bool copyIsFresh) =>
+		HomeSession is not null && ProfileSettings?.InForce(SessionKey) is { } kept ? SiloProfileSettings.Resolve(kept, copyIsFresh ? kept.Copy : null) : null;
+
+	// the players read the session's copy (PlaybackPreferences): it follows every read and change
+	private SiloResolvedSettings Follow(SiloResolvedSettings now)
+	{
+		if (SessionInfo.CurrentUser is { } user && user.Id == UserId)
+		{
+			user.Configuration = now.ToConfiguration();
+		}
+
+		return now;
+	}
+
+	/// <summary>How long after a sign-in the profile's settings are read (design rule 1: never beside the first screen's own reads).</summary>
+	internal TimeSpan ProfileSettingsAfter { get; set; } = TimeSpan.FromSeconds(5);
+
+	// what this PC keeps is in force from the sign-in on, and Silo's answer follows in the background: a change made in another Silo app
+	// reaches the players without Settings being opened. Never throws
+	private async Task BeginProfileSettingsAsync()
+	{
+		if (KeptProfileSettings(copyIsFresh: false) is not { } kept)
+		{
+			return;
+		}
+
+		Follow(kept);
+		var key = SessionKey;
+		await Task.Delay(ProfileSettingsAfter).ConfigureAwait(false);
+		if (key != SessionKey)
+		{
+			return;
+		}
+
+		try
+		{
+			await ReadProfileSettingsAsync().ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			HomeFailed("the profile's settings", ex);
+		}
 	}
 
 	public async Task<SiloSettingsSaved?> SaveProfileSettingsAsync(SiloProfileValues change, CancellationToken cancellationToken = default)
@@ -112,13 +173,19 @@ public sealed partial class SiloClient : ISiloProfileSettings
 			store.Change(key, was => was with { Copy = silo });
 		}
 
-		return key != SessionKey ? null : new SiloSettingsSaved(taken, change.Without(taken), SiloProfileSettings.Resolve(store.InForce(key), silo), kept);
+		return key != SessionKey ? null : new SiloSettingsSaved(taken, change.Without(taken), Follow(SiloProfileSettings.Resolve(store.InForce(key), silo)), kept);
 	}
 
 	public bool KeepOnThisPc(SiloProfileValues values)
 	{
 		ArgumentNullException.ThrowIfNull(values);
-		return HomeSession is not null && ProfileSettings is { } store && store.Change(SessionKey, kept => kept with { ThisPc = values });
+		if (HomeSession is null || ProfileSettings is not { } store || !store.Change(SessionKey, kept => kept with { ThisPc = values }))
+		{
+			return false;
+		}
+
+		Follow(SiloProfileSettings.Resolve(store.InForce(SessionKey), null));
+		return true;
 	}
 
 	private async Task<SiloProfileValues?> ReadEffectiveAsync(ISiloHomeSession session, CancellationToken cancellationToken)

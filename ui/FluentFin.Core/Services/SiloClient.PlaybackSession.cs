@@ -55,7 +55,7 @@ public sealed partial class SiloClient
 	internal SiloPlays BeginPlayback(ISiloTransport transport)
 	{
 		ArgumentNullException.ThrowIfNull(transport);
-		var plays = new SiloPlays(new SiloPlayback(transport, _logger), AppVersion.Current, _logger) { ContentIdOf = PlayContentIdOf };
+		var plays = new SiloPlays(new SiloPlayback(transport, _logger), AppVersion.Current, _logger) { ContentIdOf = PlayContentIdOf, Preferences = () => KeptProfileSettings(copyIsFresh: true) };
 		SiloPlays? before;
 		lock (_playsLock)
 		{

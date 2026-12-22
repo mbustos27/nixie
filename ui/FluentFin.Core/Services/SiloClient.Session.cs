@@ -1,5 +1,6 @@
 using System.Text.Json;
 using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Settings;
 using Jellyfin.Sdk.Generated.Models;
 using Microsoft.Extensions.Logging;
 
@@ -141,6 +142,7 @@ public sealed partial class SiloClient
 		RetryAfterHeader.Forget();
 		SignInState.SignedIn();
 		_logger.LogInformation("[silo] the native client is in use for this sign-in ({Kept})", _sessions?.IsNative(SessionKey) == true ? "its session in place" : "no session yet");
+		_ = BeginProfileSettingsAsync(); // 1.21: the playback settings in force (they waited for Settings to be opened), then Silo's own
 		return Task.CompletedTask;
 	}
 
@@ -173,7 +175,7 @@ public sealed partial class SiloClient
 
 	/// <summary>
 	/// The signed-in profile as the pages know a user (the sign-in's <see cref="UserDto"/>), asked of Silo first (account/me: a session that
-	/// ended shows here, as a Jellyfin server's 401 does), with the playback preferences kept on this PC (Silo keeps none of Nixie's). Null
+	/// ended shows here, as a Jellyfin server's 401 does), with the playback preferences in force from what this PC keeps (<see cref="KeptProfileSettings"/>). Null
 	/// when Silo can't be asked.
 	/// </summary>
 	public async Task<UserDto?> GetCurrentUser()
@@ -200,13 +202,13 @@ public sealed partial class SiloClient
 			Name = me.Name,
 			ServerId = me.ServerId,
 			Policy = me.Policy,
-			Configuration = await ReadPreferencesAsync(),
+			Configuration = (KeptProfileSettings(copyIsFresh: false) ?? SiloProfileSettings.Resolve(SiloKeptSettings.None, null)).ToConfiguration(),
 		};
 	}
 
 	/// <summary>
-	/// The playback preferences (Settings > Playback) of the signed-in profile, kept on this PC (the plan: playback settings stay on this
-	/// PC); the session's copy follows, so the players use them at once. False when they couldn't be written.
+	/// The playback preferences (Settings > Playback) of the signed-in profile, what differs from those in force kept for this PC only (Silo
+	/// isn't told: <see cref="ISiloProfileSettings.SaveProfileSettingsAsync"/>). False when they couldn't be written.
 	/// </summary>
 	public async Task<bool> SaveUserConfiguration(Guid userId, UserConfiguration configuration)
 	{
@@ -216,48 +218,9 @@ public sealed partial class SiloClient
 			return false;
 		}
 
-		var kept = new KeptPreferences(configuration.AudioLanguagePreference, configuration.SubtitleLanguagePreference,
-			configuration.SubtitleMode?.ToString(), configuration.EnableNextEpisodeAutoPlay);
-		try
-		{
-			Directory.CreateDirectory(_preferencesFolder);
-			var path = Path.Combine(_preferencesFolder, SessionKey + ".json");
-			await File.WriteAllTextAsync(path + ".tmp", JsonSerializer.Serialize(kept));
-			File.Move(path + ".tmp", path, overwrite: true);
-			return true;
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-		{
-			_logger.LogWarning("[silo] the playback preferences couldn't be kept on this PC ({Error})", ex.GetType().Name);
-			return false;
-		}
-	}
-
-	private sealed record KeptPreferences(string? Audio, string? Subtitles, string? SubtitleMode, bool? NextEpisode);
-
-	// this profile's preferences as saved on this PC; the defaults (any language, Default subtitles, the next episode plays) when none
-	private async Task<UserConfiguration> ReadPreferencesAsync()
-	{
-		KeptPreferences? kept = null;
-		if (_preferencesFolder is not null && Path.Combine(_preferencesFolder, SessionKey + ".json") is var path && File.Exists(path))
-		{
-			try
-			{
-				kept = JsonSerializer.Deserialize<KeptPreferences>(await File.ReadAllTextAsync(path));
-			}
-			catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
-			{
-				_logger.LogInformation("[silo] the playback preferences kept on this PC couldn't be read ({Error}); the defaults are shown", ex.GetType().Name);
-			}
-		}
-
-		return new UserConfiguration
-		{
-			AudioLanguagePreference = kept?.Audio ?? "",
-			SubtitleLanguagePreference = kept?.Subtitles ?? "",
-			SubtitleMode = Enum.TryParse<UserConfiguration_SubtitleMode>(kept?.SubtitleMode, out var mode) ? mode : UserConfiguration_SubtitleMode.Default,
-			EnableNextEpisodeAutoPlay = kept?.NextEpisode ?? true,
-		};
+		// 1.21: as this PC's own choices, over the Silo profile's (SiloProfileSettings.Resolve): only what differs from what is in force
+		return KeptProfileSettings(copyIsFresh: false) is { } now && KeepOnThisPc(now.ThisPcWith(new SiloProfileValues(configuration.AudioLanguagePreference ?? "",
+			configuration.SubtitleLanguagePreference ?? "", configuration.SubtitleMode ?? now.Values.SubtitleMode, configuration.EnableNextEpisodeAutoPlay ?? now.Values.NextEpisode)));
 	}
 
 	/// <summary>Settings > Quick Connect: another device's code approved with this sign-in (<see cref="ApproveQuickConnect"/>).</summary>

@@ -9,7 +9,8 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
     xmlns:settings="using:FluentFin.Core.Settings"
-    xmlns:ui="using:CommunityToolkit.WinUI">
+    xmlns:ui="using:CommunityToolkit.WinUI"
+    xmlns:vm="using:FluentFin.Core.ViewModels">
     <StackPanel Spacing="4">
         <ctk:SettingsCard
             x:Name="QualityAtHomeCard"
@@ -36,6 +37,51 @@
                 DisplayMemberPath="Name"
                 ItemsSource="{x:Bind settings:PlayerQualitySettings.Choices}"
                 SelectedItem="{x:Bind Settings.SelectedAway, Mode=TwoWay}" />
+        </ctk:SettingsCard>
+        <!--  Nixie 1.21: the connection-speed check (Core.ViewModels.ConnectionSpeedViewModel): a suggestion the user applies, or not  -->
+        <ctk:SettingsCard
+            x:Name="ConnectionSpeedCard"
+            Description="{x:Bind vm:ConnectionSpeedViewModel.Description}"
+            Header="{x:Bind vm:ConnectionSpeedViewModel.Header}"
+            HeaderIcon="{ui:FontIcon Glyph=&#xEC4A;}">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <ProgressRing
+                    x:Name="SpeedCheckRing"
+                    Width="20"
+                    Height="20"
+                    AutomationProperties.Name="Checking the connection"
+                    IsActive="{x:Bind Speed.IsChecking, Mode=OneWay}"
+                    Visibility="{x:Bind Speed.IsChecking, Mode=OneWay}" />
+                <Button
+                    x:Name="SpeedCheckButton"
+                    MinWidth="120"
+                    Command="{x:Bind Speed.CheckCommand}"
+                    Content="{x:Bind Speed.ButtonText, Mode=OneWay}"
+                    Style="{StaticResource NixieCompactButtonStyle}" />
+            </StackPanel>
+        </ctk:SettingsCard>
+        <ctk:SettingsCard
+            x:Name="SpeedResultCard"
+            Description="{x:Bind Speed.ResultDetail, Mode=OneWay}"
+            Header="{x:Bind Speed.ResultTitle, Mode=OneWay}"
+            Visibility="{x:Bind Speed.HasResult, Mode=OneWay}">
+            <StackPanel
+                Orientation="Horizontal"
+                Spacing="8"
+                Visibility="{x:Bind Speed.HasSuggestion, Mode=OneWay}">
+                <Button
+                    x:Name="SpeedUseAtHomeButton"
+                    AutomationProperties.Name="Use the suggested quality at home"
+                    Command="{x:Bind Speed.UseAtHomeCommand}"
+                    Content="Use at home"
+                    Style="{StaticResource NixieCompactButtonStyle}" />
+                <Button
+                    x:Name="SpeedUseAwayButton"
+                    AutomationProperties.Name="Use the suggested quality away from home"
+                    Command="{x:Bind Speed.UseAwayCommand}"
+                    Content="Use away"
+                    Style="{StaticResource NixieCompactButtonStyle}" />
+            </StackPanel>
         </ctk:SettingsCard>
         <ctk:SettingsCard
             x:Name="StatsButtonCard"

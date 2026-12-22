@@ -79,6 +79,7 @@ public sealed partial class PlayerQualitySettings(ISettings settings) : Observab
 	public static System.Text.Json.Nodes.JsonObject DefaultsCommand(ISettings settings) =>
 		QualityChoices.DefaultsCommand(settings.QualityAtHome ?? QualityChoice.Auto, settings.QualityAway ?? QualityChoice.Auto);
 
-	private static QualitySettingChoice Find(QualityChoice? choice) =>
+	/// <summary>The list's entry for a choice (Auto for one it doesn't have).</summary>
+	internal static QualitySettingChoice Find(QualityChoice? choice) =>
 		Choices.FirstOrDefault(c => c.Choice == (choice ?? QualityChoice.Auto)) ?? Choices[0];
 }

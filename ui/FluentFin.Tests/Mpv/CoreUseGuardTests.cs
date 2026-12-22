@@ -3,6 +3,7 @@ using FluentFin.Mpv;
 namespace FluentFin.Tests.Mpv;
 
 /// <summary>Nixie 1.15 review (Major 3): the main core is not destroyed under the frame reader's read of it.</summary>
+[Collection(AloneCollection.Name)] // its close has to start within 150 ms
 public sealed class CoreUseGuardTests
 {
 	[Fact]

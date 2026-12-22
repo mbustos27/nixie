@@ -191,10 +191,10 @@ issues live in [mbustos27/nixie-tv](https://github.com/mbustos27/nixie-tv).
 
 Coming, nothing dated yet:
 
-- **Engine built, no screen yet:** a Silo profile's own settings, a connection-speed check, shuffle, a release calendar and On your
+- **Merged, not released (for 1.21):** Subtitle tools in the player (sync by ear, fix a file that drifts, find other subtitles on
+  Jellyfin), your Silo profile's settings in Nixie's Settings, a connection-speed check, shuffle, a release calendar and On your
   other devices.
-- **Built for 1.21:** Subtitle tools in the player: sync by ear, fix a file that drifts, find other subtitles (Jellyfin).
-- **Planned for Silo:** your profile's own settings and notifications.
+- **Planned for Silo:** more of the profile's settings, and notifications.
 - **Nixie for TV 1.5:** For you on Silo (built, not released).
 - **Idea:** add a friend by link, and suggestions that arrive on their own (off by default).
 

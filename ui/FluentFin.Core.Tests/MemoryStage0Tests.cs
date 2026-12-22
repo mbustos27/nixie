@@ -5,6 +5,7 @@ using FluentFin.Core.SmartCollections;
 namespace FluentFin.Core.Tests;
 
 /// <summary>Nixie 1.16 (optimization, stage 0): the index shares what titles hold alike, and MemoryTrim gives committed memory back.</summary>
+[Collection(TimedAloneCollection.Name)] // process-wide pool and memory, alone
 public class MemoryStage0Tests
 {
 	private static string Title(string name, string genre) =>
@@ -13,6 +14,7 @@ public class MemoryStage0Tests
 	[Fact]
 	public void Titles_loaded_from_a_saved_index_share_their_common_strings_lists_and_people()
 	{
+		IndexPool.Clear(); // the suite's big libraries of unique names can have filled it, and a full pool shares nothing new
 		var a = JsonSerializer.Deserialize<IndexEntry>(Title("One", "Comedy"))!;
 		var b = JsonSerializer.Deserialize<IndexEntry>(Title("Two", "Comedy"))!;
 

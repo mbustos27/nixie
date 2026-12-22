@@ -17,7 +17,8 @@ using Xunit.Abstractions;
 
 namespace FluentFin.Tests.Mpv;
 
-/// <summary>The player page with the mpv player selected. Uses SessionInfo (static), so the tests of this class run one at a time.</summary>
+/// <summary>The player page with the mpv player selected. Uses SessionInfo and SignInState (static), so its tests run one at a time, and never beside the sign-in tests.</summary>
+[Collection(SavedSignInCollection.Name)]
 public sealed partial class VideoPlayerViewModelMpvTests
 {
 	private readonly Mock<IJellyfinClient> _client = new();

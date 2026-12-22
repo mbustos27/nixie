@@ -42,4 +42,19 @@ public sealed partial class SiloPlaybackReviewTests
 		Assert.Contains("file_id=13", described, StringComparison.Ordinal);
 	}
 
+
+	[Fact]
+	public async Task ThisPcsOwnLanguages_StartThePlay_AndThePlansSubtitlesAreHidden_WhenTheyAreOff()
+	{
+		// 1.21 (Silo, your way): "Only on this PC" in Settings reaches Silo as the start's own tracks
+		var rig = Make();
+		rig.Plays.Preferences = () => FluentFin.Core.Settings.SiloProfileSettings.Resolve(
+			new FluentFin.Core.Settings.SiloKeptSettings(new FluentFin.Core.Settings.SiloProfileValues("fre", SubtitleMode: UserConfiguration_SubtitleMode.None), null), null);
+		var parts = await rig.Plays.PartsAsync(SiloPlaybackFake.Item, new SiloPlayOptions());
+		Assert.Equal((1, null, true), (parts.Audio?.Index, parts.Subtitle, parts.SubtitlesOff));
+
+		rig.Plays.Preferences = () => null;
+		var silos = await rig.Plays.PartsAsync(SiloPlaybackFake.Item, new SiloPlayOptions());
+		Assert.Equal((null, null, false), (silos.Audio, silos.Subtitle, silos.SubtitlesOff));
+	}
 }

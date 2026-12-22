@@ -21,6 +21,14 @@ internal static class IndexPool
 	/// <summary>How many values the pool holds (tests).</summary>
 	internal static int Count => Strings.Count + Lists.Count + People.Count;
 
+	/// <summary>Empties the pool (tests): what is already shared stays as it is, new values are pooled again.</summary>
+	internal static void Clear()
+	{
+		Strings.Clear();
+		Lists.Clear();
+		People.Clear();
+	}
+
 	public static string? Of(string? value)
 	{
 		if (value is null || value.Length == 0 || value.Length > MaxLength)

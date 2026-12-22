@@ -227,7 +227,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   checks off.
 - **Settings in titled groups,** Appearance first and About last, with **Find a setting** (1.13) at the top: type a
   word and only the settings that have it show. Audio and subtitle language are your Jellyfin user
-  settings; the skip prompt and wheel volume are kept on this PC. **Settings → About** has the version and the
+  settings. On Silo (1.21) each says where its value comes from: this PC, your Silo profile or the default; a change stays on
+  this PC until **Save to Silo profile**. The skip prompt and wheel volume are kept on this PC. **Settings → About** has the version and the
   license, Keyboard shortcuts, Report a problem and Contribute; **Settings → Integrations** opens Jellyseerr.
 - **Server administration that asks first.** Restart, Shut down and every delete ask by name before they act.
 - **Item menus that only offer what works.** The More menu lists only entries that do something; the editing tools
@@ -247,6 +248,8 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - Item pages offer "Resume at…" and "Play from start".
   - Long text wraps, with Show more.
   - Colors follow high-contrast themes.
+- **Check speed** (1.21), in **Settings → Playback**: measures the connection to the server for up to 12 seconds and suggests a
+  quality. It changes nothing until you press **Use at home** or **Use away**.
 - **Memory you can limit** (1.17), in **Settings → Memory**. **Memory limit** is the size Nixie tidies up to: Auto (an eighth of
   this PC's memory, from 512 MB to 2 GB), 512 MB, 1 GB, 2 GB or No limit. It is a goal: nothing is closed or paused to meet it.
   **Video buffer** keeps up to 150 MB of the video ahead, or 75 MB with Small, from the next video on. With 25,000 titles,
