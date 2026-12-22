@@ -265,17 +265,27 @@ internal sealed class RelayPeer : IDisposable
 
 	public void Dispose()
 	{
-		if (Interlocked.Exchange(ref _ended, 1) == 0 && FriendName is not null && _socket is not null)
+		if (Interlocked.Exchange(ref _ended, 1) == 0 && FriendName is not null && _socket is { } socket)
 		{
-			try
+			// 1.23: a party that is on is left with a word, so the friend is told at once and not after 45 s of silence. Never waited for here: Leave runs
+			// on the window's thread inside the party's lock, and a stalled socket would hold both for as long as the word is given
+			_ = Task.Run(async () =>
 			{
-				// 1.23: a party that is on is left with a word, so the friend is told at once and not after 45 s of silence. Brief: the room passes it on or it doesn't
-				SendAsync(LinkWire.Bye()).Wait(ByeWait);
-			}
-			catch (Exception)
-			{
-				// the socket went first: the friend's side waits out the silence, as before
-			}
+				try
+				{
+					await SendAsync(LinkWire.Bye()).WaitAsync(ByeWait).ConfigureAwait(false);
+				}
+				catch (Exception)
+				{
+					// the socket went first, or stalls: the friend's side waits out the silence, as before
+				}
+				finally
+				{
+					_stop.Cancel();
+					socket.Dispose();
+				}
+			});
+			return;
 		}
 
 		_stop.Cancel();

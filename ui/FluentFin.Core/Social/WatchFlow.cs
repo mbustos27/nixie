@@ -694,8 +694,13 @@ public sealed class WatchFlow : IDisposable
 	{
 		try
 		{
+			var inRoom = _session is { IsConnected: true, IsRelayed: true };
 			_session.Leave(null);
 			await _inbox.FlushAsync(within ?? TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+			if (inRoom)
+			{
+				await Task.Delay(Relay.RelayPeer.ByeWait).ConfigureAwait(false); // the room's goodbye is sent behind Leave's back: it gets its moment before the process goes
+			}
 		}
 		catch (Exception ex) when (ex is not OutOfMemoryException)
 		{

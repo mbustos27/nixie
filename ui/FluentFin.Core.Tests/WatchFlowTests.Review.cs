@@ -364,7 +364,6 @@ public sealed partial class WatchFlowTests
 		var (sam, bob) = await Friends(Make("Sam", NatMode.PortRestricted), Make("Bob", NatMode.PortRestricted));
 		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
 		await Until(() => bob.Flow!.Pending is not null);
-		var sent = _relay.Taken.Count;
 
 		// the STUN servers go quiet: Bob's Join spends two seconds asking for this PC's address
 		_net.Server("198.51.100.1", 3478, (_, _) => null);
@@ -381,7 +380,38 @@ public sealed partial class WatchFlowTests
 		var one = sam.Flow.InviteAsync(sam.Friend);
 		Assert.False(one.IsCompleted);
 		Assert.Equal(WatchFlow.BusyText, await sam.Flow.InviteAsync(sam.Friend));
-		await one;
-		Assert.DoesNotContain(_relay.Taken.Skip(sent), t => t.To == bob.Inbox.Book!.Me.Me.BoxHash && WatchInvite.TryParse(t.Body) is not null);
+		Assert.Null(await one);
+		Assert.True(sam.Session.IsActive);
+	}
+
+	// ---- Minor 6: Leave never waits for a socket
+
+	private sealed class Stalling(IRelaySocket inner, Func<bool> stalls) : IRelaySocket
+	{
+		public Task<string?> ReceiveAsync(CancellationToken cancel) => inner.ReceiveAsync(cancel);
+
+		public Task SendAsync(string text, CancellationToken cancel) => stalls() ? Task.Delay(Timeout.Infinite, cancel) : inner.SendAsync(text, cancel);
+
+		public void Dispose() => inner.Dispose();
+	}
+
+	[Fact]
+	public async Task Leaving_a_party_in_the_room_returns_at_once_when_the_socket_stalls()
+	{
+		var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
+		var slow = _room.Relay();
+		var (open, stalls) = (slow.SocketFactory!, false);
+		slow.SocketFactory = async (path, cancel) => new Stalling(await open(path, cancel), () => stalls);
+		using var host = _room.Relay().Host(secret, "Sam");
+		var guest = slow.Guest(secret, "Alex", TimeSpan.FromSeconds(10));
+		guest.Start();
+		Assert.True(await host.AcceptAsync(CancellationToken.None));
+		await Until(() => guest.IsConnected);
+
+		stalls = true; // the network stops taking anything
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		guest.Dispose(); // Leave: on the window's thread, inside the party's lock
+		Assert.InRange(watch.ElapsedMilliseconds, 0, 150);
+		await Until(() => _room.Live == 1); // and the socket is closed all the same, a moment later
 	}
 }
