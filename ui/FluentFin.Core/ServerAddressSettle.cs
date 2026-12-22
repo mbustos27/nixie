@@ -38,30 +38,30 @@ public static class ServerAddressSettle
 	/// <summary>This address is asked again (a sign-in there was just answered with a redirect).</summary>
 	public static void Forget(string url) => s_direct.TryRemove(url.TrimEnd('/'), out _);
 
-	// ---- the words (every one says that nothing was sent, and what the person can do on this PC)
+	// ---- the words (the coordinator's, 2026-12-22: short and exact; addresses in full; the app's name from AppIdentity)
 
 	/// <summary>Another host. Not called the server's new address: it may be a sign-in portal or any other site.</summary>
 	public static string AnotherSite(string from, string to) =>
-		$"{from} leads to another site ({to}). Nixie didn't follow it, so nothing was sent there. If the server has a new address, enter that on the server list.";
+		$"{from} leads to another site, {to}. {AppIdentity.Name} didn't send your sign-in there. If the server moved, enter its new address on the server list.";
 
 	/// <summary>The same host on another port, without encryption: it may well be the server; the person decides, by entering it.</summary>
 	public static string AnswersAt(string from, string to) =>
-		$"This server answers at {to}, not at {from}. Nixie sent nothing there. To use that address, enter it on the server list.";
+		$"This server is at {to} now. Enter that address on the server list to use it.";
 
 	public static string LessSecure(string from, string to) =>
-		$"{from} leads from a secure address to one without encryption ({to}). Nixie didn't follow it, so nothing was sent there. Try again later; if it keeps happening, the server's owner may need to know.";
+		$"{from} leads to {to}, which isn't encrypted. {AppIdentity.Name} didn't send your sign-in.";
 
 	/// <summary>The address says "go to https", and the https address did not answer (no answer, time, a certificate problem).</summary>
 	public static string SecureAddressSilent(string from, string to) =>
-		$"{from} now leads to {to}, but that address didn't answer safely. Nixie sent nothing to either. Try again later; if it keeps happening, the server's owner may need to know.";
+		$"{from} leads to {to}, but the secure connection failed. {AppIdentity.Name} didn't send your sign-in. Try again later.";
 
 	/// <summary>The https address answered, but not as a Jellyfin server.</summary>
 	public static string SecureAddressNotAServer(string from, string to) =>
-		$"{from} now leads to {to}, but no Jellyfin server answered there. Nixie sent nothing to either. Try again later; if it keeps happening, the server's owner may need to know.";
+		$"{from} leads to {to}, but no Jellyfin server answered there. {AppIdentity.Name} didn't send your sign-in. Try again later.";
 
 	/// <summary>The https address answered as another server than the saved one.</summary>
 	public static string SecureAddressAnotherServer(string from, string to) =>
-		$"{from} now leads to {to}, where a different server answers. Nixie sent nothing to either. If that is the server you want, add it on the server list.";
+		$"{from} leads to {to}, which is a different server. {AppIdentity.Name} didn't send your sign-in. To use that one, add it on the server list.";
 
 	private static bool IsRedirect(int status) => status is 301 or 302 or 303 or 307 or 308;
 

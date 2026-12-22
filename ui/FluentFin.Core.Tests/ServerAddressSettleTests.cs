@@ -144,7 +144,7 @@ public sealed class ServerAddressSettleTests
 
 		var settled = await ServerAddressSettle.SettleAsync("http://192.0.2.20:8096", network: network);
 
-		Assert.Equal("This server answers at http://192.0.2.20:9000, not at http://192.0.2.20:8096. Nixie sent nothing there. To use that address, enter it on the server list.", settled.Refused);
+		Assert.Equal("This server is at http://192.0.2.20:9000 now. Enter that address on the server list to use it.", settled.Refused);
 		Assert.Equal("http://192.0.2.20:8096", settled.Url);
 		Assert.Single(network.Asked);
 		NothingSecret(network, "192.0.2.20:8096");
@@ -174,7 +174,7 @@ public sealed class ServerAddressSettleTests
 
 		var settled = await ServerAddressSettle.SettleAsync(typed, network: network);
 
-		Assert.Equal($"{typed} leads to another site ({named}). Nixie didn't follow it, so nothing was sent there. If the server has a new address, enter that on the server list.", settled.Refused);
+		Assert.Equal($"{typed} leads to another site, {named}. Nixie didn't send your sign-in there. If the server moved, enter its new address on the server list.", settled.Refused);
 		Assert.Equal(typed, settled.Url);
 		Assert.Single(network.Asked);
 		NothingSecret(network, new Uri(typed).Authority);
@@ -211,18 +211,25 @@ public sealed class ServerAddressSettleTests
 	}
 
 	[Fact]
-	public void NoWords_SayYourServer()
+	public void TheWords_AreTheCoordinatorsExactOnes_AndNoneSaysYourServer()
 	{
+		const string X = "http://media.example.org:8096", Y = "https://media.example.org";
 		string[] words =
 		[
-			ServerAddressSettle.AnotherSite("a", "b"), ServerAddressSettle.AnswersAt("a", "b"), ServerAddressSettle.LessSecure("a", "b"),
-			ServerAddressSettle.SecureAddressSilent("a", "b"), ServerAddressSettle.SecureAddressNotAServer("a", "b"), ServerAddressSettle.SecureAddressAnotherServer("a", "b"),
+			ServerAddressSettle.AnotherSite(X, Y), ServerAddressSettle.AnswersAt(X, Y), ServerAddressSettle.LessSecure(X, Y),
+			ServerAddressSettle.SecureAddressSilent(X, Y), ServerAddressSettle.SecureAddressNotAServer(X, Y), ServerAddressSettle.SecureAddressAnotherServer(X, Y),
 		];
 
-		Assert.All(words, w =>
-		{
-			Assert.DoesNotContain("your server", w, StringComparison.OrdinalIgnoreCase);
-			Assert.Contains("sent nothing", w.Replace("nothing was sent", "sent nothing", StringComparison.Ordinal), StringComparison.Ordinal);
-		});
+		Assert.Equal(
+		[
+			$"{X} leads to another site, {Y}. Nixie didn't send your sign-in there. If the server moved, enter its new address on the server list.",
+			$"This server is at {Y} now. Enter that address on the server list to use it.",
+			$"{X} leads to {Y}, which isn't encrypted. Nixie didn't send your sign-in.",
+			$"{X} leads to {Y}, but the secure connection failed. Nixie didn't send your sign-in. Try again later.",
+			$"{X} leads to {Y}, but no Jellyfin server answered there. Nixie didn't send your sign-in. Try again later.",
+			$"{X} leads to {Y}, which is a different server. Nixie didn't send your sign-in. To use that one, add it on the server list.",
+		], words);
+		Assert.All(words, w => Assert.DoesNotContain("your server", w, StringComparison.OrdinalIgnoreCase));
+		Assert.Equal("Nixie", AppIdentity.Name); // (the words take the app's name from there)
 	}
 }
