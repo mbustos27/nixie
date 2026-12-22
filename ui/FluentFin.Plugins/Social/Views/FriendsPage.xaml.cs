@@ -132,6 +132,9 @@ public sealed partial class FriendsPage : Page
 				list.CollectionChanged -= OnRowsChanged;
 				list.CollectionChanged += OnRowsChanged;
 			}
+
+			FocusManager.GotFocus -= OnWindowGotFocus;
+			FocusManager.GotFocus += OnWindowGotFocus;
 		};
 		Unloaded += (_, _) =>
 		{
@@ -140,6 +143,7 @@ public sealed partial class FriendsPage : Page
 				list.CollectionChanged -= OnRowsChanged; // the view model outlives the page
 			}
 
+			FocusManager.GotFocus -= OnWindowGotFocus; // the event is the app's own: it outlives the page too
 			ForgetRow();
 		};
 		GotFocus += OnPageGotFocus;
@@ -158,6 +162,20 @@ public sealed partial class FriendsPage : Page
 		else if (_rowButton is not null && IsWithin(_rowButton))
 		{
 			ForgetRow(); // the row is still there and the focus left it: the user's own move
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.22: the focus went somewhere outside the page (the page's own GotFocus does not hear that). While the row's button
+	/// is still there, that is the user's move (the search box, the top bar) and the row is forgotten; once the row has gone it is
+	/// only where WinUI dropped the focus (the window's first control, for a row of the last list), and the row's move still follows.
+	/// </summary>
+	private void OnWindowGotFocus(object? sender, FocusManagerGotFocusEventArgs e)
+	{
+		if (_rowButton is { } button && e.NewFocusedElement is DependencyObject now && !IsWithin(now)
+			&& RowFocus.UserMovedOn(rowButtonIsStillOnThePage: IsWithin(button), answering: _answering))
+		{
+			ForgetRow();
 		}
 	}
 
@@ -185,7 +203,8 @@ public sealed partial class FriendsPage : Page
 			focusIsNowhere: focused is null,
 			focusIsInThePage: focused is not null && IsWithin(focused),
 			focusedElementHasLeft: focused is FrameworkElement { IsLoaded: false },
-			answering: _answering);
+			answering: _answering,
+			rowHeldItUntilItWent: true); // a move away while the row was there forgot it (OnPageGotFocus, OnWindowGotFocus)
 		var (index, ordinal, state) = (e.OldStartingIndex, _rowOrdinal, _rowState);
 		ForgetRow();
 		if (!may)

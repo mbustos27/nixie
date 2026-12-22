@@ -51,6 +51,27 @@ public class RowFocusTests
 		Assert.False(RowFocus.MayMove(focusIsNowhere: false, focusIsInThePage: false, focusedElementHasLeft: false, answering: false));
 	}
 
+	/// <summary>
+	/// 1.22, found by the off-screen check: Remove on a friend (the last list of the page) left the keyboard on the top bar's Back,
+	/// where WinUI drops the focus of a row with no later stop in the page; a held Enter then pressed Back. A row that held the
+	/// keyboard until it went moves it on, wherever the focus was dropped; a move by the user while the row is there forgets the row.
+	/// </summary>
+	[Fact]
+	public void ARowOfTheLastList_KeepsTheKeyboardInTheList()
+	{
+		Assert.True(RowFocus.MayMove(focusIsNowhere: false, focusIsInThePage: false, focusedElementHasLeft: false, answering: false, rowHeldItUntilItWent: true));
+
+		Assert.True(RowFocus.UserMovedOn(rowButtonIsStillOnThePage: true, answering: false));
+		Assert.False(RowFocus.UserMovedOn(rowButtonIsStillOnThePage: false, answering: false)); // the row went: WinUI dropped the focus there
+		Assert.False(RowFocus.UserMovedOn(rowButtonIsStillOnThePage: true, answering: true)); // the row's own "Add Sam?" window has it
+
+		var code = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin.Plugins", "Social", "Views", "FriendsPage.xaml.cs"));
+		Assert.Contains("FocusManager.GotFocus += OnWindowGotFocus;", code);
+		Assert.Equal(2, Regex.Matches(code, Regex.Escape("FocusManager.GotFocus -= OnWindowGotFocus;")).Count); // before each subscribe, and on leaving
+		Assert.Contains("RowFocus.UserMovedOn(rowButtonIsStillOnThePage: IsWithin(button), answering: _answering)", code);
+		Assert.Contains("rowHeldItUntilItWent: true", code);
+	}
+
 	// ---- the page's part, read as text
 
 	private static readonly XNamespace Presentation = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
