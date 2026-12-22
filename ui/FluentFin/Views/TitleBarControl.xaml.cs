@@ -33,6 +33,14 @@ public sealed partial class TitleBarControl : UserControl
 		// 1.11 (silo, S1): Account > Switch profile shows "Who's watching" here (the dialog needs the window)
 		ViewModel.ChooseProfile = picker => Dialogs.SiloProfileDialog.ShowAsync(XamlRoot, picker);
 
+		// Nixie 1.22: when Silo asks for the PIN of the profile in use, its one prompt shows here (the dialog needs the window), on the UI
+		// thread; never over the player (TitleBarViewModel.OnPageShown tells the gate which page shows)
+		var pinGate = App.GetService<SiloPinGate>();
+		pinGate.Post = action => DispatcherQueue.TryEnqueue(() => action());
+		pinGate.Ask = (refusal, closed) => App.IsClosing
+			? Task.FromResult(SiloPinAnswer.NotShown)
+			: Dialogs.SiloPinDialog.ShowAsync(XamlRoot, new SiloPinPromptViewModel(App.GetService<SiloSessions>(), refusal, App.GetService<Microsoft.Extensions.Logging.ILogger<SiloPinPromptViewModel>>()), closed);
+
 		// Seaglass 1.1.4 (layout audit, item 17): the window's caption buttons follow the app's theme, not Windows' (they stayed
 		// pale grey on the light title bar when Seaglass was light and Windows dark)
 		Loaded += (_, _) => ApplyCaptionTheme();

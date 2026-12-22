@@ -32,6 +32,9 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	// 1.11 (silo, S10): a native sign-in's open plays are stopped before its token goes (null: tests)
 	private readonly Core.Services.SiloClient? _siloClient;
 
+	// Nixie 1.22: the PIN prompt never opens over a video: it is told which page shows (null: tests)
+	private readonly Core.Services.SiloPinGate? _pinGate;
+
 	public TitleBarViewModel(INavigationService navigationService,
 							 [FromKeyedServices(NavigationRegions.InitialSetup)] INavigationService setupNavigationService,
 							 INavigationViewService navigationViewService,
@@ -39,8 +42,10 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 							 MpvPlaybackService mpvPlayback,
 							 ISettings? settings = null,
 							 Core.Services.SiloSessions? silo = null,
-							 Core.Services.SiloClient? siloClient = null)
+							 Core.Services.SiloClient? siloClient = null,
+							 Core.Services.SiloPinGate? pinGate = null)
 	{
+		_pinGate = pinGate;
 		_silo = silo;
 		_siloClient = siloClient;
 		_navigationService = navigationService;
@@ -236,6 +241,9 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	public void OnPageShown(Type? pageType, object? parameter = null)
 	{
 		IsPlayerPageShown = pageType == typeof(VideoPlayerPage);
+		// Nixie 1.22: over the player (its full screen, mini player and Cinematic are this page too) no PIN prompt opens by itself; one
+		// that waited opens now that another page shows
+		_pinGate?.OverVideo(IsPlayerPageShown);
 
 		// Seaglass 1.1.4 (interaction audit, item 2): the query stays only on its results page; any other page clears it.
 		// Review: a results page shows its own query (Back from "the" to "quiet" left "the" in the box), and leaving for any

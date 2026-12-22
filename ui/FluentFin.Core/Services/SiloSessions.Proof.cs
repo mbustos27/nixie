@@ -44,6 +44,18 @@ public sealed partial class SiloSessions
 		}
 	}
 
+	/// <summary>The refusal in force for the session in use, whichever it is (a page's Enter PIN has no key at hand); null when none.</summary>
+	public SiloProofRefusal? ProofRefusalNow()
+	{
+		string? key;
+		lock (_lock)
+		{
+			key = _current?.Key;
+		}
+
+		return ProofRefusalOf(key);
+	}
+
 	/// <summary>
 	/// The PIN was entered for the profile in use: <paramref name="profileToken"/> (verify-pin's) is its proof from now on. The same
 	/// session, profile and key: nothing is signed in again and no shell opens. One at a time with the refreshes, saved with the session

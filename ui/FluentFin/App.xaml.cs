@@ -315,6 +315,7 @@ public partial class App : Application
 
 			services.AddSingleton<HomeCache>(); // fluentfin-mpv: the last home page, shown at once (HomeViewModel)
 			services.AddSingleton<Core.Services.SiloSessions>(); // 1.10 (silo, B0): the kept native Silo session beside the Jellyfin sign-in
+			services.AddSingleton<Core.Services.SiloPinGate>(); // 1.22: the one PIN prompt when Silo asks for the profile's PIN again
 			services.AddSingleton<Core.Services.SiloMarkers>(); // 1.10 (silo, B3): Silo's own intro, credits, recap and preview markers
 			services.AddSingleton<Core.Services.SiloLive>(); // 1.11 (silo, S7): live updates of a native sign-in, from Silo's events socket
 			services.AddSingleton<Core.Services.SiloArtKeeper>(); // 1.11 (silo, S9): Silo's signed, expiring pictures in Nixie's own cache
@@ -561,6 +562,10 @@ public partial class App : Application
 			Core.ViewModels.LibraryViewModel.LoadFocusYields = Services.ArrivalFocus.LibraryYields;
 			// 1.5.1 fixes (BH-150-M2): every page's Sign in again, once the server no longer takes this sign-in
 			Core.SignInState.SignInAgain = () => ((ViewModels.TitleBarViewModel)GetService<ITitleBarViewModel>()).SignInAgain(GetService<IJellyfinAuthenticationService>());
+			// Nixie 1.22: a page that says the profile needs its PIN again: its button opens the PIN prompt, and once the PIN is entered
+			// every such page loads again in place (no navigation, no new shell)
+			Core.ViewModels.LoadState.EnterPin = async () => await GetService<Core.Services.SiloPinGate>().AskNowAsync() != Core.Services.SiloPinAnswer.NotShown;
+			GetService<Core.Services.SiloPinGate>().Renewed += (_, _) => _ = Core.ViewModels.LoadState.ReloadPinLockedAsync();
 			await Host.StartAsync();
 
 			Locator.SetServiceProvider(Host.Services);

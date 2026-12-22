@@ -267,6 +267,8 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.False(vm.MpvSignInNeeded);
 		Assert.True(vm.IsMpvVideoVisible, "it plays on");
 		Assert.Equal(["set_fullscreen", "play"], _backend.Commands);
+		Assert.False(vm.MpvPinNeeded); // and no button that would open a prompt over the video
+		Assert.False(vm.HasMpvAction);
 
 		// another error while the PIN is needed keeps its own words
 		Error(vm, NotApplied);
@@ -291,6 +293,30 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.True(vm.MpvMessageIsError);
 		Assert.Null(vm.MpvNotice);
 		Assert.False(vm.IsMpvVideoVisible);
+
+		// Nixie 1.22 (Major 1): nothing plays, so the bar offers the PIN prompt: Enter PIN, where Sign in again shows for a sign-in
+		Assert.True(vm.MpvPinNeeded);
+		Assert.Equal((true, "Enter PIN", false), (vm.HasMpvAction, vm.MpvActionText, vm.MpvSignInNeeded));
+		var (asked, backs) = (0, 0);
+		var answer = FluentFin.Core.Services.SiloPinAnswer.Declined;
+		vm.AskPin = () =>
+		{
+			asked++;
+			return Task.FromResult(answer);
+		};
+		vm.GoBack = () =>
+		{
+			backs++;
+			return true;
+		};
+		await vm.MpvMessageActionCommand.ExecuteAsync(null); // Not now: the words and the button stay, nothing navigates
+		Assert.Equal((1, 0, words, true), (asked, backs, vm.MpvMessage, vm.MpvPinNeeded));
+		answer = FluentFin.Core.Services.SiloPinAnswer.Renewed;
+		await vm.MpvMessageActionCommand.ExecuteAsync(null); // the PIN entered: back to the page play was pressed on
+		Assert.Equal((2, 1), (asked, backs));
+		Assert.Null(vm.MpvMessage);
+		Assert.False(vm.HasMpvAction);
+		Assert.Equal("Sign in again", vm.MpvActionText);
 
 		// and when the queue's own read was refused (a show's episodes): the PIN, not "couldn't be loaded from the server"
 		var show = new Jellyfin.Sdk.Generated.Models.BaseItemDto { Id = Guid.NewGuid(), Name = "A show", Type = Jellyfin.Sdk.Generated.Models.BaseItemDto_Type.Series };
