@@ -86,7 +86,7 @@
                                             Click="AskAgain_Click"
                                             Icon="{ui:FontIcon Glyph=&#xE9CE;}"
                                             Tag="{x:Bind}"
-                                            Text="Ask again on other networks"
+                                            Text="Forget remembered networks"
                                             Visibility="Collapsed" />
                                         <MenuFlyoutItem
                                             AutomationProperties.Name="{x:Bind local:SelectServerPage.RemoveName(DisplayName)}"
@@ -136,7 +136,7 @@
                                                     Click="AskAgain_Click"
                                                     Icon="{ui:FontIcon Glyph=&#xE9CE;}"
                                                     Tag="{x:Bind}"
-                                                    Text="Ask again on other networks"
+                                                    Text="Forget remembered networks"
                                                     Visibility="Collapsed" />
                                                 <MenuFlyoutItem
                                                     AutomationProperties.Name="{x:Bind local:SelectServerPage.RemoveName(DisplayName)}"
@@ -362,8 +362,9 @@
             <!--  1.22 (S3, S4; the review's M2): the offer to stop asking on a network the person signed in on by choice. Never done by itself. NEEDS THE OWNER'S LOOK  -->
             <InfoBar
                 x:Name="RememberNetworkBar"
+                CloseButtonCommand="{x:Bind ViewModel.CloseOfferCommand}"
                 CornerRadius="{StaticResource GlassCardCornerRadius}"
-                IsClosable="False"
+                IsClosable="True"
                 IsOpen="{x:Bind ViewModel.HasRememberOffer, Mode=OneWay}"
                 Message="{x:Bind ViewModel.RememberOffer, Mode=OneWay}"
                 Severity="Informational">

@@ -218,8 +218,8 @@ public sealed class ServerAddressChoice122Tests : IDisposable
 		Assert.Same(Cafe.Names, ServerAddressChoice.KnownNames(HomeNames, remembered, Cafe));
 
 		// and the question says why it is asked each time, naming what Windows calls the network
-		Assert.Equal(" Windows calls this network only “Network 2”, a name many networks share, so Nixie can't remember it and asks each time.", ServerAddressChoice.AskEachTime(hotelCable));
-		Assert.Equal(" Windows gives no name for this network, so Nixie can't remember it and asks each time.", ServerAddressChoice.AskEachTime(new NetworkFacts(false, [])));
+		Assert.Equal(" Windows calls this network only “Network 2”, so Nixie asks each time.", ServerAddressChoice.AskEachTime(hotelCable));
+		Assert.Equal(" Windows gives no name for this network, so Nixie asks each time.", ServerAddressChoice.AskEachTime(new NetworkFacts(false, [])));
 	}
 
 	// ---- a home-network address saved as the public one (a private IPv6 address, until 1.22) is read as a local one

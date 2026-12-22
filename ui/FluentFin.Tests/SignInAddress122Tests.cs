@@ -41,6 +41,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		SavedServerExtensions.NetworkForTests.Value = null;
 		ServerAddressChoice.Forget("attic");
 		ServerAddressChoice.Forget("den");
+		ServerAddressChoice.ForgetClosedOffers();
 	}
 
 	private SavedServer Attic() => new()
@@ -141,7 +142,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		await vm.OpenSavedServerCommand.ExecuteAsync(attic);
 
 		Assert.Empty(_asked);                                    // nothing was asked of the device at that address
-		Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan) + ServerAddressChoice.AskLess, vm.ErrorMessage);
+		Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
 		Assert.True(vm.HasError);
 		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
 
@@ -184,14 +185,14 @@ public sealed class SignInAddress122Tests : IDisposable
 		{
 			_asked.Clear();
 			await vm.OpenSavedServerCommand.ExecuteAsync(attic);
-			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan) + ServerAddressChoice.AskLess, vm.ErrorMessage);
+			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
 			_now += TimeSpan.FromSeconds(2);
 			await between();
 			_now += TimeSpan.FromSeconds(2);
 			_asked.Clear();
 			await vm.OpenSavedServerCommand.ExecuteAsync(attic);   // not the yes: the question again
 			Assert.Empty(_asked);
-			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan) + ServerAddressChoice.AskLess, vm.ErrorMessage);
+			Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan), vm.ErrorMessage);
 			Assert.False(ServerAddressChoice.Allowed("attic", Cafe));
 			await vm.OnNavigatedFrom();                            // (the question left open is dropped before the next case)
 			_now += TimeSpan.FromSeconds(2);
@@ -230,7 +231,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		await vm.OpenSavedServerCommand.ExecuteAsync(den);
 
 		auth.Verify(x => x.Authenticate(It.IsAny<SavedServer>(), It.IsAny<SavedUser>(), It.IsAny<CancellationToken>()), Times.Never);
-		Assert.Equal(ServerAddressChoice.AskWords("Den", "http://192.168.1.30:8290") + ServerAddressChoice.AskLess, vm.ErrorMessage);
+		Assert.Equal(ServerAddressChoice.AskWords("Den", "http://192.168.1.30:8290"), vm.ErrorMessage);
 		Assert.False(vm.Silo.IsOpen);
 
 		_now += TimeSpan.FromSeconds(2);
@@ -375,8 +376,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.True(vm.HasRememberOffer);
 		// the offer itself says what remembering means, before anything is pressed (the security review: the warning came
 		// only after the press): where the sign-in goes unasked, that it isn't encrypted, and how little a network's name proves
-		Assert.Equal("You signed in to Attic on this network. Nixie can remember this network: from then on it signs in to Attic at http://192.168.1.20:8096 here without asking, also when it starts. " +
-			"That address isn't encrypted, and Nixie knows a network only by its name, so choose this only on a network you trust.", vm.RememberOffer);
+		Assert.Equal("Sign in to Attic by itself on this network from now on? Its address, http://192.168.1.20:8096, isn't encrypted, so only do this on a network you trust.", vm.RememberOffer);
 		Assert.DoesNotContain("your server", vm.RememberOffer, StringComparison.OrdinalIgnoreCase);
 		Assert.Equal("Remember this network", vm.RememberButton);
 		Assert.Empty(attic.TrustedNetworks);                               // shown is not done
@@ -396,7 +396,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.Empty(attic.ChosenNetwork);
 		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);               // home is still home
 		Assert.False(vm.HasRememberOffer);
-		Assert.Equal("Nixie now signs in to Attic on this network without asking. To be asked again, open More options on Attic and choose Ask again on other networks. Select Attic to sign in.", vm.ErrorMessage);
+		Assert.Equal("Nixie signs in to Attic by itself on this network now.", vm.ErrorMessage);
 		_settings.Verify(x => x.SaveServerDetails(), Times.Once);
 		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never); // it signs in nowhere
 
@@ -410,7 +410,67 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.Equal([Lan], _asked);
 	}
 
-	// ---- the undo: "Ask again on other networks", in the server's menu
+	/// <summary>The offer can be closed without choosing: nothing is remembered or forgotten, and it isn't shown again in this run.</summary>
+	[Fact]
+	public async Task TheOffer_Closed_RemembersNothing_AndIsNotShownAgainInThisRun()
+	{
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var attic = Attic();
+		attic.ChosenNetwork = ["CafeWifi"];
+		var den = Den();
+		den.ChosenNetwork = ["CafeWifi"];
+		_servers.Add(attic);
+		_servers.Add(den);
+		var vm = Page();
+		await vm.OnNavigatedTo(null!);
+		Assert.StartsWith("Sign in to Attic by itself", vm.RememberOffer, StringComparison.Ordinal);
+
+		vm.CloseOfferCommand.Execute(null);
+
+		// Attic's is closed; nothing was remembered, saved or forgotten by it, and nothing opened. The other server's offer shows
+		Assert.StartsWith("Sign in to Den by itself", vm.RememberOffer, StringComparison.Ordinal);
+		Assert.Empty(attic.TrustedNetworks);
+		Assert.Equal(["CafeWifi"], attic.ChosenNetwork);
+		Assert.True(attic.SignInChoice().AskFirst);
+		_settings.Verify(x => x.SaveServerDetails(), Times.Never);
+		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never);
+
+		vm.CloseOfferCommand.Execute(null);
+		Assert.False(vm.HasRememberOffer);
+		vm.RememberNetworkCommand.Execute(null);                // the button of an offer that is gone does nothing
+		Assert.Empty(attic.TrustedNetworks);
+		Assert.Empty(den.TrustedNetworks);
+
+		// not shown again in this run: the page opened again, a question asked, a page made anew
+		await vm.OnNavigatedTo(null!);
+		Assert.False(vm.HasRememberOffer);
+		await vm.OpenSavedServerCommand.ExecuteAsync(attic);    // (asks)
+		Assert.False(vm.HasRememberOffer);
+		var again = Page();
+		await again.OnNavigatedTo(null!);
+		Assert.False(again.HasRememberOffer);
+
+		// on another network it is another offer, and a new run offers again
+		SavedServerExtensions.NetworkForTests.Value = new NetworkFacts(true, ["HotelWifi"]);
+		attic.ChosenNetwork = ["HotelWifi"];
+		again.ShowOffer();
+		Assert.True(again.HasRememberOffer);
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		attic.ChosenNetwork = ["CafeWifi"];
+		again.ShowOffer();
+		Assert.False(again.HasRememberOffer);
+		ServerAddressChoice.ForgetClosedOffers();               // a new run
+		again.ShowOffer();
+		Assert.True(again.HasRememberOffer);
+
+		// the bar has its close button, wired to that command
+		var bar = System.Xml.Linq.XDocument.Load(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Views", "SelectServerPage.xaml"))
+			.Descendants().Single(e => e.Attributes().Any(a => a.Name.LocalName == "Name" && a.Value == "RememberNetworkBar"));
+		Assert.Equal("True", (string?)bar.Attribute("IsClosable"));
+		Assert.Equal("{x:Bind ViewModel.CloseOfferCommand}", (string?)bar.Attribute("CloseButtonCommand"));
+	}
+
+	// ---- the undo: "Forget remembered networks", in the server's menu
 
 	[Fact]
 	public async Task AskAgain_ForgetsTheRememberedNetworks_OfThatServerOnly_AndDoesNothingElse()
@@ -437,7 +497,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.True(attic.SignInChoice(Cafe).AskFirst);
 		Assert.True(attic.SignInChoice(new NetworkFacts(true, ["HotelWifi"])).AskFirst);
 		Assert.False(attic.SignInChoice(Home).AskFirst);        // the network its address was saved on stays its own
-		Assert.Equal("Nixie forgot the networks it remembered for Attic, and asks again before it signs in on them.", vm.ErrorMessage);
+		Assert.Equal("Nixie asks before signing in to Attic on this network again.", vm.ErrorMessage);
 		Assert.False(vm.HasRememberOffer);
 		Assert.False(SelectServerViewModel.CanAskAgain(attic)); // the menu no longer shows it
 		_settings.Verify(x => x.SaveServerDetails(), Times.Once);
@@ -486,8 +546,8 @@ public sealed class SignInAddress122Tests : IDisposable
 		var code = File.ReadAllText(Path.Combine(views, "SelectServerPage.xaml.cs"));
 		Assert.Contains("item.Visibility = SelectServerViewModel.CanAskAgain(item.Tag as SavedServer)", code, StringComparison.Ordinal);
 		Assert.Contains("ViewModel.AskAgainCommand.Execute(server);", code, StringComparison.Ordinal);
-		Assert.Equal("Ask again on other networks", SelectServerViewModel.AskAgainText);
-		Assert.Contains("open More options on Attic and choose Ask again on other networks", ServerAddressChoice.Remembered("Attic"), StringComparison.Ordinal);
+		Assert.Equal("Forget remembered networks", SelectServerViewModel.AskAgainText);
+		Assert.Contains("string.IsNullOrWhiteSpace(displayName) ? SelectServerViewModel.AskAgainText : $\"{SelectServerViewModel.AskAgainText} for {displayName.Trim()}\"", code, StringComparison.Ordinal); // Narrator: "Forget remembered networks for Attic"
 	}
 
 	// ---- a network with no name of its own ("Network 2", "Unidentified network", none) is never remembered
@@ -515,8 +575,8 @@ public sealed class SignInAddress122Tests : IDisposable
 
 		// the question, and why it will be asked each time (never the line about an offer that won't come)
 		var why = name is null
-			? " Windows gives no name for this network, so Nixie can't remember it and asks each time."
-			: $" Windows calls this network only “{name}”, a name many networks share, so Nixie can't remember it and asks each time.";
+			? " Windows gives no name for this network, so Nixie asks each time."
+			: $" Windows calls this network only “{name}”, so Nixie asks each time.";
 		Assert.Equal(ServerAddressChoice.AskWords("Attic", Lan) + why, vm.ErrorMessage);
 		Assert.Empty(_asked);
 

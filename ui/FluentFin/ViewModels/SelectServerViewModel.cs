@@ -147,10 +147,8 @@ public partial class SelectServerViewModel(ISettings settings,
 		}
 
 		_askedFor = (key, now, Clock());
-		// what comes after the question: the way to be asked less here, or (a network with no name of its own) why not
-		var after = !Core.ServerAddressChoice.CanRemember(now) ? Core.ServerAddressChoice.AskEachTime(now)
-			: server.OffersToRemember(now) ? ""
-			: Core.ServerAddressChoice.AskLess;
+		// after the question, on a network with no name of its own: why it is asked each time there
+		var after = Core.ServerAddressChoice.CanRemember(now) ? "" : Core.ServerAddressChoice.AskEachTime(now);
 		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), choice.Url) + after;
 		ShowOffer();
 		return true;
@@ -173,7 +171,7 @@ public partial class SelectServerViewModel(ISettings settings,
 	internal void ShowOffer()
 	{
 		var now = NetworkNow();
-		_offered = Servers.FirstOrDefault(s => s.OffersToRemember(now));
+		_offered = Servers.FirstOrDefault(s => s.OffersToRemember(now) && !Core.ServerAddressChoice.OfferClosed(s.AddressKey(), now)); // (one closed stays closed for this run)
 		RememberOffer = _offered is { } server ? Core.ServerAddressChoice.RememberOffer(LoginViewModel.ServerNameOf(server), server.SignInChoice(now).Url) : "";
 	}
 
@@ -193,6 +191,21 @@ public partial class SelectServerViewModel(ISettings settings,
 		_offered = null;
 		RememberOffer = "";
 		ErrorMessage = Core.ServerAddressChoice.Remembered(LoginViewModel.ServerNameOf(server));
+	}
+
+	/// <summary>
+	/// The offer's close button: neither yes nor no. Nothing is remembered and nothing is forgotten; the offer for this
+	/// server on this network isn't shown again in this run (another server's still is).
+	/// </summary>
+	[RelayCommand]
+	private void CloseOffer()
+	{
+		if (_offered is { } server)
+		{
+			Core.ServerAddressChoice.CloseOffer(server.AddressKey(), NetworkNow());
+		}
+
+		ShowOffer();
 	}
 
 	/// <summary>The undo's words in a saved server's menu.</summary>

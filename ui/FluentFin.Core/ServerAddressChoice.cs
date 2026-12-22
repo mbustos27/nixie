@@ -30,6 +30,7 @@ public static class ServerAddressChoice
 {
 	private static readonly Lock Gate = new();
 	private static readonly Dictionary<string, NetworkFacts> AllowedAt = new(StringComparer.Ordinal);
+	private static readonly HashSet<string> ClosedOffers = new(StringComparer.Ordinal);
 
 	/// <summary>The network a local address was saved on: the same names, and at least one (no names at all prove nothing).</summary>
 	public static bool OnItsNetwork(IReadOnlyList<string> localNetworkNames, NetworkFacts now) =>
@@ -68,30 +69,64 @@ public static class ServerAddressChoice
 
 	/// <summary>Added to the question on a network that can't be remembered: why it is asked each time.</summary>
 	public static string AskEachTime(NetworkFacts now) => now.Names.FirstOrDefault(name => !string.IsNullOrWhiteSpace(name)) is { } name
-		? $" Windows calls this network only “{name.Trim()}”, a name many networks share, so {AppIdentity.Name} can't remember it and asks each time."
-		: $" Windows gives no name for this network, so {AppIdentity.Name} can't remember it and asks each time.";
+		? $" Windows calls this network only “{name.Trim()}”, so {AppIdentity.Name} asks each time."
+		: $" Windows gives no name for this network, so {AppIdentity.Name} asks each time.";
 
 	/// <summary>
 	/// The offer on the server list, after a sign-in the person chose here worked: said, never done by itself. It says what
-	/// remembering means before the button is pressed (the security review: the warning came only after the press): where
-	/// the sign-in goes without asking, that it isn't encrypted, and that a network is known only by its name.
+	/// remembering means before the button is pressed (the security review: the warning came only after the press): the
+	/// sign-in goes by itself here, to an address that isn't encrypted. It can be closed without choosing
+	/// (<see cref="CloseOffer"/>).
 	/// </summary>
 	public static string RememberOffer(string serverName, string url) =>
-		$"You signed in to {serverName} on this network. {AppIdentity.Name} can remember this network: from then on it signs in to {serverName} at {url} here without asking, also when it starts. That address isn't encrypted, and {AppIdentity.Name} knows a network only by its name, so choose this only on a network you trust.";
+		$"Sign in to {serverName} by itself on this network from now on? Its address, {url}, isn't encrypted, so only do this on a network you trust.";
 
 	/// <summary>The offer's button.</summary>
 	public const string RememberButton = "Remember this network";
 
-	/// <summary>What the offer's button did, and the way back.</summary>
+	/// <summary>What the offer's button did.</summary>
 	public static string Remembered(string serverName) =>
-		$"{AppIdentity.Name} now signs in to {serverName} on this network without asking. To be asked again, open More options on {serverName} and choose {AskAgainButton}. Select {serverName} to sign in.";
+		$"{AppIdentity.Name} signs in to {serverName} by itself on this network now.";
+
+	/// <summary>The offer was closed without choosing: it isn't shown again for this server on this network in this run.</summary>
+	public static void CloseOffer(string? serverId, NetworkFacts now)
+	{
+		if (string.IsNullOrWhiteSpace(serverId))
+		{
+			return;
+		}
+
+		lock (Gate)
+		{
+			ClosedOffers.Add(OfferKey(serverId, now));
+		}
+	}
+
+	public static bool OfferClosed(string? serverId, NetworkFacts now)
+	{
+		lock (Gate)
+		{
+			return !string.IsNullOrWhiteSpace(serverId) && ClosedOffers.Contains(OfferKey(serverId, now));
+		}
+	}
+
+	/// <summary>A new run (tests): no offer was closed.</summary>
+	internal static void ForgetClosedOffers()
+	{
+		lock (Gate)
+		{
+			ClosedOffers.Clear();
+		}
+	}
+
+	private static string OfferKey(string serverId, NetworkFacts now) => serverId + "\n" + string.Join("\n", now.Names);
 
 	/// <summary>The undo, in a saved server's menu: every network remembered for it is forgotten.</summary>
-	public const string AskAgainButton = "Ask again on other networks";
+	public const string AskAgainButton = "Forget remembered networks";
 
 	/// <summary>What the undo did.</summary>
 	public static string AskAgainDone(string serverName) =>
-		$"{AppIdentity.Name} forgot the networks it remembered for {serverName}, and asks again before it signs in on them.";
+		$"{AppIdentity.Name} asks before signing in to {serverName} on this network again.";
 
 	/// <summary>
 	/// Whether an IP address is a home-network one: IPv4 private (10/8, 172.16/12, 192.168/16) or link-local (169.254/16);
@@ -296,6 +331,4 @@ public static class ServerAddressChoice
 	public static string AskWords(string serverName, string url) =>
 		$"{serverName}'s saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Signing in sends the saved sign-in, or the password you type, to whatever device answers at that address here. Select {serverName} again to sign in anyway.";
 
-	/// <summary>Added to the question when the network has a name: the way to stop being asked there.</summary>
-	public const string AskLess = " After you sign in, the server list offers to remember this network.";
 }

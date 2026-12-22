@@ -131,7 +131,7 @@ public sealed partial class SelectServerPage : Page
 	public static string MoreOptionsName(string displayName) =>
 		string.IsNullOrWhiteSpace(displayName) ? "More options" : $"More options for {displayName.Trim()}";
 
-	/// <summary>1.22: a row's undo of "Remember this network", named after the server ("Ask again on other networks for Living room").</summary>
+	/// <summary>1.22: a row's undo of "Remember this network", named after the server ("Forget remembered networks for Living room").</summary>
 	public static string AskAgainName(string displayName) =>
 		string.IsNullOrWhiteSpace(displayName) ? SelectServerViewModel.AskAgainText : $"{SelectServerViewModel.AskAgainText} for {displayName.Trim()}";
 
