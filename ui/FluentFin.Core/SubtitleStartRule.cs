@@ -5,7 +5,8 @@ namespace FluentFin.Core;
 
 /// <summary>What the subtitle rule reads of one track: its index, its language in one form (<see cref="SubtitleStartRule.Code"/>), and its marks.</summary>
 /// <param name="Forced">Only the lines in another language than the audio's, or only signs and songs: not the whole dialogue.</param>
-public readonly record struct SubtitleFacts(int Index, string Language, bool Forced, bool Default);
+/// <param name="Picture">Drawn subtitles (PGS, VobSub), not text: where the player cannot draw them itself the server burns them in, a restart.</param>
+public readonly record struct SubtitleFacts(int Index, string Language, bool Forced, bool Default, bool Picture = false);
 
 /// <summary>
 /// Nixie 1.22: the one rule for which subtitle track goes with a profile's settings, as Settings &gt; Audio and subtitles says
@@ -48,11 +49,30 @@ public static class SubtitleStartRule
 	/// dialogue in the profile's language (the one marked default first), else that language's forced track; with no such
 	/// track, or no language chosen, a whole track marked default, then a whole one in the audio's language, then the forced
 	/// track a start would show (marked default, or in the audio's language); and only then the first whole track, else the
-	/// first. Null when there is no track.
+	/// first. Null when there is no track. Where that track is a picture one (PGS) and the same language has a text track of
+	/// the same kind (whole or forced), the text track: on Silo a picture track is burnt in, which restarts the stream, and a
+	/// key press should not (the review of 1.22). A start's own pick (<see cref="Candidates"/>) is as Jellyfin's, unchanged.
 	/// </summary>
 	public static int? TurnOn(string wanted, string heard, IReadOnlyList<SubtitleFacts> all)
 	{
 		ArgumentNullException.ThrowIfNull(all);
+		if (Pick(wanted, heard, all) is not { } index)
+		{
+			return null;
+		}
+
+		var picked = all.First(x => x.Index == index);
+		if (!picked.Picture)
+		{
+			return index;
+		}
+
+		var text = all.Where(x => !x.Picture && x.Language == picked.Language && x.Forced == picked.Forced).OrderByDescending(x => x.Default).ToList();
+		return text.Count > 0 ? text[0].Index : index;
+	}
+
+	private static int? Pick(string wanted, string heard, IReadOnlyList<SubtitleFacts> all)
+	{
 		if (all.Count == 0)
 		{
 			return null;

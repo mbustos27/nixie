@@ -2121,7 +2121,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	}
 
 	private IReadOnlyList<SubtitleFacts> SubtitleFactsNow() =>
-		[.. _subtitleTracks.Select(t => new SubtitleFacts(t.Index, SubtitleStartRule.Code(t.Language), TrackLabels.IsPartial(t.IsForced == true, t.StreamTitle), t.IsDefault))];
+		[.. _subtitleTracks.Select(t => new SubtitleFacts(t.Index, SubtitleStartRule.Code(t.Language), TrackLabels.IsPartial(t.IsForced == true, t.StreamTitle), t.IsDefault, IsPicture(t.Codec)))];
 
 	// the language of the audio that plays: the track playing, else the one marked default, else the first
 	private string HeardLanguage() =>

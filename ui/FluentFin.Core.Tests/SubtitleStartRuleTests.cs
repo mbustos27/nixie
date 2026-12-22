@@ -14,8 +14,39 @@ public sealed class SubtitleStartRuleTests
 		{
 			var parts = text.Split(':');
 			var marks = parts.Length > 1 ? parts[1] : "";
-			return new SubtitleFacts(10 + i, SubtitleStartRule.Code(parts[0]), marks.Contains('f'), marks.Contains('d'));
+			return new SubtitleFacts(10 + i, SubtitleStartRule.Code(parts[0]), marks.Contains('f'), marks.Contains('d'), marks.Contains('p'));
 		})];
+
+	// ":p" is a picture track (PGS). The review of 1.22 (Minor 1): the key picked the default PGS over the same language's text
+	[Theory]
+	[InlineData("eng", "eng", "eng:dp, eng", 1)] // the review's case
+	[InlineData("eng", "eng", "eng:p, spa, eng", 2)]
+	[InlineData("", "eng", "spa, eng:dp, eng", 2)] // no language chosen: the marked default's language, its text
+	[InlineData("eng", "eng", "eng:p, eng, eng:d", 2)] // two text tracks: the one marked default
+	[InlineData("eng", "eng", "eng:p, spa", 0)] // no text in the language: the picture track, never another language
+	[InlineData("eng", "eng", "eng:p, eng:f", 0)] // nor the forced lines in place of the whole dialogue
+	[InlineData("eng", "jpn", "eng:fp, eng:f", 1)] // forced lines: text over pictures too
+	[InlineData("eng", "eng", "eng:p, eng:p", 0)]
+	[InlineData("eng", "eng", "eng, eng:dp", 0)]
+	public void TurnOn_PrefersTextOverPictures_WithinTheSameLanguage(string wanted, string heard, string tracks, int expected)
+	{
+		var all = List(tracks);
+		Assert.Equal(all[expected].Index, SubtitleStartRule.TurnOn(SubtitleStartRule.Code(wanted), SubtitleStartRule.Code(heard), all));
+	}
+
+	[Fact]
+	public void Candidates_KeepJellyfinsOrder_PictureOrNot()
+	{
+		var all = List("eng:dp, eng");
+		Assert.Equal(10, SubtitleStartRule.Candidates(UserConfiguration_SubtitleMode.Always, "eng", "eng", all)[0].Index);
+	}
+
+	[Fact]
+	public void WholeInsteadOf_PrefersTextToo()
+	{
+		var all = List("eng:f, eng:dp, eng");
+		Assert.Equal(12, SubtitleStartRule.WholeInsteadOf(10, "eng", "eng", all));
+	}
 
 	[Theory]
 	// the review's case: the profile's language, wherever it is in the file

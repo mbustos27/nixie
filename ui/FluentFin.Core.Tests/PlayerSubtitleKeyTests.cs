@@ -98,6 +98,37 @@ public sealed class PlayerSubtitleKeyTests
 		Assert.Equal([pictures.Index], Picks);
 	}
 
+	// the review of 1.22 (Minor 1): a default PGS track and a text track of the same language. On Silo the PGS one is burnt in
+	// (a restart), so the key takes the text; the codec names are the server's and mpv's
+	[Theory]
+	[InlineData("pgssub")]
+	[InlineData("PGSSUB")]
+	[InlineData("hdmv_pgs_subtitle")]
+	[InlineData("dvd_subtitle")]
+	public void C_TakesTheTextTrack_OverPicturesOfTheSameLanguage(string codec)
+	{
+		var pictures = new BridgeTrack(9, "eng", "English - PGSSUB - Default", Codec: codec, IsDefault: true);
+		Tracks([Japanese], [Spanish, pictures, English]);
+		Playing(audio: 1, subtitle: -1);
+
+		C();
+
+		Assert.Equal([English.Index], Picks);
+	}
+
+	[Fact]
+	public void C_GoesBackToPictures_WhenTheViewerPickedThem()
+	{
+		var pictures = new BridgeTrack(9, "eng", "English - PGSSUB", Codec: "pgssub");
+		Tracks([Japanese], [pictures, English]);
+		Playing(audio: 1, subtitle: pictures.Index);
+
+		C();
+		C();
+
+		Assert.Equal([-1, pictures.Index], Picks);
+	}
+
 	[Fact]
 	public void C_Off_ThenOn_GoesBackToWhatShowed()
 	{
