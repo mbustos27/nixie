@@ -502,6 +502,7 @@ class Server:
         self.reports = []           # playback reports: kind, item, position, play session, client
         self.sockets = []
         self.stopped_lag = 0.0      # sg-cw: POST /__harness/lag: a Stopped report is applied this many seconds after it is answered
+        self.playing_elsewhere = [] # Nixie 1.21 (On your other devices): POST /__harness/sessions: what other devices play
         self.refuse_playlists = 0   # 1.6 collections: POST /__harness/playlists {"refuse": 403}: POST /Playlists answers that
         self.image_cache = collections.OrderedDict()
         self.started = time.time()
@@ -583,6 +584,15 @@ class Server:
         """The id of the user called name (None: the test user)."""
         name = (name or self.creds["username"]).lower()
         return next((u for u, v in self.users.items() if v["name"].lower() == name), self.user_id)
+
+    def other_sessions(self):
+        """GET /Sessions (Nixie 1.21): the test user's other devices, as /__harness/sessions set them, heard from now."""
+        now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.0000000Z")
+        return [{"Id": "other-%d" % n, "UserId": self.user_id, "UserName": self.creds["username"], "Client": "Nixie for TV", "DeviceId": "other-device-%d" % n,
+                 "DeviceName": s.get("device") or "TV", "LastActivityDate": now, "LastPlaybackCheckIn": now, "ApplicationVersion": "1.0.0", "IsActive": True,
+                 "NowPlayingItem": self.lib.dto(self.lib.get(str(s["id"]))),
+                 "PlayState": {"PositionTicks": int(float(s.get("seconds") or 0) * 1e7), "IsPaused": bool(s.get("paused")), "CanSeek": True}}
+                for n, s in enumerate(self.playing_elsewhere)]
 
     def sessions_on(self, uid, device):
         """The user's sessions on the device id (what a sign-in from it ends)."""
@@ -1299,6 +1309,9 @@ class Server:
                     return self._json(200, lib.next_up(int(self._one("limit", "24")), self._one("seriesid"),
                                                        rewatching=str(self._one("enablerewatching", "")).lower() == "true",
                                                        start=int(self._one("startindex", "0"))))   # 1.13 (F5): See all's pages
+                if low == "/shows/upcoming":   # Nixie 1.21 (calendar)
+                    self.route = "upcoming"
+                    return self._json(200, lib.upcoming(lib.int_of(self._one("limit"), 100)))
                 mm = match(r"/shows/" + ID + r"/seasons")
                 if mm:
                     self.route = "seasons"
@@ -1474,7 +1487,7 @@ class Server:
                     return self._send(204)
                 if low == "/sessions":
                     self.route = "sessions"
-                    return self._json(200, [])
+                    return self._json(200, outer.other_sessions())   # 1.21: none unless the harness says so
                 if low == "/videos/activeencodings":
                     self.route = "active-encodings"
                     return self._send(204)
@@ -1631,6 +1644,15 @@ class Server:
                     outer.push_user_data(uid, [item])
                     return self._json(200, {"id": item["Id"], "name": item["Name"], "position_ticks": ticks,
                                             "runtime_seconds": outer.lib.runtime / 1e7})
+                # Nixie 1.21 (what's new): {"sessions": [{"device": "Living room TV", "id": item, "seconds": 600, "paused": false}]}: what the
+                # test user's other devices play from now on ([]: nothing); GET answers it and the fixture's dated titles
+                if low == "/__harness/sessions":
+                    if method == "POST":
+                        wanted = self._body().get("sessions") or []
+                        if any(not outer.lib.get(str(s.get("id") or "")) for s in wanted):
+                            return self._json(404, {"error": "no such item"})
+                        outer.playing_elsewhere = wanted
+                    return self._json(200, {"sessions": outer.playing_elsewhere, "whats_new": outer.lib.whats_new})
                 # 1.6 collections: {"refuse": 403|401|500|0}: "Save as playlist" is refused with that status from now on (0: made)
                 if low == "/__harness/playlists" and method == "POST":
                     outer.refuse_playlists = int(self._body().get("refuse") or 0)

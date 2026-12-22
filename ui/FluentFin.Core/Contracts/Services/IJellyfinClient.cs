@@ -371,6 +371,13 @@ namespace FluentFin.Core.Contracts.Services
 
 		Task<List<SessionInfoDto>> GetActiveSessions();
 
+		/// <summary>
+		/// Nixie 1.21 (calendar): the films and episodes released from <paramref name="from"/> to <paramref name="to"/>, as the server dates them,
+		/// with the coming episodes it knows of and doesn't have yet. Null when it couldn't be read, and always on Silo (its calendar has no
+		/// documented read: the page shows the films of the index on this PC there).
+		/// </summary>
+		Task<IReadOnlyList<BaseItemDto>?> GetReleases(DateOnly from, DateOnly to, CancellationToken cancellationToken = default);
+
 		Task<ActivityLogEntryQueryResult?> GetActivities(DateTimeOffset minDate, bool hasUserId);
 
 		Task<ActivityLogEntryQueryResult?> GetAllActivities();

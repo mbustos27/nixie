@@ -225,6 +225,9 @@ public sealed partial class SiloClient(ILogger<SiloClient>? logger = null) : IJe
 
 	public Task<List<SessionInfoDto>> GetActiveSessions() => Task.FromResult<List<SessionInfoDto>>([]);
 
+	// 1.21 (calendar): Silo's calendar has no documented read; CalendarViewModel shows the index's films
+	public Task<IReadOnlyList<BaseItemDto>?> GetReleases(DateOnly from, DateOnly to, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<BaseItemDto>?>(null);
+
 	public Task<ActivityLogEntryQueryResult?> GetActivities(DateTimeOffset minDate, bool hasUserId) => Task.FromResult<ActivityLogEntryQueryResult?>(null);
 
 	public Task<ActivityLogEntryQueryResult?> GetAllActivities() => Task.FromResult<ActivityLogEntryQueryResult?>(null);

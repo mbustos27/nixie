@@ -127,6 +127,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			hiddenShow: Core.Services.HiddenShows.App?.Offers(dto) == true, // 1.12 (BH-112-M2): a show this profile hid, on Silo only
 			pressPlays: includePlay && CardPresses.Of(dto) == CardPress.Play, // 1.12.2 (F1): Continue watching's card plays; its page first
 			inHistory: includePlay && Core.ViewModels.WatchHistoryGrid.Of(dto) is not null, // 1.13 (silo2, #14)
+			shuffle: true, // 1.21
 			friends: true); // 1.19 (social); 1.13 (silo2, #14): inHistory is a card of the watch history page
 
 	// an administrator signed in before the server's plugins were read has no list yet
@@ -186,6 +187,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		ItemMenuCommand.RemoveFromHistory => new FontIcon { Glyph = "" }, // 1.13 (silo2, #14): Segoe's "History"
 		ItemMenuCommand.SuggestToFriend => new FontIcon { Glyph = "\uE72D" }, // 1.19 (social): Segoe's "Share"
 		ItemMenuCommand.WatchTogether => new FontIcon { Glyph = "\uE716" }, // 1.19 (social): Segoe's "Group"
+		ItemMenuCommand.Shuffle => new FontIcon { Glyph = "\uE8B1" }, // 1.21: Segoe's "Shuffle"
 		_ => new FontIcon { Glyph = "" },
 	};
 
@@ -267,6 +269,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.RemoveFromHistory => (s_removeFromHistory, dto), // 1.13 (silo2, #14)
 			ItemMenuCommand.SuggestToFriend => (s_suggestToFriend, dto), // 1.19 (social)
 			ItemMenuCommand.WatchTogether => (s_watchTogether, dto), // 1.19 (social)
+			ItemMenuCommand.Shuffle => (App.Commands.ShuffleCommand, dto), // 1.21
 			_ => (null, null),
 		};
 		var (action, parameter) = target;
