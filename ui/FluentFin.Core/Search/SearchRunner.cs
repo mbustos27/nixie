@@ -23,9 +23,10 @@ public static class SearchRunner
 
 	/// <summary>
 	/// The results page's answer. 1.21.1 (R1): null when the search failed: every kind that was asked couldn't be read, or
-	/// nothing was found and a kind couldn't be read (so "No results. Check the spelling" is never said of a search that
-	/// didn't reach the server). When some kinds were read and something was found, the results carry the kinds that
-	/// couldn't be read (<see cref="RankedResults.Failed"/>) for the page to name. A kind the server wasn't asked for
+	/// nothing was found and the titles couldn't be read (movies, shows or episodes: so "No results. Check the spelling" is
+	/// never said of a search whose titles didn't reach the server). Otherwise the results, found or none, carry the kinds
+	/// that couldn't be read (<see cref="RankedResults.Failed"/>) for the page to name: with only People unread, a misspelled
+	/// title is still "No results", with "People couldn't be searched" beside it. A kind the server wasn't asked for
 	/// (<see cref="NotSearched"/>) is neither read nor failed.
 	/// </summary>
 	public static async Task<RankedResults?> Run(IJellyfinClient client, string query)
@@ -76,10 +77,14 @@ public static class SearchRunner
 		return Answer(SearchRanking.Build(query, answers.Lists, shows.OfType<BaseItemDto>()), failed);
 	}
 
-	// 1.21.1 (R1): nothing found and a kind unread is a failed search, not "No results"; else the results name the unread kinds
+	/// <summary>The kinds a title is found by: nothing found with one of these unread is a failed search, never "No results".</summary>
+	private static readonly SearchKind[] Titles = [SearchKind.Movies, SearchKind.Shows, SearchKind.Episodes];
+
+	// 1.21.1 (R1): nothing found and the titles unread is a failed search, not "No results"; else the results name the unread
+	// kinds (the review: with only People unread, a misspelled film title became "Couldn't search")
 	private static RankedResults? Answer(RankedResults results, IReadOnlySet<SearchKind> failed) =>
 		failed.Count == 0 ? results
-		: results.Count == 0 ? null
+		: results.Count == 0 && Titles.Any(failed.Contains) ? null
 		: results with { Failed = [.. SearchKinds.All.Where(k => failed.Contains(k.Kind))] };
 
 	/// <summary>The kinds' lists, and the kinds that were asked and couldn't be read.</summary>

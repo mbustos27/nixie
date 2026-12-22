@@ -176,6 +176,41 @@ public sealed class SearchFailed1211Tests : IDisposable
 		Assert.Equal(0, (await SearchRunner.Run(none.Object, "zzz"))?.Count);
 	}
 
+	/// <summary>
+	/// The review of R1: only People failing (its request is its own, /Persons) turned a misspelled film title into "Couldn't
+	/// search". The titles were read and matched nothing: that is "No results", with what couldn't be searched said beside it.
+	/// </summary>
+	[Fact]
+	public async Task OnlyPeopleFailing_AMisspelledTitleIsStillNoResults_WithPeopleNamed()
+	{
+		var client = new Mock<IJellyfinClient>();
+		client.Setup(x => x.Search(It.IsAny<string>(), It.IsAny<IReadOnlyList<BaseItemKind>>(), It.IsAny<int>())).ReturnsAsync(Found());
+		client.Setup(x => x.SearchPeople(It.IsAny<string>(), It.IsAny<int>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		client.Setup(x => x.SearchHints(It.IsAny<string>(), It.IsAny<int>())).ReturnsAsync((SearchHintResult?)null);
+
+		var results = await SearchRunner.Run(client.Object, "heaat");
+		Assert.NotNull(results);
+		Assert.Equal(0, results.Count);
+		Assert.Equal([SearchKind.People], results.Failed.Select(k => k.Kind));
+
+		var page = new SearchResultsViewModel(client.Object);
+		await page.OnNavigatedTo("heaat");
+		Assert.True(page.Results.IsEmpty, $"the page said “{page.Results.Title}”");
+		Assert.Equal("No results for “heaat”", page.Results.Title);
+		Assert.Equal("Check the spelling, or try fewer words. People couldn't be searched.", page.Results.Message);
+		Assert.False(page.HasSearchNote); // (the bar sits above results; with none, the message says it)
+
+		// each of the kinds a title is found by, unread with nothing found, is still a failed search
+		foreach (var kind in (BaseItemKind[])[BaseItemKind.Movie, BaseItemKind.Series, BaseItemKind.Episode])
+		{
+			Assert.Null(await SearchRunner.Run(Jellyfin(kind).Object, "heaat"));
+		}
+
+		// and collections unread with nothing found: no results, named
+		var sets = await SearchRunner.Run(Jellyfin(BaseItemKind.BoxSet).Object, "heaat");
+		Assert.Equal("Collections couldn't be searched", sets?.FailedNote);
+	}
+
 	[Fact]
 	public void TheNote_NamesTheKindsInTheFixedOrder()
 	{

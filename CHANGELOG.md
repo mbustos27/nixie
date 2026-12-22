@@ -2,15 +2,25 @@
 
 ## 1.21.1 - 2026-12-22
 
-Posters on Silo that stayed blank.
+Posters on Silo that stayed blank, videos that wouldn't stay paused, and other fixes. No new features.
 
-- **Collections shows its posters.** The titles to play and the covers of the collections Nixie makes get their posters while you look at
-  the page, the ones at the top first. Before, some stayed blank for an hour or longer.
-- **A collection with more than 12 titles shows the rest of its posters.** They come in behind the page, up to 100 each time you open it.
-  See all on More like this does the same.
-- **Blank posters are tried again.** If Silo was busy, going back to Collections, a collection, the Calendar or Home asks for the posters
-  still missing. Before, they stayed blank until the page was made again.
-- **Posters already saved on this PC are used** instead of being asked for again, so more of what Silo allows in an hour goes to new ones.
+- **Posters on Silo**
+  - Collections, a collection's own page, More like this, the Calendar and Home fill in blank posters while you look, from the top, up to 100
+    each time you open a page. Before, background work could use up the hour's requests and leave them blank.
+  - Blank ones are asked for again the next time you open the page. Posters already saved on this PC aren't asked for again.
+- **Playback**
+  - A paused video stays paused when you change its quality, or change its sound or subtitles, or skip ahead.
+  - A video that fails partway keeps saying so, with **Go back**. Before, the words left after 8 seconds and the page stayed black.
+  - On Silo, your place is right after you skip ahead, and Next during the credits marks the episode watched.
+  - A video that can't start says why in plain words.
+  - Subtitle timing holds when Silo restarts the stream, and a delay set by syncing goes with its own subtitle track.
+- **Shuffle and Continue here** give up after 20 seconds, and no longer replace something you started meanwhile.
+- **Collections:** a Christmas row with 3 or more unwatched titles reaches This week and Home. Before, it needed 8.
+- **Search** on Silo says when it couldn't search, instead of "No results. Check the spelling."
+- **Updates:** an update that failed to install is no longer tried again every time you close Nixie.
+- **Friends:** requests that come during a film are said once it closes. Several at once get one line. A friend link waits for the film too.
+- **Mini player** opens on its own monitor when your monitors differ in size.
+- **Check speed** keeps to 12 seconds, finding something to measure included.
 
 ## 1.21.0 - 2026-12-21
 
