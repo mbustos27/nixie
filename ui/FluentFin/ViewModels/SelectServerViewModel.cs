@@ -389,6 +389,14 @@ public partial class SelectServerViewModel(ISettings settings,
 				return;
 			}
 
+			if (keptYes is not null)
+			{
+				// (the review's Major 1: the yes was for this try, and it failed. Kept, the next press found nothing to ask about
+				// and opened the server's other address instead: the kept session had no way back in this run. The next press asks
+				// again, and its yes tries again)
+				Core.ServerAddressChoice.Forget(server.AddressKey());
+			}
+
 			message = sessions.SavedSignInProblem;
 			if (!sessions.NativeSignInNeeded)
 			{

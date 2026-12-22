@@ -70,6 +70,7 @@ public sealed class Silo111SignInTests : IDisposable
 		public bool PinBusy; // 1.12.3: Silo too busy to check a PIN (503 with Retry-After)
 		public string Proof = "pin-proof"; // what a right PIN gives
 		public bool ProofChecked; // 1.21.1 (S1): a read as p-kid without Proof answers 403 profile_verification_required
+		public bool Asleep; // nothing answers at the address (the request is still counted)
 
 		private static HttpResponseMessage Busy()
 		{
@@ -93,6 +94,16 @@ public sealed class Silo111SignInTests : IDisposable
 
 		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 		{
+			if (Asleep)
+			{
+				lock (_lock)
+				{
+					Requests.Add((request.Method.Method, request.RequestUri!.AbsolutePath, null, null, null));
+				}
+
+				throw new HttpRequestException("nothing answers");
+			}
+
 			var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
 			var path = request.RequestUri!.AbsolutePath;
 			var bearer = request.Headers.Authorization?.Parameter;
@@ -384,6 +395,51 @@ public sealed class Silo111SignInTests : IDisposable
 		ServerAddressChoice.Forget(id);
 		ServerAddressChoice.ForgetClosedOffers();
 		return await Restart();
+	}
+
+	/// <summary>
+	/// The review's Major 1: the yes, then a try that fails (Silo asleep). The yes was for that try: kept, the next press
+	/// found nothing to ask about and opened the server's public address instead, and the kept session had no way back in
+	/// that run. The next press asks again, and its yes tries again.
+	/// </summary>
+	[Fact]
+	public async Task AfterAYes_AndATryThatFails_TheRowAsksAgain_AndTheNextYesTriesAgain()
+	{
+		const string id = "den-held-retry";
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = HomeWifi;
+		try
+		{
+			Kept(Start(), id, "", names: []);
+			var run = await NewRun(id);
+			var saved = Assert.Single(run.Settings.Servers);
+			var list = List(run, id);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			list.Now += TimeSpan.FromSeconds(2);
+			_silo.Asleep = true;
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved); // the yes; nothing answers
+			Assert.Equal(0, list.Opened(Shell));
+			Assert.NotEqual("", list.Vm.ErrorMessage);
+			Assert.NotEmpty(saved.Users[0].Silo); // kept
+
+			list.Now += TimeSpan.FromSeconds(2);
+			_silo.Asleep = false;
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(ServerAddressChoice.AskWords("Den", HomeSilo), list.Vm.ErrorMessage); // asked again
+			Assert.Empty(list.AskedOfTheServer); // never the server's other address
+			Assert.Equal(0, list.Opened(Login));
+
+			list.Now += TimeSpan.FromSeconds(2);
+			await list.Vm.OpenSavedServerCommand.ExecuteAsync(saved);
+			Assert.Equal(1, list.Opened(Shell));
+			Assert.Equal(HomeSilo, run.Client.BaseUrl);
+			Assert.Empty(list.AskedOfTheServer);
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget(id);
+			ServerAddressChoice.ForgetClosedOffers();
+		}
 	}
 
 	/// <summary>
