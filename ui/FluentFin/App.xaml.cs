@@ -129,6 +129,7 @@ public partial class App : Application
 	{
 		var inbox = GetService<Core.Social.Inbox.FriendInbox>();
 		Core.Social.Inbox.FriendInbox.App = inbox;
+		inbox.CanSay = () => Services.FriendLinks.CanTell; // a request isn't said over a film or on the sign-in screen: it waits (1.21.1)
 		Core.Social.Inbox.AddFriendViewModel.ShowScreen = commands.AddFriendAsync;
 		inbox.Said += (text, urgent) =>
 		{
@@ -674,7 +675,7 @@ public partial class App : Application
 			var inbox = GetService<Core.Social.Inbox.FriendInbox>();
 			inbox.FollowNetwork();
 			_ = inbox.StartAsync();
-			Services.FriendLinks.Follow(() => { }); // 1.21.1: a link that waited for the player to close, or for a sign-in
+			Services.FriendLinks.Follow(inbox.SayWhoAsks); // 1.21.1: what waited for the player to close, or for a sign-in
 			Services.FriendLinks.Start(Dialogs);
 
 			if (_legacyCopyFailed is { } oldApp)

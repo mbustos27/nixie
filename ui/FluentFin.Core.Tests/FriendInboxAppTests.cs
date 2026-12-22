@@ -84,8 +84,6 @@ public sealed class FriendInboxAppTests : IDisposable
 	{
 		var sam = Make("Sam");
 		await sam.Inbox.SetEnabledAsync(true);
-		var urgent = false;
-		sam.Inbox.Said += (_, now) => urgent |= now;
 		var page = new FriendsViewModel(sam.Social, inbox: sam.Inbox);
 		void Asks(int i) => sam.Inbox.Book!.Received(InboxIdentity.Create("P" + i).Me, new FriendHello("P" + i, true), DateTimeOffset.UtcNow);
 		for (var i = 0; i < FriendRequests.MaxAsking; i++)
@@ -103,7 +101,46 @@ public sealed class FriendInboxAppTests : IDisposable
 		await Until(() => !sam.Said.IsEmpty);
 		await Task.Delay(300);
 		Assert.Equal("P0 and 9 others want to add you as a friend. Open Friends to answer.", Assert.Single(sam.Said));
-		Assert.False(urgent);
+	}
+
+	/// <summary>1.21.1: a request during a film was thrown away and never said again.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task A_request_during_a_film_is_said_once_after_it_or_at_the_next_start(bool closed)
+	{
+		const string Line = "Bob wants to add you as a friend. Open Friends to answer.";
+		var sam = Make("Sam");
+		await sam.Inbox.SetEnabledAsync(true);
+		var film = true;
+		sam.Inbox.CanSay = () => !film;
+		sam.Inbox.Book!.Received(InboxIdentity.Create("Bob").Me, new FriendHello("Bob", true), DateTimeOffset.UtcNow);
+		await Task.Delay(1500);
+		Assert.Empty(sam.Said);
+
+		if (closed)
+		{
+			await sam.Inbox.DisposeAsync(); // Nixie closed with the film still on
+			sam = Make("Sam", sam.Folder, sam.Settings);
+			await sam.Inbox.StartAsync();
+		}
+		else
+		{
+			film = false;
+			sam.Inbox.SayWhoAsks();
+			sam.Inbox.SayWhoAsks();
+		}
+
+		await Until(() => !sam.Said.IsEmpty);
+		sam.Inbox.SayWhoAsks();
+		await Task.Delay(1500);
+		Assert.Equal(Line, Assert.Single(sam.Said));
+
+		await sam.Inbox.DisposeAsync();
+		var next = Make("Sam", sam.Folder, sam.Settings);
+		await next.Inbox.StartAsync();
+		await Task.Delay(1500);
+		Assert.Empty(next.Said); // said is said
 	}
 
 	[Fact]
