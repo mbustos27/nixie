@@ -53,6 +53,7 @@ public sealed class PlaybackSettingsTests : IDisposable
 			_postedFor.Add(user);
 			_posted.Add(Copy(c));
 			_onServer = Copy(c);
+			_changed.Release();
 			return true;
 		});
 		// the copy FluentFin took at sign-in
@@ -334,6 +335,8 @@ public sealed class PlaybackSettingsTests : IDisposable
 					{
 						forgets.Add(args!.ToJsonString());
 					}
+
+					_changed.Release();
 				}
 			})
 			.ReturnsAsync((System.Text.Json.Nodes.JsonNode?)null);
@@ -392,6 +395,8 @@ public sealed class PlaybackSettingsTests : IDisposable
 					{
 						forgets.Add(args!.ToJsonString());
 					}
+
+					_changed.Release();
 				}
 			})
 			.ReturnsAsync((System.Text.Json.Nodes.JsonNode?)null);
@@ -461,7 +466,12 @@ public sealed class PlaybackSettingsTests : IDisposable
 		return culture;
 	}
 
-	private SettingsViewModel Create() => new(_settings, _backend.Object, _client.Object, TestHomeCache.Unused()) { SaveDelay = TimeSpan.FromMilliseconds(20) };
+	private SettingsViewModel Create()
+	{
+		var vm = new SettingsViewModel(_settings, _backend.Object, _client.Object, TestHomeCache.Unused()) { SaveDelay = TimeSpan.FromMilliseconds(20) };
+		vm.PropertyChanged += (_, _) => _changed.Release(); // what the page says changed (a save's error): a wait looks again
+		return vm;
+	}
 
 	private static SubtitleModeChoice VideoSubtitleMode(UserConfiguration_SubtitleMode mode) => SettingsViewModel.SubtitleModes.Single(x => x.Mode == mode);
 
@@ -475,13 +485,27 @@ public sealed class PlaybackSettingsTests : IDisposable
 		OrderedViews = c.OrderedViews is null ? null : [.. c.OrderedViews],
 	};
 
-	private static async Task WaitUntil(Func<bool> condition)
+	// released by what a wait looks for: a save reaching the server, a forget reaching the backend, the page saying something new
+	private readonly SemaphoreSlim _changed = new(0);
+
+	/// <summary>How long a wait gives the page's save to come: a backstop for one that never comes, not a time it is expected to take.</summary>
+	private static readonly TimeSpan WaitMost = TimeSpan.FromSeconds(60);
+
+	/// <summary>
+	/// 1.22 (test flake): waits for a signal, not for a time. It polled every 10 ms against 5 seconds, and both the poll and the
+	/// page's save after <see cref="SettingsViewModel.SaveDelay"/> resume on xUnit's worker threads (the page is made on one, so its
+	/// awaits come back to it): in a full run those are held by other collections' classes, and a wait made of three or more resumes
+	/// ran out of its 5 seconds in the queue with the save still waiting its turn behind it. Now the save's and the forget's own
+	/// callbacks wake the wait (they run on the save's thread, with no resume of the test's needed first); the look again every
+	/// 250 ms is for a signal that isn't one of those, and the minute is only for a save that never comes.
+	/// </summary>
+	private async Task WaitUntil(Func<bool> condition)
 	{
 		var watch = System.Diagnostics.Stopwatch.StartNew();
 		while (!condition())
 		{
-			Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "timed out");
-			await Task.Delay(10);
+			Assert.True(watch.Elapsed < WaitMost, "the save never came");
+			await _changed.WaitAsync(TimeSpan.FromMilliseconds(250));
 		}
 	}
 }
