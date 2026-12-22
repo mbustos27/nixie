@@ -43,7 +43,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	private bool _closed;
 	private Running? _running;
 	private Timer? _claimAgain;
-	private InboxArrival? _invite;
+	private InboxArrival[] _invites = []; // 1.23: one per friend, the oldest first (1.21 kept one in all: a second friend's took the first one's place unseen)
 	private volatile IReadOnlyList<InboxArrival> _answers = []; // each friend's newest, by who answered first; replaced under _lock
 
 	/// <param name="claim">Takes this data folder's one inbox; null while another window has it (<see cref="ClaimFile"/>).</param>
@@ -269,7 +269,11 @@ public sealed class FriendInbox : IAsyncDisposable
 		running.Book.Changed -= OnBookChanged;
 		running.Book.Keep(running.Poller);
 		_running = null;
-		_invite = null;
+		lock (_lock)
+		{
+			_invites = [];
+		}
+
 		DropAnswers();
 		running.Http.Dispose();
 		running.Claim.Dispose();
@@ -297,7 +301,10 @@ public sealed class FriendInbox : IAsyncDisposable
 			var isInvite = code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal);
 			if (isInvite)
 			{
-				_invite = arrival;
+				lock (_lock)
+				{
+					_invites = [.. _invites.Where(i => i.From.Id != arrival.From.Id), arrival]; // a friend's newer invite takes their own older one's place, nobody else's
+				}
 			}
 			else
 			{
@@ -538,7 +545,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	};
 
 	/// <summary>A friend's watch invite that still works, for the Watch together screen. It is only filled in there: joining asks as for any invite.</summary>
-	public InboxArrival? WaitingInvite => _invite is { WatchCode: { } code } invite && IsFriend(invite.From) && WatchInvite.TryParse(code)?.IsExpired(Now()) == false ? invite : null;
+	public InboxArrival? WaitingInvite => _invites.FirstOrDefault(invite => invite.WatchCode is { } code && IsFriend(invite.From) && WatchInvite.TryParse(code)?.IsExpired(Now()) == false);
 
 	/// <summary>A friend's answer to this PC's direct invite. Another friend's waits behind it: which one is right shows only when it is tried (<see cref="WatchDone"/>, then the next).</summary>
 	public InboxArrival? WaitingAnswer => _answers.FirstOrDefault(a => IsFriend(a.From));
@@ -590,13 +597,9 @@ public sealed class FriendInbox : IAsyncDisposable
 	/// <summary>The screen used, or turned down, what waited.</summary>
 	public void WatchDone(string? code)
 	{
-		if (code is not null && _invite?.WatchCode == code)
-		{
-			_invite = null;
-		}
-
 		lock (_lock)
 		{
+			_invites = [.. _invites.Where(i => i.WatchCode != code)];
 			_answers = [.. _answers.Where(a => a.WatchCode != code)];
 		}
 	}

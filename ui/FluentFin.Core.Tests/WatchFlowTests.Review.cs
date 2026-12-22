@@ -273,4 +273,46 @@ public sealed partial class WatchFlowTests
 		Assert.Null(await amy.Flow!.InviteAsync(amy.Friend));
 		Assert.Equal("Waiting for Cy to join…", amy.Session.Status);
 	}
+
+	// ---- Minor 1: two friends invite; neither invite is lost
+
+	/// <summary>Two who added each other, whoever else either has.</summary>
+	private async Task Befriend(Pc a, Pc b)
+	{
+		await a.Inbox.SetEnabledAsync(true);
+		Assert.True((await b.Inbox.AcceptAsync(b.Inbox.Ask(a.Link))).Added);
+		await Until(() => a.Inbox.Book!.Asking().Count == 1);
+		Assert.True((await a.Inbox.AcceptAsync(a.Inbox.Book!.Asking().Single())).Added);
+		await Until(() => b.Inbox.IsMutual(a.Inbox.Book!.Me.Me) && a.Inbox.IsMutual(b.Inbox.Book!.Me.Me));
+		await Until(() => a.Inbox.State == InboxLiveState.Live && b.Inbox.State == InboxLiveState.Live);
+		while (a.Said.TryDequeue(out _) || b.Said.TryDequeue(out _))
+		{
+			// who asked whom
+		}
+	}
+
+	[Fact]
+	public async Task A_second_friends_invite_waits_behind_the_first_and_neither_is_lost()
+	{
+		var (sam, bob, casey) = (Make("Sam"), Make("Bob"), Make("Casey"));
+		await Befriend(bob, sam);
+		await Befriend(bob, casey);
+		var me = bob.Inbox.Book!.Me.Me;
+		bob.CanShow = false; // a film
+		Assert.Null(await sam.Flow!.InviteAsync(me));
+		await Until(() => bob.Inbox.WaitingInvite?.From.Name == "Sam");
+		Assert.Null(await casey.Flow!.InviteAsync(me));
+		await Until(() => _relay.Taken.Count(t => t.To == me.BoxHash && t.Body.Length > 0) >= 2 && casey.Session.IsActive);
+		await Task.Delay(300);
+		bob.CanShow = true;
+		bob.Flow!.Look();
+		Assert.Equal("Sam", bob.Flow.Pending?.From); // the first to ask
+
+		bob.Flow.NotNow();
+		await Until(() => bob.Flow.Pending?.From == "Casey"); // and the second, who would have had no answer and no card
+		await Ticking(() => !sam.Session.IsActive, sam);
+		Assert.Equal("Bob can't join right now.", sam.Session.Status);
+		Assert.Null(await bob.Flow.JoinAsync());
+		await Together(casey, bob);
+	}
 }
