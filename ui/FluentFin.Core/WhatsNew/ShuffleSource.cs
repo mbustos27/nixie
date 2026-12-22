@@ -5,8 +5,8 @@ using Jellyfin.Sdk.Generated.Models;
 namespace FluentFin.Core.WhatsNew;
 
 /// <summary>
-/// Nixie 1.21 (shuffle): what a Shuffle plays, read from the server the user is on: a show's or a season's episodes, a playlist's titles, or a
-/// library's, put in order by <see cref="ShuffleOrder"/>. Silo and Jellyfin alike: only reads both have are used.
+/// Nixie 1.21 (shuffle): what a Shuffle plays, read from the server the user is on: a show's or a season's episodes, or a library's
+/// titles, put in order by <see cref="ShuffleOrder"/>. Silo and Jellyfin alike: only reads both have are used.
 /// </summary>
 public static class ShuffleSource
 {
@@ -16,14 +16,14 @@ public static class ShuffleSource
 	/// <summary>How many shows of a library a Shuffle takes: each one's episodes are a request, asked together (design rule 3: never the whole library).</summary>
 	public const int ShowsRead = 8;
 
-	/// <summary>Whether a title's menu offers Shuffle: a show, a season or a playlist.</summary>
-	public static bool Offers(BaseItemDto? dto) => dto is { Id: not null, Type: BaseItemDto_Type.Series or BaseItemDto_Type.Season or BaseItemDto_Type.Playlist };
+	/// <summary>Whether a title's menu offers Shuffle: a show or a season. A playlist's page has its own, which plays all of it.</summary>
+	public static bool Offers(BaseItemDto? dto) => dto is { Id: not null, Type: BaseItemDto_Type.Series or BaseItemDto_Type.Season };
 
 	/// <summary>Whether a library's toolbar offers it: films, shows, or both together.</summary>
 	public static bool OffersLibrary(BaseItemDto? library) => library is { Id: not null, Type: BaseItemDto_Type.CollectionFolder or BaseItemDto_Type.UserView,
 		CollectionType: null or BaseItemDto_CollectionType.Unknown or BaseItemDto_CollectionType.Movies or BaseItemDto_CollectionType.Tvshows };
 
-	/// <summary>A show's, a season's or a playlist's shuffled queue; empty when it has nothing to play, null when the server didn't answer.</summary>
+	/// <summary>A show's or a season's shuffled queue; empty when it has nothing to play, null when the server didn't answer.</summary>
 	public static async Task<IReadOnlyList<BaseItemDto>?> OfTitle(IJellyfinClient client, BaseItemDto dto, Func<int, int> pick)
 	{
 		if (!Offers(dto) || dto.Id is not { } id)
@@ -34,9 +34,6 @@ public static class ShuffleSource
 		IEnumerable<BaseItemDto>? items;
 		switch (dto.Type)
 		{
-			case BaseItemDto_Type.Playlist:
-				items = (await client.GetPlaylistItems(id))?.Items;
-				break;
 			case BaseItemDto_Type.Series:
 				items = await EpisodesOf(client, id);
 				break;
@@ -81,6 +78,7 @@ public static class ShuffleSource
 			return null;
 		}
 
+		episodes = [.. episodes.Where(x => x.LocationType != BaseItemDto_LocationType.Virtual)]; // one the server knows of and has no file for doesn't play
 		foreach (var episode in episodes)
 		{
 			episode.Type ??= BaseItemDto_Type.Episode; // the lean read may leave out what every row of it is

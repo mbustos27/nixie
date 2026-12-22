@@ -1,6 +1,7 @@
 using System;
 using FluentFin.Core;
 using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Services;
 using FluentFin.Core.ViewModels;
 using FluentFin.UI.Core.Contracts.Services;
 using Microsoft.Extensions.DependencyInjection;

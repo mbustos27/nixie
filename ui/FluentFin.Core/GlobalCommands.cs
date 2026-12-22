@@ -94,7 +94,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	internal Func<int, int> Pick { get; set; } = Random.Shared.Next;
 
 	/// <summary>
-	/// Nixie 1.21: a show's, a season's or a playlist's Shuffle (a title's menu): the titles not watched yet, once each, in a random order
+	/// Nixie 1.21: a show's or a season's Shuffle (a title's menu): the titles not watched yet, once each, in a random order
 	/// (<see cref="WhatsNew.ShuffleOrder"/>), as a queue of its own. Says why in the window's notice when there is nothing to play.
 	/// </summary>
 	[RelayCommand]
@@ -152,7 +152,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		List<Guid> ids = [id];
 		if (item is { Type: BaseItemDto_Type.Episode, SeriesId: { } series } && (await jellyfinClient.GetSeriesEpisodes(series))?.Items is { } episodes)
 		{
-			List<Guid> all = [.. episodes.Select(x => x.Id).OfType<Guid>()];
+			List<Guid> all = [.. episodes.Where(x => x.LocationType != BaseItemDto_LocationType.Virtual).Select(x => x.Id).OfType<Guid>()];
 			ids = all.Contains(id) ? all : ids; // an episode its show doesn't list plays alone
 		}
 

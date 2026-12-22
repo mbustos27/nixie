@@ -63,7 +63,7 @@ public enum ItemMenuCommand
 	SuggestToFriend,
 	WatchTogether,
 
-	/// <summary>Nixie 1.21: a show, a season or a playlist played in a random order (<see cref="WhatsNew.ShuffleSource"/>).</summary>
+	/// <summary>Nixie 1.21: a show or a season played in a random order (<see cref="WhatsNew.ShuffleSource"/>).</summary>
 	Shuffle,
 }
 
@@ -115,7 +115,7 @@ public static class ItemMenu
 	/// Nixie 1.12.2 (F1): the card plays on a press (Continue watching's, <see cref="CardPresses.Of(BaseItemDto?)"/>): with
 	/// <paramref name="includePlay"/>, its page comes first ("Details", "Episode details") in Play's place, one step away.
 	/// </param>
-	/// <param name="shuffle">Nixie 1.21: "Shuffle" on a show, a season or a playlist, on its page too (no other button there has it).</param>
+	/// <param name="shuffle">Nixie 1.21: "Shuffle" on a show or a season, on its page too (no other button there has it).</param>
 	/// <param name="inHistory">Nixie 1.13 (silo2, #14): the card is on the watch history page: "Remove from watch history".</param>
 	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
 		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false, bool friends = false, bool shuffle = false)
@@ -155,11 +155,6 @@ public static class ItemMenu
 				yours.Add(new(ItemMenuCommand.ToggleWatched, dto.UserData?.Played == true ? "Mark as unwatched" : "Mark as watched"));
 				yours.Add(new(ItemMenuCommand.ToggleFavorite, dto.UserData?.IsFavorite == true ? "Remove from favorites" : "Add to favorites"));
 			}
-		}
-
-		if (shuffle && type == BaseItemDto_Type.Playlist && WhatsNew.ShuffleSource.Offers(dto)) // 1.21: a playlist's card (its page has the button)
-		{
-			yours.Add(new(ItemMenuCommand.Shuffle, ShuffleText, ShuffleDetail));
 		}
 
 		// 1.12 (B6): Silo's watchlist, after the toggles, on a film or show only
@@ -276,7 +271,7 @@ public static class ItemMenu
 		return true;
 	}
 
-	/// <summary>1.21: the entry that shuffles a show, a season or a playlist.</summary>
+	/// <summary>1.21: the entry that shuffles a show or a season.</summary>
 	public const string ShuffleText = "Shuffle";
 
 	/// <summary>What Shuffle takes: the engine's rule (<see cref="WhatsNew.ShuffleOrder"/>).</summary>
