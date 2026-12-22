@@ -1928,6 +1928,8 @@ public sealed partial class MpvPlayerControls : UserControl
 			Fill(AudioTracks, _audioChoices);
 			_subtitleChoices = Controls?.SubtitleChoices ?? [];
 			Fill(SubtitleTracks, _subtitleChoices);
+			// the menu no wider than the window: the audio column gives way (its labels wrap), the subtitles column keeps its width
+			AudioColumn.Width = TrackListLayout.AudioWidth(XamlRoot?.Size.Width ?? double.NaN);
 			AudioTracksScroller.MaxHeight = ListCap(TracksButton, AudioTracksScroller, _audioChoices.Count, 28, _audioRow);
 			SubtitleTracksScroller.MaxHeight = ListCap(TracksButton, SubtitleTracksScroller, _subtitleChoices.Count, 300, _subtitleRow);
 			SubtitleSizeSlider.Value = Controls?.SubtitleSize ?? SubtitleSizes.Default;
