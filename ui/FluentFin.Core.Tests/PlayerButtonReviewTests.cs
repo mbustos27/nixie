@@ -109,8 +109,11 @@ public sealed class PlayerButtonReviewTests
 	{
 		var doc = Controls();
 		Assert.Equal("Reset size", (string?)Button(doc, "SubtitleSizeReset").Attribute("Content"));
-		Assert.Equal("Earlier", (string?)Button(doc, "SubtitleEarlierButton").Attribute("Content"));
-		Assert.Equal("Later", (string?)Button(doc, "SubtitleLaterButton").Attribute("Content"));
+		// 1.22: each says its step too, and there are two steps each way
+		Assert.Equal("0.1 s earlier", (string?)Button(doc, "SubtitleEarlierButton").Attribute("Content"));
+		Assert.Equal("0.1 s later", (string?)Button(doc, "SubtitleLaterButton").Attribute("Content"));
+		Assert.Equal("1 s earlier", (string?)Button(doc, "SubtitleEarlierSecondButton").Attribute("Content"));
+		Assert.Equal("1 s later", (string?)Button(doc, "SubtitleLaterSecondButton").Attribute("Content"));
 		var reset = Button(doc, "SubtitleDelayReset");
 		Assert.Equal("Reset timing", (string?)reset.Attribute("Content")); // 1.22: one name
 		Assert.Equal("{x:Bind Controls.HasSubtitleTiming, Mode=OneWay}", (string?)reset.Attribute("IsEnabled"));

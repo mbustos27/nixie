@@ -569,6 +569,11 @@ public sealed partial class CinematicPlayerPanel : UserControl
 
 	private void LaterButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(1, announce: true);
 
+	// Nixie 1.22: and a whole second (Shift+Z, Shift+X)
+	private void EarlierSecondButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(-SubtitleDelays.CoarseSteps, announce: true);
+
+	private void LaterSecondButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(SubtitleDelays.CoarseSteps, announce: true);
+
 	/// <summary>Nixie 1.21: this panel gives way to the Subtitle tools over the video.</summary>
 	private void SubtitleToolsButton_Click(object sender, RoutedEventArgs e)
 	{

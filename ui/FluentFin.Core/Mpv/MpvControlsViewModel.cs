@@ -53,6 +53,9 @@ public enum MpvControlsAction
 	/// <summary>Nixie 1.19 (social): W, the Watch together screen.</summary>
 	WatchTogether,
 	// end 1.6 player
+	/// <summary>Nixie 1.22 (timing): Shift+Z and Shift+X, the subtitles a whole second earlier or later (<see cref="SubtitleDelays.CoarseSteps"/>).</summary>
+	SubtitleEarlierSecond,
+	SubtitleLaterSecond,
 }
 
 /// <summary>
@@ -2389,6 +2392,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			case MpvControlsAction.SpeedNormal: return SetSpeed(PlaybackSpeeds.Normal, announce: true);
 			case MpvControlsAction.SubtitleEarlier: return StepSubtitleDelay(-1, announce: true);
 			case MpvControlsAction.SubtitleLater: return StepSubtitleDelay(1, announce: true);
+			case MpvControlsAction.SubtitleEarlierSecond: return StepSubtitleDelay(-SubtitleDelays.CoarseSteps, announce: true); // 1.22 (timing)
+			case MpvControlsAction.SubtitleLaterSecond: return StepSubtitleDelay(SubtitleDelays.CoarseSteps, announce: true);
 			case >= MpvControlsAction.Percent0 and <= MpvControlsAction.Percent9: return SeekToPercent(PercentOf(action));
 			case MpvControlsAction.MarkSkipPart: OpenSkipSheet(); return Task.CompletedTask; // 1.6 skip
 			case MpvControlsAction.TogglePlaybackStats: ToggleStats(); return Task.CompletedTask; // 1.6 player
@@ -2466,6 +2471,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			Keys.Back when !control && !shift => MpvControlsAction.SpeedNormal,
 			Keys.Z when !control && !shift => MpvControlsAction.SubtitleEarlier,
 			Keys.X when !control && !shift => MpvControlsAction.SubtitleLater,
+			// Nixie 1.22 (timing): with Shift, the same move a whole second (as Shift makes a seek bigger)
+			Keys.Z when shift && !control => MpvControlsAction.SubtitleEarlierSecond,
+			Keys.X when shift && !control => MpvControlsAction.SubtitleLaterSecond,
 			Keys.I when !control && !shift => MpvControlsAction.TogglePlaybackStats, // 1.6 player
 			Keys.W when !control && !shift => MpvControlsAction.WatchTogether, // 1.19 (social)
 			// Nixie 1.12.3 (the window hunt's W-M3): the D-pad moves on the bars now (PlayerKeyRouter.BarPad), so a gamepad seeks with

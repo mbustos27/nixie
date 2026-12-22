@@ -1306,39 +1306,73 @@
                                                     Typography.NumeralAlignment="Tabular"
                                                     Text="{x:Bind DelayValue(Controls.SubtitleDelay), Mode=OneWay}" />
                                             </Grid>
-                                            <Grid ColumnSpacing="8">
+                                            <!--
+                                                Nixie 1.22: two steps each way, a tenth of a second and a whole second (12 s off was 120
+                                                clicks), each button saying what it does in the words the value uses. Earlier on the left,
+                                                later on the right; a gamepad reaches all four with the D-pad and A
+                                            -->
+                                            <Grid ColumnSpacing="8" RowSpacing="8">
                                                 <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="Auto" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
                                                 <Button
                                                     x:Name="SubtitleEarlierButton"
-                                                    MinWidth="44"
                                                     MinHeight="32"
                                                     Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
                                                     AutomationProperties.AcceleratorKey="Z"
-                                                    AutomationProperties.Name="Earlier"
-                                                    AutomationProperties.HelpText="Subtitles 0.1 seconds earlier"
+                                                    AutomationProperties.Name="Subtitles 0.1 seconds earlier"
                                                     Click="OnSubtitleEarlierClick"
-                                                    Content="Earlier"
+                                                    Content="0.1 s earlier"
                                                     ToolTipService.ToolTip="0.1 s earlier (Z)" />
                                                 <Button
                                                     x:Name="SubtitleLaterButton"
                                                     Grid.Column="1"
-                                                    MinWidth="44"
                                                     MinHeight="32"
                                                     Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
                                                     AutomationProperties.AcceleratorKey="X"
-                                                    AutomationProperties.Name="Later"
-                                                    AutomationProperties.HelpText="Subtitles 0.1 seconds later"
+                                                    AutomationProperties.Name="Subtitles 0.1 seconds later"
                                                     Click="OnSubtitleLaterClick"
-                                                    Content="Later"
+                                                    Content="0.1 s later"
                                                     ToolTipService.ToolTip="0.1 s later (X)" />
                                                 <Button
+                                                    x:Name="SubtitleEarlierSecondButton"
+                                                    Grid.Row="1"
+                                                    MinHeight="32"
+                                                    Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.AcceleratorKey="Shift+Z"
+                                                    AutomationProperties.Name="Subtitles 1 second earlier"
+                                                    Click="OnSubtitleEarlierSecondClick"
+                                                    Content="1 s earlier"
+                                                    ToolTipService.ToolTip="1 s earlier (Shift+Z)" />
+                                                <Button
+                                                    x:Name="SubtitleLaterSecondButton"
+                                                    Grid.Row="1"
+                                                    Grid.Column="1"
+                                                    MinHeight="32"
+                                                    Padding="8,0"
+                                                    HorizontalAlignment="Stretch"
+                                                    AutomationProperties.AcceleratorKey="Shift+X"
+                                                    AutomationProperties.Name="Subtitles 1 second later"
+                                                    Click="OnSubtitleLaterSecondClick"
+                                                    Content="1 s later"
+                                                    ToolTipService.ToolTip="1 s later (Shift+X)" />
+                                            </Grid>
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Button
                                                     x:Name="SubtitleDelayReset"
-                                                    Grid.Column="3"
+                                                    Grid.Column="1"
                                                     MinHeight="32"
                                                     MinWidth="32"
                                                     Padding="8,0"

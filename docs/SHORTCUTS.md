@@ -146,6 +146,7 @@ The Journal and other plugin sections are in the account menu (Enter or Space on
 | V | Next subtitle track (off, each track, off ...) |
 | B | Next audio track |
 | Z, X | Subtitle timing: 0.1 s earlier / later (Audio and subtitles has the same, with Reset timing) |
+| Shift+Z, Shift+X | Subtitle timing: 1 s earlier / later (1.22), once per press. The line over the video says where it is ("Subtitles 1.5 s later"), and "(the most)" at 30 s either way |
 | I | Playback stats (1.6): the panel over the video opens or closes (mpv's own stats key). It works with or without Settings' "Show the Playback stats button"; Esc, the panel's Close and the button close it too |
 | Still watching? | 1.15. After 3 episodes in a row, or 2.5 hours without a press (a key, a click, a gamepad press, a control; the pointer only moving is not one), the Next pill gives way to "Still watching?" with Continue and Stop. The episode plays on; 3 seconds before its end the video holds on its last picture and 30 seconds run. Enter, Space or A (Continue is focused) plays the next episode now and starts the count again; any other key or click does too. Esc, a gamepad's B, 0 or the Stop button end playback there, and the app shows the next episode's page. The arrows, Tab and the D-pad move between the two buttons. Before the end (the episode still plays) only Esc, B and 0 are the prompt's: any other key is the player's and withdraws the question. Settings > Playback > "Ask if I'm still watching" turns it off |
 | P | Mini player (1.18): the window becomes a small always-on-top player; P, Esc, a gamepad's B or its Back to full button return it, always with one press (1.21: a countdown to the next episode runs on, and shows again in the full window); its Close button leaves the player. Playback stats don't open in it, and close on the way in |
@@ -184,7 +185,7 @@ restyle and re-lay out the controls and never change a key (`PlayerKeysContractT
   tabs take no focus from a click (Tab and Narrator still reach each one), and after any click, drag or wheel notch on the
   player the keyboard is the player's again if it was elsewhere (the title bar, nothing, a theme panel's button). Every key
   works at once after a click, while the controls are still showing.
-- **A held key** repeats only the seeks, the volume, the speed steps and the subtitle timing; a held Space, K, M, F, F11,
+- **A held key** repeats only the seeks, the volume, the speed steps and the subtitle timing's 0.1 s step; a held Shift+Z or Shift+X, Space, K, M, F, F11,
   Alt+Enter, Shift+N, Shift+P, S, C, V, B, I, Home, a digit or Backspace does its job once. On the loading screen (1.12.2:
   with Nixie's controls it stays until the item plays) a held Enter or Space presses its Cancel once: the Enter held from the
   film's Play no longer repeats onto Cancel and calls the start off. Space does nothing there at all (it is play and pause,

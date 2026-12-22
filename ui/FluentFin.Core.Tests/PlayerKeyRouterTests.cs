@@ -79,6 +79,9 @@ public sealed class PlayerKeyRouterTests
 		R("B", MpvControlsViewModel.Keys.B, MpvControlsAction.CycleAudio),
 		R("Z", MpvControlsViewModel.Keys.Z, MpvControlsAction.SubtitleEarlier),
 		R("X", MpvControlsViewModel.Keys.X, MpvControlsAction.SubtitleLater),
+		// 1.22: with Shift, a whole second
+		R("Z", MpvControlsViewModel.Keys.Z, MpvControlsAction.SubtitleEarlierSecond, shift: true),
+		R("X", MpvControlsViewModel.Keys.X, MpvControlsAction.SubtitleLaterSecond, shift: true),
 		// 1.6 player: I, the Playback stats
 		R("I", MpvControlsViewModel.Keys.I, MpvControlsAction.TogglePlaybackStats),
 		// F, F11, Alt+Enter: full screen

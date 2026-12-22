@@ -245,8 +245,6 @@ public sealed class PlayerSpeedAndDelayTests
 	[InlineData(MpvControlsViewModel.Keys.OpenBracket, MpvControlsAction.SpeedDown)]
 	[InlineData(MpvControlsViewModel.Keys.CloseBracket, MpvControlsAction.SpeedUp)]
 	[InlineData(MpvControlsViewModel.Keys.Back, MpvControlsAction.SpeedNormal)]
-	[InlineData(MpvControlsViewModel.Keys.Z, MpvControlsAction.SubtitleEarlier)]
-	[InlineData(MpvControlsViewModel.Keys.X, MpvControlsAction.SubtitleLater)]
 	public void Keys_are_plain_presses_only(int key, MpvControlsAction action)
 	{
 		Assert.Equal(action, MpvControlsViewModel.ActionFor(key, false, false, false));

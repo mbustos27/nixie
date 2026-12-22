@@ -121,6 +121,180 @@ public sealed partial class SubtitleTiming122Tests
 		Assert.Equal(ShortcutScope.Player, entry.Scope);
 	}
 
+	// -- 2: steps that fit the problem ---------------------------------------------------------------------------------------
+
+	private const int Z = MpvControlsViewModel.Keys.Z, X = MpvControlsViewModel.Keys.X;
+
+	[Theory]
+	// from, tenths, comes to, and the line over the video
+	[InlineData(0.0, 1, 0.1, "Subtitles 0.1 s later")]
+	[InlineData(0.0, -1, -0.1, "Subtitles 0.1 s earlier")]
+	[InlineData(0.0, 10, 1.0, "Subtitles 1.0 s later")]
+	[InlineData(0.0, -10, -1.0, "Subtitles 1.0 s earlier")]
+	[InlineData(0.5, 10, 1.5, "Subtitles 1.5 s later")]
+	[InlineData(0.3, -10, -0.7, "Subtitles 0.7 s earlier")] // across zero
+	[InlineData(-0.3, 10, 0.7, "Subtitles 0.7 s later")]
+	[InlineData(0.1, -1, 0.0, "Subtitles: original timing")]
+	[InlineData(-1.0, 10, 0.0, "Subtitles: original timing")]
+	[InlineData(29.5, 10, 30.0, "Subtitles 30.0 s later (the most)")] // the limits: a step that doesn't fit stops there
+	[InlineData(30.0, 1, 30.0, "Subtitles 30.0 s later (the most)")]
+	[InlineData(30.0, 10, 30.0, "Subtitles 30.0 s later (the most)")]
+	[InlineData(-29.5, -10, -30.0, "Subtitles 30.0 s earlier (the most)")]
+	[InlineData(-30.0, -1, -30.0, "Subtitles 30.0 s earlier (the most)")]
+	[InlineData(30.0, -10, 29.0, "Subtitles 29.0 s later")]
+	public async Task A_step_moves_the_timing_and_says_where_it_is(double from, int tenths, double to, string notice)
+	{
+		await _vm.SetSubtitleDelay(from);
+		_sent.Clear();
+
+		await _vm.StepSubtitleDelay(tenths, announce: true);
+
+		Assert.Equal(to, _vm.SubtitleDelay);
+		Assert.Equal(notice, _vm.ToastText);
+		Assert.True(_vm.ToastVisible);
+		double[] sent = to == SubtitleDelays.Clamp(from) ? [] : [to]; // at a limit nothing more is sent
+		Assert.Equal(sent, Seconds());
+		Assert.Equal(to != 0, _vm.HasSubtitleTiming);
+	}
+
+	[Fact]
+	public void The_coarse_step_is_a_whole_second() => Assert.Equal(1.0, SubtitleDelays.CoarseSteps * SubtitleDelays.Step, 10);
+
+	[Theory]
+	[InlineData(Z, false, MpvControlsAction.SubtitleEarlier, "Subtitles 0.1 s earlier")]
+	[InlineData(X, false, MpvControlsAction.SubtitleLater, "Subtitles 0.1 s later")]
+	[InlineData(Z, true, MpvControlsAction.SubtitleEarlierSecond, "Subtitles 1.0 s earlier")]
+	[InlineData(X, true, MpvControlsAction.SubtitleLaterSecond, "Subtitles 1.0 s later")]
+	public void Z_and_X_are_a_tenth_and_with_Shift_a_second(int key, bool shift, MpvControlsAction action, string notice)
+	{
+		Assert.Equal(action, MpvControlsViewModel.ActionFor(key, control: false, shift, alt: false));
+		Assert.Null(MpvControlsViewModel.ActionFor(key, control: true, shift, alt: false));
+		Assert.Null(MpvControlsViewModel.ActionFor(key, control: false, shift, alt: true));
+		// not a key of the browsing pages
+		Assert.Null(AppShortcuts.For(key, false, shift, false, inTextInput: false));
+
+		Assert.True(_vm.HandleKey(key, shift: shift));
+		Assert.Equal(notice, _vm.ToastText);
+	}
+
+	[Theory]
+	[InlineData(PlayerFocus.Player)]
+	[InlineData(PlayerFocus.Button)]
+	[InlineData(PlayerFocus.SeekBar)]
+	public void The_keys_work_wherever_the_keyboard_is_in_the_player_and_type_in_a_text_box(PlayerFocus focus)
+	{
+		foreach (var (key, shift, action) in new[] { (Z, true, MpvControlsAction.SubtitleEarlierSecond), (X, true, MpvControlsAction.SubtitleLaterSecond), (Z, false, MpvControlsAction.SubtitleEarlier) })
+		{
+			Assert.Equal(new PlayerKeyDecision(PlayerKeyRoute.Player, action), PlayerKeyRouter.Route(key, false, shift, false, repeat: false, videoShown: true, focus));
+			Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(key, false, shift, false, repeat: false, videoShown: true, PlayerFocus.TextInput));
+			Assert.Equal(PlayerKeyDecision.Element, PlayerKeyRouter.Route(key, false, shift, false, repeat: false, videoShown: true, PlayerFocus.Modal));
+		}
+	}
+
+	[Fact]
+	public void A_held_Z_or_X_goes_on_in_tenths_and_a_held_Shift_step_moves_once()
+	{
+		Assert.True(PlayerKeyRouter.Repeats(MpvControlsAction.SubtitleEarlier));
+		Assert.True(PlayerKeyRouter.Repeats(MpvControlsAction.SubtitleLater));
+		Assert.False(PlayerKeyRouter.Repeats(MpvControlsAction.SubtitleEarlierSecond));
+		Assert.False(PlayerKeyRouter.Repeats(MpvControlsAction.SubtitleLaterSecond));
+
+		// held X: the press and 29 repeats, as the router hands them on
+		for (var i = 0; i < 30; i++)
+		{
+			var decision = PlayerKeyRouter.Route(X, false, false, false, repeat: i > 0, videoShown: true, PlayerFocus.Player);
+			Assert.Equal(PlayerKeyRoute.Player, decision.Route);
+			_ = _vm.RunKey(decision.Action!.Value);
+		}
+
+		Assert.Equal(3.0, _vm.SubtitleDelay);
+
+		// held Shift+X: the press moves a second, its repeats nothing (a second 30 times a second would cross the whole range)
+		for (var i = 0; i < 30; i++)
+		{
+			var decision = PlayerKeyRouter.Route(X, false, true, false, repeat: i > 0, videoShown: true, PlayerFocus.Player);
+			Assert.Equal(i == 0 ? PlayerKeyRoute.Player : PlayerKeyRoute.Swallow, decision.Route);
+			if (decision.Action is { } action)
+			{
+				_ = _vm.RunKey(action);
+			}
+		}
+
+		Assert.Equal(4.0, _vm.SubtitleDelay);
+		Assert.Equal("Subtitles 4.0 s later", _vm.ToastText);
+	}
+
+	[Fact]
+	public void Twelve_seconds_off_is_twelve_presses_not_a_hundred_and_twenty()
+	{
+		for (var i = 0; i < 12; i++)
+		{
+			Assert.True(_vm.HandleKey(X, shift: true));
+		}
+
+		Assert.Equal(12.0, _vm.SubtitleDelay);
+		Assert.Equal("Subtitles 12.0 s later", _vm.ToastText);
+		Assert.Equal(12, Seconds().Length);
+		Assert.Equal(12.0, Seconds()[^1]);
+
+		// mixed with the fine step, and back across zero
+		_vm.HandleKey(Z);
+		_vm.HandleKey(Z);
+		Assert.Equal(11.8, _vm.SubtitleDelay);
+		for (var i = 0; i < 12; i++)
+		{
+			_vm.HandleKey(Z, shift: true);
+		}
+
+		Assert.Equal(-0.2, _vm.SubtitleDelay);
+		Assert.Equal("Subtitles 0.2 s earlier", _vm.ToastText);
+	}
+
+	[Fact]
+	public void The_menu_and_Cinematic_have_the_same_four_steps_in_the_same_words()
+	{
+		(string Button, string Words, string Narrator, string Key)[] steps =
+		[
+			("Earlier", "0.1 s earlier", "Subtitles 0.1 seconds earlier", "Z"),
+			("Later", "0.1 s later", "Subtitles 0.1 seconds later", "X"),
+			("EarlierSecond", "1 s earlier", "Subtitles 1 second earlier", "Shift+Z"),
+			("LaterSecond", "1 s later", "Subtitles 1 second later", "Shift+X"),
+		];
+		var menu = Markup("Controls", "MpvPlayerControls.xaml");
+		var cinematic = Markup("Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml");
+		foreach (var (button, words, narrator, key) in steps)
+		{
+			foreach (var element in new[] { Named(menu, $"Subtitle{button}Button"), Named(cinematic, $"{button}Button") })
+			{
+				Assert.Equal(words, Said(element, "Content"));
+				Assert.Equal(narrator, Said(element, "AutomationProperties.Name"));
+				Assert.Equal(key, Said(element, "AutomationProperties.AcceleratorKey"));
+				Assert.Equal($"{words} ({key})", Said(element, "ToolTipService.ToolTip"));
+			}
+
+			Assert.Equal($"OnSubtitle{button}Click", Said(Named(menu, $"Subtitle{button}Button"), "Click"));
+			Assert.Equal($"{button}Button_Click", Said(Named(cinematic, $"{button}Button"), "Click"));
+		}
+
+		var code = Source("ui", "FluentFin", "Controls", "MpvPlayerControls.xaml.cs");
+		Assert.Contains("OnSubtitleEarlierSecondClick(object sender, RoutedEventArgs e) => StepDelay(-SubtitleDelays.CoarseSteps);", code, StringComparison.Ordinal);
+		Assert.Contains("OnSubtitleLaterSecondClick(object sender, RoutedEventArgs e) => StepDelay(SubtitleDelays.CoarseSteps);", code, StringComparison.Ordinal);
+		var theme = Source("ui", "FluentFin", "Themes", "Cinematic", "Controls", "CinematicPlayerPanel.xaml.cs");
+		Assert.Contains("EarlierSecondButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(-SubtitleDelays.CoarseSteps, announce: true);", theme, StringComparison.Ordinal);
+		Assert.Contains("LaterSecondButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(SubtitleDelays.CoarseSteps, announce: true);", theme, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public void The_key_help_has_the_second_step_and_every_chord_it_lists_does_it()
+	{
+		var entry = ShortcutCatalog.Sections.SelectMany(s => s.Entries).Single(e => e.Keys == "Shift+Z, Shift+X");
+		Assert.Equal("Subtitle timing: 1 s earlier or later", entry.Description);
+		Assert.Equal(ShortcutScope.Player, entry.Scope);
+		Assert.Equal([MpvControlsAction.SubtitleEarlierSecond, MpvControlsAction.SubtitleLaterSecond],
+			entry.Chords.Select(c => MpvControlsViewModel.ActionFor(c.Key, c.Control, c.Shift, c.Alt)!.Value));
+		Assert.Contains("| Shift+Z, Shift+X | Subtitle timing: 1 s earlier / later", Source("docs", "SHORTCUTS.md"), StringComparison.Ordinal);
+	}
+
 	// -- the retired names -----------------------------------------------------------------------------------------------------
 
 	/// <summary>The attributes of markup that hold words a person reads or hears.</summary>

@@ -160,30 +160,68 @@
                             Margin="0,10,0,0"
                             Style="{StaticResource CinematicKickerTextBlockStyle}"
                             Text="SUBTITLE TIMING" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <!--
+                            Nixie 1.22: the value in words on its own line ("1.2 s later", "Original"), then the same two steps each
+                            way as the shared menu, with the same words and keys
+                        -->
+                        <TextBlock
+                            x:Name="DelayText"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Foreground="{ThemeResource CinematicNumberBrush}" />
+                        <Grid
+                            HorizontalAlignment="Left"
+                            ColumnSpacing="8"
+                            RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
                             <Button
                                 x:Name="EarlierButton"
-                                AutomationProperties.Name="Subtitles earlier"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AcceleratorKey="Z"
+                                AutomationProperties.Name="Subtitles 0.1 seconds earlier"
                                 Click="EarlierButton_Click"
-                                Content="Earlier"
+                                Content="0.1 s earlier"
                                 Style="{StaticResource NixieCompactButtonStyle}"
-                                ToolTipService.ToolTip="Show the subtitles earlier" />
-                            <TextBlock
-                                x:Name="DelayText"
-                                MinWidth="48"
-                                VerticalAlignment="Center"
-                                FontSize="14"
-                                FontWeight="SemiBold"
-                                Foreground="{ThemeResource CinematicNumberBrush}"
-                                TextAlignment="Center" />
+                                ToolTipService.ToolTip="0.1 s earlier (Z)" />
                             <Button
                                 x:Name="LaterButton"
-                                AutomationProperties.Name="Subtitles later"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AcceleratorKey="X"
+                                AutomationProperties.Name="Subtitles 0.1 seconds later"
                                 Click="LaterButton_Click"
-                                Content="Later"
+                                Content="0.1 s later"
                                 Style="{StaticResource NixieCompactButtonStyle}"
-                                ToolTipService.ToolTip="Show the subtitles later" />
-                        </StackPanel>
+                                ToolTipService.ToolTip="0.1 s later (X)" />
+                            <Button
+                                x:Name="EarlierSecondButton"
+                                Grid.Row="1"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AcceleratorKey="Shift+Z"
+                                AutomationProperties.Name="Subtitles 1 second earlier"
+                                Click="EarlierSecondButton_Click"
+                                Content="1 s earlier"
+                                Style="{StaticResource NixieCompactButtonStyle}"
+                                ToolTipService.ToolTip="1 s earlier (Shift+Z)" />
+                            <Button
+                                x:Name="LaterSecondButton"
+                                Grid.Row="1"
+                                Grid.Column="1"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AcceleratorKey="Shift+X"
+                                AutomationProperties.Name="Subtitles 1 second later"
+                                Click="LaterSecondButton_Click"
+                                Content="1 s later"
+                                Style="{StaticResource NixieCompactButtonStyle}"
+                                ToolTipService.ToolTip="1 s later (Shift+X)" />
+                        </Grid>
                     </StackPanel>
                     <!--  Nixie 1.21: the panel that works the timing out, and finds other subtitles; there with no track too, to find one  -->
                     <Button

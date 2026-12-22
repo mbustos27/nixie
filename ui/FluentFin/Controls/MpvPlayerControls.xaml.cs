@@ -1988,6 +1988,11 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnSubtitleLaterClick(object sender, RoutedEventArgs e) => StepDelay(1);
 
+	// Nixie 1.22: and a whole second (Shift+Z, Shift+X)
+	private void OnSubtitleEarlierSecondClick(object sender, RoutedEventArgs e) => StepDelay(-SubtitleDelays.CoarseSteps);
+
+	private void OnSubtitleLaterSecondClick(object sender, RoutedEventArgs e) => StepDelay(SubtitleDelays.CoarseSteps);
+
 	private void OnSubtitleDelayReset(object sender, RoutedEventArgs e)
 	{
 		if (Controls is { } controls)
