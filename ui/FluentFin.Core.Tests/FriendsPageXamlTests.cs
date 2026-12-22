@@ -79,6 +79,9 @@ public sealed class FriendsPageXamlTests
 		Assert.Equal(["NameBox", "SaveNameButton", "CodeBox", "CopyCodeButton", "InboxSwitchMore", "StatusPanel", "StatusSwitch"], inside);
 		Assert.All(more.Descendants().Where(e => e.Name.LocalName == "ToggleSwitch"), s => Assert.Contains(s.ElementsAfterSelf(), e => At(e, "Text") == At(s, "AutomationProperties.HelpText")));
 		Assert.Contains(Named("StatusPanel").Descendants(), e => At(e, "Text") == "{x:Bind ViewModel.SharingLine}"); // what the relay sees, beside the switch
+		// above the cards: what sharing does while friend status is on, and that it is off (with where its switch is) while it is
+		Assert.Equal(("{x:Bind ViewModel.StatusHint, Mode=OneWay}", "{x:Bind ViewModel.ShowsSharingLine, Mode=OneWay}"), (At(Named("SharingText"), "Text"), At(Named("SharingText"), "Visibility")));
+		Assert.True(Named("SharingText").IsBefore(Named("FriendsList")));
 	}
 
 	[Fact]

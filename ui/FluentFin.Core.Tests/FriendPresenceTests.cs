@@ -45,7 +45,7 @@ public sealed class FriendPresenceTests : IDisposable
 		var row = bobs.Friends.Single();
 		Assert.Equal(("Sam", "S", "In your friend inbox", FriendStatusKind.None, false, "Sam, In your friend inbox"), (row.Name, row.Initial, row.Line, row.Kind, row.IsOnline, row.FullName));
 		Assert.True(bobs.ShowsSharingLine);
-		Assert.Contains("nobody does until then", bobs.SharingLine, StringComparison.Ordinal);
+		Assert.Contains("nobody does until then", bobs.StatusHint, StringComparison.Ordinal);
 
 		var sams = sam.Page();
 		sams.SetShareCommand.Execute(new FriendShare(bob.Me.Id, ShareLevel.Online));
@@ -211,7 +211,8 @@ public sealed class FriendPresenceTests : IDisposable
 		_w.Skew += TimeSpan.FromMinutes(2);
 		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
 		await Until(() => page.Friends.Single().Line == "In your friend inbox"); // nobody's status shows
-		Assert.Equal((false, false, false, ShareLevel.Nothing), (page.StatusOn, page.ShowsSharingLine, page.Friends.Single().CanShare, page.Friends.Single().Share));
+		Assert.Equal((false, false, ShareLevel.Nothing), (page.StatusOn, page.Friends.Single().CanShare, page.Friends.Single().Share));
+		Assert.Equal((true, FriendsViewModel.StatusOffText), (page.ShowsSharingLine, page.StatusHint)); // the line by the list says it is off, and where the switch is
 		await Task.Delay(300);
 		var calls = _w.Relay.StatusCallsBy(sam.Me);
 		await Task.Delay(400);
@@ -371,6 +372,51 @@ public sealed class FriendPresenceTests : IDisposable
 		_w.Relay.Hook = Refuse; // and no longer: the card stops saying so with the next write
 		_w.Skew += TimeSpan.FromMinutes(3);
 		await Until(() => row.Sharing == "Shared once Bob's Nixie allows it");
+	}
+
+	/// <summary>
+	/// Friend status was on as soon as the inbox was: someone who had the inbox on before 1.23 let every friend's key into their box (PUT /grant)
+	/// by upgrading, which the relay sees, without having chosen anything.
+	/// </summary>
+	[Fact]
+	public async Task With_the_inbox_on_and_friends_added_nothing_of_friend_status_is_sent_until_it_is_turned_on()
+	{
+		var first = _w.Make("Sam", turnStatusOn: false); // as the setting is before anyone touched it
+		var bob = _w.Make("Bob");
+		await first.Inbox.SetEnabledAsync(true);
+		Assert.True((await bob.Inbox.AcceptAsync(bob.Inbox.Ask(first.Link))).Added);
+		await Until(() => first.Inbox.Book!.Asking().Count == 1);
+		Assert.True((await first.Inbox.AcceptAsync(first.Inbox.Book!.Asking().Single())).Added);
+		await Until(() => bob.Inbox.Recipients().Count == 1 && first.Inbox.Recipients().Count == 1);
+		Assert.Null(await bob.Status.ShareAsync(bob.Inbox.Recipients().Single(), ShareLevel.Online)); // Bob's Nixie has friend status on, and shares
+		await first.Status.DisposeAsync();
+		await first.Inbox.DisposeAsync();
+
+		var sam = _w.Make("Sam", first.Folder, first.Settings, turnStatusOn: false); // the next start: the inbox is on, with a friend on both sides
+		await sam.Inbox.StartAsync();
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+		sam.Status.Active(false);
+		sam.Status.Active(true);
+		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
+		var page = sam.Page();
+		await Task.Delay(600);
+		Assert.Equal((false, false, false), (SettingKeys.FriendStatus.Default.Value, sam.Status.Enabled, sam.Status.IsOn));
+		Assert.Equal((0, 0), (_w.Relay.Count("PUT grant", sam.Me), _w.Relay.StatusCallsBy(sam.Me))); // no key is let in, and nothing else of it is asked
+		Assert.False(File.Exists(Path.Combine(sam.Folder, FileStatusStore.FileName)));
+		var row = page.Friends.Single();
+		Assert.Equal((false, false, "In your friend inbox", ""), (page.StatusOn, row.CanShare, row.Line, row.Sharing));
+		Assert.Equal((true, FriendsViewModel.StatusOffText), (page.ShowsSharingLine, page.StatusHint));
+		Assert.Contains("Off until you turn it on.", page.StatusSwitchLine, StringComparison.Ordinal);
+		Assert.Contains("lets each friend's key (16 at most) leave a sealed status for you on the friend inbox's server", page.StatusSwitchLine, StringComparison.Ordinal);
+		Assert.Contains("off until you turn it on", FriendInbox.WhatItDoes, StringComparison.Ordinal);
+
+		page.StatusOn = true; // knowingly: the line by the switch says what it sends
+		await Until(() => _w.Relay.Count("PUT grant", sam.Me) == 1);
+		await Until(() => page.Friends.Single().CanShare && page.StatusHint == FriendsViewModel.SharingText);
+		Assert.Equal(ShareLevel.Nothing, page.Friends.Single().Share); // reading is on; sharing is still each friend's own choice
+		_w.Skew += FriendSync.RefusedWait; // Bob's Nixie was turned away until now, and tries again
+		await Until(() => page.Friends.Single().Line == "Online");
+		Assert.Equal(0, _w.Relay.SlotsFrom(sam.Me));
 	}
 
 	private static HttpResponseMessage Busy(int seconds)
@@ -575,11 +621,17 @@ internal sealed class StatusWorld : IDisposable
 	public DateTimeOffset Now => DateTimeOffset.UtcNow + Skew;
 
 	/// <param name="realPace">Steps come when the app's own pace says so (30 seconds to 15 minutes, and what is due before that), not every 40 ms: for what must not happen in between.</param>
-	public StatusPc Make(string name, string? folder = null, FriendInboxAppTests.Memory? settings = null, bool realPace = false)
+	/// <param name="turnStatusOn">Friend status is on, as after its switch was turned on; false leaves the setting as it is (off, on a PC nobody touched it on).</param>
+	public StatusPc Make(string name, string? folder = null, FriendInboxAppTests.Memory? settings = null, bool realPace = false, bool turnStatusOn = true)
 	{
 		folder ??= Path.Combine(_dir, name);
 		settings ??= new FriendInboxAppTests.Memory();
 		settings.SaveSetting(SettingKeys.FriendInboxRelay, "https://relay.example");
+		if (turnStatusOn)
+		{
+			settings.SaveSetting(SettingKeys.FriendStatus, true);
+		}
+
 		var social = new SocialStore(Path.Combine(folder, "social.json"), b => b, b => b);
 		social.Identity(name).Dispose();
 		var inbox = new FriendInbox(settings, social, new FileInboxStore(Path.Combine(folder, FileInboxStore.FileName), b => b, b => b), FriendInbox.ClaimFile(folder))

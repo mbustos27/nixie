@@ -297,8 +297,14 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	public string SharingLine => SharingText;
 
-	/// <summary>Some friend can be shared with: the line on what that does shows.</summary>
-	public bool ShowsSharingLine => presence is { IsOn: true } && Friends.Any(f => f.CanShare);
+	/// <summary>Said by the list while friend status is off: where its switch is. Nothing of it is sent or asked until then.</summary>
+	public const string StatusOffText = "Friend status is off, so nobody's status shows and nothing of yours is shared. Its switch is under More options.";
+
+	/// <summary>The line above the friends' cards: what sharing does while friend status is on, and that it is off while it is.</summary>
+	public string StatusHint => presence is { IsOn: true } ? SharingText : StatusOffText;
+
+	/// <summary>There is a friend status could be shared with: the line on what that does shows, or the one that says it is off.</summary>
+	public bool ShowsSharingLine => presence is not null && inbox is { Enabled: true, Book: { } book } && book.CanSuggestTo().Count > 0;
 
 	/// <summary>There is friend status to switch (More options); it only does something while the inbox is on.</summary>
 	public bool HasStatus => presence is not null;
@@ -316,7 +322,10 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		}
 	}
 
-	public string StatusSwitchLine => "Shows where friends are when they share it, and lets you share yours with the friends you pick. Off, Nixie asks the friend inbox's server for no status, and what it held of yours is deleted.";
+	/// <summary>By the switch, which is off until the person turns it on: what turning it on sends, before anything is chosen for a friend.</summary>
+	public const string StatusSwitchText = "Off until you turn it on. On, Nixie lets each friend's key (16 at most) leave a sealed status for you on the friend inbox's server, shows where friends are when they share it, and lets you share yours with the friends you pick. Off, Nixie asks that server for no status and takes back what it held: friends are told you're offline, and their keys are no longer let in.";
+
+	public string StatusSwitchLine => StatusSwitchText;
 
 	/// <summary>A choice in a friend's "Share with Sam" menu: kept first, then it counts.</summary>
 	[RelayCommand]
@@ -640,6 +649,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		OnPropertyChanged(nameof(NeedsSettings));
 		OnPropertyChanged(nameof(NameIsDefault));
 		OnPropertyChanged(nameof(ShowsSharingLine));
+		OnPropertyChanged(nameof(StatusHint));
 		OnPropertyChanged(nameof(StatusOn));
 	}
 

@@ -130,6 +130,7 @@ public sealed class RowFocusHarnessPeer
 		var own = Path.Combine(folder, name);
 		var settings = new FriendInboxAppTests.Memory();
 		settings.SaveSetting(SettingKeys.FriendInboxRelay, Environment.GetEnvironmentVariable(InboxRelayFactAttribute.Variable)!);
+		settings.SaveSetting(SettingKeys.FriendStatus, true); // these friends turned friend status on; the app under test starts with it off
 		var social = new SocialStore(Path.Combine(own, "social.json"), b => b, b => b);
 		social.Identity(name).Dispose();
 		var inbox = new FriendInbox(settings, social, new FileInboxStore(Path.Combine(own, FileInboxStore.FileName), b => b, b => b), FriendInbox.ClaimFile(own));

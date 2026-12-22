@@ -18,7 +18,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	public const string Offline = "offline";
 
 	/// <summary>What it does and what its server sees, for the question that turns it on. PRIVACY.md has the long form.</summary>
-	public const string WhatItDoes = "Lets friends send you suggestions and watch invites while you are offline, through a small server run for Nixie. That server sees that one key wrote to another and when, when your Nixie is connected, and your IP address. It can't see names, titles or what was sent. Messages are deleted once read, or after 30 days.";
+	public const string WhatItDoes = "Lets friends send you suggestions and watch invites while you are offline, through a small server run for Nixie. That server sees that one key wrote to another and when, when your Nixie is connected, and your IP address. It can't see names, titles or what was sent. Messages are deleted once read, or after 30 days. Friend status is a separate switch on the Friends page, off until you turn it on.";
 
 	/// <summary>The same by the switch.</summary>
 	public const string PrivacyLine = WhatItDoes + " Off by default.";

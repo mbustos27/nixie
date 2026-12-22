@@ -288,7 +288,7 @@
                 <TextBlock
                     x:Name="SharingText"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Text="{x:Bind ViewModel.SharingLine}"
+                    Text="{x:Bind ViewModel.StatusHint, Mode=OneWay}"
                     TextWrapping="Wrap"
                     Visibility="{x:Bind ViewModel.ShowsSharingLine, Mode=OneWay}" />
                 <ItemsControl x:Name="FriendsList" ItemsSource="{x:Bind ViewModel.Friends}">

@@ -55,8 +55,10 @@ public static class SettingKeys
 	/// <summary>
 	/// Nixie 1.23 (friend status): with the friend inbox on, friends' status is read from the relay and this PC's goes to the friends picked for it
 	/// (nobody, until the person picks). Off: nothing of it is asked or written, and what the relay held is taken back.
+	/// Off unless the person turns it on (More options on the Friends page): reading lets each friend's key into this PC's box on the relay,
+	/// which the relay sees, so someone who had the inbox on before 1.23 sends nothing new by upgrading.
 	/// </summary>
-	public static Key<bool> FriendStatus { get; } = new Key<bool>("FriendStatus", true);
+	public static Key<bool> FriendStatus { get; } = new Key<bool>("FriendStatus", false);
 
 	/// <summary>Remember where the user skips the start of an episode and offer it on the season's later episodes.</summary>
 	public static Key<bool> LearnIntros { get; } = new Key<bool>("LearnIntros", true);

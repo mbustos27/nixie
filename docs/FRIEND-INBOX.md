@@ -179,8 +179,10 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
 
 ## Friend status in the app (built 2026-12-22, Nixie 1.23)
 `FriendPresence` runs `FriendSync` for presence alone, beside the friend inbox (same key, same relay, the inbox's socket for the nudges).
-- **Reading is on with the inbox** (setting `FriendStatus`, default on; the switch is under More options on the Friends page): each mutual
-  friend's key is let in. The relay takes 16 keys a box, so status works with 16 friends: those shared with first, then by name.
+- **Off until the person turns it on** (setting `FriendStatus`, default off; the switch is under More options on the Friends page, and a line
+  above the friends' cards says it is off and where the switch is). Someone who had the inbox on before 1.23 sends nothing new by upgrading:
+  no `PUT /grant`, no slot call, no file. Turned on, each mutual friend's key is let in, which the relay sees: the line by the switch says so
+  before it is turned on. The relay takes 16 keys a box, so status works with 16 friends: those shared with first, then by name.
 - **Sharing is per friend and Nothing by default:** Nothing, Online status, What I'm watching, in the friend's menu. The choices are in
   `friend-status.json` in Nixie's data folder with what the relay holds, so it can be taken back after a restart. No key is in it.
 - **What is said:** Online while Nixie is in front or something plays, Away after 5 minutes behind, and for "What I'm watching" the title that
