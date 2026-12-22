@@ -26,7 +26,7 @@ function Sk-Cut([string]$ShotName, [string]$File) {
     $bar = Sk-Bar
     if (-not $bar) { return $null }
     Shot $ShotName
-    if (-not $shots.ContainsKey($ShotName)) { return $null }
+    if (-not $shots.Contains($ShotName)) { return $null }
     $win = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd).Current.BoundingRectangle
     $r = [OffscreenUi]::RectOf($bar)
     $whole = [System.Drawing.Bitmap]::FromFile($shots[$ShotName])
@@ -89,6 +89,173 @@ if ($skBar) {
             }
         } else {
             Check "seek122 $skTheme | a 'before' run to compare with" $false "no $(Sk-Path 'before' 'seek.txt'): run the build before the change with A11Y_SEEK_LABEL=before first"
+        }
+    }
+}
+
+# ---- more than the picture (the coordinator, 2026-12-22): what UI Automation says at the start, the middle and the end; the arrow
+# keys; a hover and a drag (the dev build's pointer hook, as then-115-bar.ps1); the chapter marks (in the whole-window picture);
+# and the mini player's bar. Everything is written to <theme>-<label>-seek.txt, and the 'after' run compares it with 'before'.
+$skFacts = New-Object System.Collections.Specialized.OrderedDictionary
+function Sk-Note([string]$Key, $Value) { $skFacts[$Key] = "$Value"; Say "seek122 $skTheme $skLabel | $Key = $Value" }
+function Sk-Range($Bar) { $p = $null; if ($Bar -and $Bar.TryGetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern, [ref]$p)) { $p } }
+function Sk-Words($Bar) { $p = $null; if ($Bar -and $Bar.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { $p.Current.Value } else { '(no Value pattern)' } }
+# what a screen reader is given for the element, on one line
+function Sk-Told($Bar) {
+    if (-not $Bar) { return 'no bar' }
+    $c = $Bar.Current; $r = Sk-Range $Bar
+    "name '$($c.Name)' | type $($c.LocalizedControlType) | value '$(Sk-Words $Bar)' | range $(if ($r) { "$($r.Current.Value) in $($r.Current.Minimum)..$($r.Current.Maximum), step $($r.Current.SmallChange)/$($r.Current.LargeChange), read-only $($r.Current.IsReadOnly)" } else { 'none' }) | item status '$($c.ItemStatus)' | help '$($c.HelpText)' | class $($c.ClassName)"
+}
+function Sk-Whole([string]$ShotName, [string]$Part) {
+    Shot $ShotName
+    if ($shots.Contains($ShotName)) { Copy-Item -LiteralPath $shots[$ShotName] -Destination (Sk-Path $skLabel $Part) -Force }
+}
+# the bar's rectangle plus 12 px, cut from a picture of the window (any bar: the mini player's too)
+function Sk-CutOf($Bar, [string]$ShotName, [string]$File) {
+    if (-not $Bar) { return $null }
+    Shot $ShotName
+    if (-not $shots.Contains($ShotName)) { return $null }
+    $win = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd).Current.BoundingRectangle
+    $r = [OffscreenUi]::RectOf($Bar)
+    $whole = [System.Drawing.Bitmap]::FromFile($shots[$ShotName])
+    try {
+        $x = [Math]::Max(0, [int]($r.X - $win.X) - 12); $y = [Math]::Max(0, [int]($r.Y - $win.Y) - 12)
+        $w = [Math]::Min($whole.Width - $x, [int]$r.Width + 24); $h = [Math]::Min($whole.Height - $y, [int]$r.Height + 24)
+        if ($w -le 0 -or $h -le 0) { return $null }
+        $cut = $whole.Clone((New-Object System.Drawing.Rectangle $x, $y, $w, $h), $whole.PixelFormat)
+        try { $cut.Save($File, [System.Drawing.Imaging.ImageFormat]::Png) } finally { $cut.Dispose() }
+    } finally { $whole.Dispose() }
+    "{0}x{1}" -f [int]$r.Width, [int]$r.Height
+}
+$skTime = '^\d+ (hour|minute|second)s?( \d+ (minute|second)s?)* of \d+ (hour|minute|second)s?( \d+ (minute|second)s?)*$'
+
+if (Sk-Bar) {
+    Sk-Whole "seek122-$skLabel-player" 'player.png'
+    $skChapters = Find-Ui -Id 'ChaptersButton'
+    Sk-Note 'chapters' $(if ($skChapters) { $skChapters.Current.Name } else { 'no Chapters button' })
+
+    # ---- the start, the middle, a minute before the end (the end itself leaves the player, and the credits before it offer the next episode)
+    $skR = Sk-Range (Sk-Bar)
+    $skMax = if ($skR) { [double]$skR.Current.Maximum } else { 0 }
+    Sk-Note 'length' $skMax
+    foreach ($skAt in @(@('start', 0), @('middle', [Math]::Floor($skMax / 2)), @('end', [Math]::Max(0, $skMax - 60)))) {
+        try { (Sk-Range (Sk-Bar)).SetValue([double]$skAt[1]) } catch { Say "seek bar: SetValue $($skAt[1]) refused ($($_.Exception.Message))" }
+        Start-Sleep -Milliseconds 1500
+        Sk-Note "told-$($skAt[0])" (Sk-Told (Sk-Bar))
+        $skSaid = Sk-Words (Sk-Bar)
+        if ($skLabel -eq 'after') {
+            Check "seek122 $skTheme after | at the $($skAt[0]) ($($skAt[1]) s of $skMax): the value is a time in words with the length" ($skSaid -match $skTime) "'$skSaid'"
+        }
+        Check "seek122 $skTheme $skLabel | at the $($skAt[0]): the number is still there for tools (range value $($skAt[1]))" ([Math]::Abs((Sk-Range (Sk-Bar)).Current.Value - [double]$skAt[1]) -le 2) "$((Sk-Range (Sk-Bar)).Current.Value)"
+    }
+    try { (Sk-Range (Sk-Bar)).SetValue([Math]::Floor($skMax * 0.5)) } catch { }
+    Start-Sleep -Milliseconds 1200
+
+    # ---- Right and Left with the keyboard on the bar
+    [void][OffscreenUi]::SetFocus((Sk-Bar)); Start-Sleep -Milliseconds 500
+    $skV0 = (Sk-Range (Sk-Bar)).Current.Value
+    Key 0x27; Start-Sleep -Milliseconds 1300
+    $skV1 = (Sk-Range (Sk-Bar)).Current.Value
+    Key 0x25; Start-Sleep -Milliseconds 1300
+    Key 0x25; Start-Sleep -Milliseconds 1300
+    $skV2 = (Sk-Range (Sk-Bar)).Current.Value
+    Sk-Note 'arrow-right' ([Math]::Round($skV1 - $skV0))
+    Sk-Note 'arrow-left-twice' ([Math]::Round($skV2 - $skV1))
+    Sk-Note 'told-after-arrows' (Sk-Told (Sk-Bar))
+    Check "seek122 $skTheme $skLabel | Right moves later and Left earlier" ($skV1 -gt $skV0 -and $skV2 -lt $skV1) "from ${skV0}: Right $skV1, Left twice $skV2"
+    $skStill = Focused-Element
+    Check "seek122 $skTheme $skLabel | the keyboard is still on the bar after the arrows" ($skStill -and $skStill.name -eq 'Seek') "$(if ($skStill) { $skStill.name } else { 'nothing' })"
+
+    # ---- a hover and a drag, through the dev build's pointer hook (HarnessPointer, Preview = 15: 1 hover, 2 thumb held, 3 leave)
+    $skLogs = Join-Path $DataDir 'Logs'
+    function Sk-Lines([string]$Pattern) {
+        @(Get-ChildItem $skLogs -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object {
+                Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern } })
+    }
+    $skMessage = 0
+    $skHook = @(Sk-Lines '\[harness\] the pointer hook listens .*; message 0x[0-9A-F]+\)') | Select-Object -Last 1
+    if ($skHook -and $skHook -match 'message 0x([0-9A-F]+)\)') { $skMessage = [Convert]::ToUInt32($Matches[1], 16) }
+    function Sk-Point([int]$High, [double]$Fraction) {
+        $seek = Sk-Bar
+        if (-not $seek -or -not $skMessage) { return '' }
+        $r = [OffscreenUi]::RectOf($seek)
+        $x = [int]($r.X + $r.Width * $Fraction); $y = [int]($r.Y + $r.Height / 2)
+        $had = @(Sk-Lines '\[harness\] preview: ').Count
+        [void][OffscreenUi]::PostMessage($script:hwnd, [uint32]$skMessage, [IntPtr][long](15 -bor (($High -band 0x7FFF) -shl 16)), [IntPtr][long](($x -band 0xFFFF) -bor (($y -band 0xFFFF) -shl 16)))
+        $script:skGot = ''
+        [void](Wait-Until { $l = @(Sk-Lines '\[harness\] preview: '); if ($l.Count -gt $had) { $script:skGot = $l[-1]; $true } } -Seconds 5 -PollMs 100)
+        ($script:skGot -replace '^.*\[harness\] preview: ', '')
+    }
+    Check "seek122 $skTheme $skLabel | the dev build's pointer hook is listening" ($skMessage -ne 0) "message $skMessage"
+    if ($skMessage) {
+        $skHover = Sk-Point 1 0.40
+        Start-Sleep -Milliseconds 500
+        Sk-Whole "seek122-$skLabel-hover" 'hover.png'
+        Sk-Note 'hover' ($skHover -replace 'box=\S+ ', '')
+        Check "seek122 $skTheme $skLabel | hover: the preview shows a time" ($skHover -match "shown=True time='\d+:\d\d") "$skHover"
+        [void](Sk-Point 3 0.40)
+        $skDrag = Sk-Point 2 0.30
+        Start-Sleep -Milliseconds 500
+        Sk-Whole "seek122-$skLabel-drag" 'drag.png'
+        $skDragCut = Sk-CutOf (Sk-Bar) "seek122-$skLabel-dragbar" (Sk-Path $skLabel 'seek-drag.png')
+        Sk-Note 'drag' ($skDrag -replace 'box=\S+ ', '')
+        Sk-Note 'told-while-dragging' (Sk-Told (Sk-Bar))
+        Check "seek122 $skTheme $skLabel | drag: the thumb is held and the preview shows a time" ($skDrag -match "shown=True time='\d+:\d\d" -and $skDrag -match 'pressed=True') "$skDrag"
+        $skLeave = Sk-Point 3 0.30
+        Start-Sleep -Milliseconds 900
+        Sk-Note 'after-drag-value' ([Math]::Round((Sk-Range (Sk-Bar)).Current.Value))
+        Check "seek122 $skTheme $skLabel | the pointer leaves: the preview is gone and the thumb let go" ($skLeave -match 'shown=False' -and $skLeave -match 'pressed=False') "$skLeave"
+    }
+
+    # ---- the mini player's bar (P; back with its own button)
+    Key 0x50
+    $skMini = Wait-Until { Find-Ui -Id 'MiniSeek' } -Seconds 10 -PollMs 200
+    Check "seek122 $skTheme $skLabel | P: the mini player's seek bar is there, a slider named Seek" ($skMini -and $skMini.Current.Name -eq 'Seek' -and $skMini.Current.ControlType -eq [System.Windows.Automation.ControlType]::Slider) "$(if ($skMini) { Sk-Told $skMini } else { 'no MiniSeek' })"
+    if ($skMini) {
+        Start-Sleep -Milliseconds 1200
+        Sk-Whole "seek122-$skLabel-miniwin" 'mini-window.png'
+        $skMiniSize = Sk-CutOf (Find-Ui -Id 'MiniSeek') "seek122-$skLabel-mini" (Sk-Path $skLabel 'mini.png')
+        Sk-Note 'mini-size' $skMiniSize
+        Sk-Note 'mini-told' (Sk-Told (Find-Ui -Id 'MiniSeek'))
+        [void][OffscreenUi]::SetFocus((Find-Ui -Id 'MiniSeek')); Start-Sleep -Milliseconds 700
+        $skMiniFocus = Focused-Element
+        [void](Sk-CutOf (Find-Ui -Id 'MiniSeek') "seek122-$skLabel-minifocus" (Sk-Path $skLabel 'mini-focus.png'))
+        $skM0 = (Sk-Range (Find-Ui -Id 'MiniSeek')).Current.Value
+        Key 0x27; Start-Sleep -Milliseconds 1300
+        $skM1 = (Sk-Range (Find-Ui -Id 'MiniSeek')).Current.Value
+        Sk-Note 'mini-focused' $(if ($skMiniFocus) { $skMiniFocus.name } else { 'nothing' })
+        Sk-Note 'mini-arrow-right' ([Math]::Round($skM1 - $skM0))
+        Sk-Note 'mini-told-after-arrow' (Sk-Told (Find-Ui -Id 'MiniSeek'))
+        Check "seek122 $skTheme $skLabel | mini: the bar's picture is saved" ([bool]$skMiniSize) "$skMiniSize"
+        if ($skLabel -eq 'after') {
+            $skMiniSaid = Sk-Words (Find-Ui -Id 'MiniSeek')
+            Check "seek122 $skTheme after | mini: the value is a time in words with the length" ($skMiniSaid -match $skTime) "'$skMiniSaid'"
+        }
+        $skBack = Find-Ui -Id 'MiniRestoreButton'
+        if ($skBack) { [void](Invoke-Element $skBack) }
+        $skBackOk = [bool](Wait-Until { -not (Find-Ui -Id 'MiniSeek') } -Seconds 8 -PollMs 200)
+        Check "seek122 $skTheme $skLabel | back from the mini player" $skBackOk ''
+    }
+
+    [IO.File]::WriteAllLines((Sk-Path $skLabel 'more.txt'), @($skFacts.Keys | ForEach-Object { "$_=$($skFacts[$_])" }))
+
+    if ($skLabel -eq 'after' -and (Test-Path -LiteralPath (Sk-Path 'before' 'more.txt'))) {
+        $skWas = @{}; Get-Content -LiteralPath (Sk-Path 'before' 'more.txt') | ForEach-Object { $k, $v = $_ -split '=', 2; $skWas[$k] = $v }
+        foreach ($skKey in 'length', 'chapters', 'arrow-right', 'arrow-left-twice', 'after-drag-value', 'mini-size', 'mini-arrow-right', 'mini-focused') {
+            Check "seek122 $skTheme | '$skKey' is what it was" ($skWas[$skKey] -eq $skFacts[$skKey]) "before '$($skWas[$skKey])', after '$($skFacts[$skKey])'"
+        }
+        foreach ($skKey in 'hover', 'drag') {
+            # the preview's own facts (shown, time, picture, opacity, radius, pressed), without the player's size
+            $skA = ($skWas[$skKey] -replace 'player=\S+ ?', ''); $skB = ($skFacts[$skKey] -replace 'player=\S+ ?', '')
+            Check "seek122 $skTheme | the $skKey preview is what it was" ($skA -eq $skB) "before '$skA', after '$skB'"
+        }
+        foreach ($skPart in 'seek-drag.png', 'mini.png', 'mini-focus.png') {
+            if ((Test-Path -LiteralPath (Sk-Path 'before' $skPart)) -and (Test-Path -LiteralPath (Sk-Path 'after' $skPart))) {
+                $skShare = Sk-Differ (Sk-Path 'before' $skPart) (Sk-Path 'after' $skPart)
+                Check "seek122 $skTheme | $skPart looks as it did (at most 1% of its pixels differ)" ($skShare -ge 0 -and $skShare -le 0.01) "$(if ($skShare -lt 0) { 'the pictures differ in size' } else { '{0:P2} differ' -f $skShare })"
+            } else {
+                Check "seek122 $skTheme | ${skPart}: both pictures to compare" $false 'one is missing'
+            }
         }
     }
 }
