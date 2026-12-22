@@ -8,6 +8,9 @@ namespace FluentFin.Core.Services;
 /// <summary>Nixie 1.21 (the connection-speed check): something the server in use already serves, read only to be timed.</summary>
 public interface IConnectionProbe
 {
+	/// <summary>What it reads is small files: a fast link spends part of the time waiting, so the rate can be below the real one.</summary>
+	bool CanReadLow => false;
+
 	/// <summary>Finds what to read, before anything is timed.</summary>
 	Task PrepareForSpeedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
@@ -120,6 +123,8 @@ public sealed partial class SiloClient : IConnectionProbe
 	private const int SpeedTitlesAsked = 8;
 
 	private List<Uri> _speedPictures = [];
+
+	public bool CanReadLow => true;
 
 	/// <summary>
 	/// Silo documents no speed test Nixie knows of, so none is guessed: pictures the pages already have addresses for are read again, only

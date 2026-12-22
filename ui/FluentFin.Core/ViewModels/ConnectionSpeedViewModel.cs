@@ -70,10 +70,11 @@ public sealed partial class ConnectionSpeedViewModel(PlayerQualitySettings quali
 		Suggest(null);
 		try
 		{
-			var result = probe() is { } source ? await ConnectionProbe.MeasureAsync(source, running.Token) : null;
+			var source = probe();
+			var result = source is null ? null : await ConnectionProbe.MeasureAsync(source, running.Token);
 			if (!running.IsCancellationRequested)
 			{
-				Show(result);
+				Show(result, source?.CanReadLow == true);
 			}
 		}
 		catch (OperationCanceledException)
@@ -94,7 +95,7 @@ public sealed partial class ConnectionSpeedViewModel(PlayerQualitySettings quali
 	/// <summary>Stops a check under way (Cancel; the page left: a check nobody sees goes on for nobody).</summary>
 	public void Stop() => _running?.Cancel();
 
-	internal void Show(ConnectionSpeedResult? result)
+	internal void Show(ConnectionSpeedResult? result, bool canReadLow = false)
 	{
 		if (result is not { BitsPerSecond: > 0 })
 		{
@@ -107,7 +108,8 @@ public sealed partial class ConnectionSpeedViewModel(PlayerQualitySettings quali
 
 		Suggest(PlayerQualitySettings.Find(result.Suggested));
 		ResultTitle = $"About {result.Label}";
-		ResultDetail = (result.Suggested.IsOriginal ? "Fast enough for every quality. Suggested: Original." : $"Suggested: {Suggested!.Name}.") + " Choose where to use it.";
+		ResultDetail = (result.Suggested.IsOriginal ? "Fast enough for every quality. Suggested: Original." : $"Suggested: {Suggested!.Name}.") + " Choose where to use it."
+			+ (canReadLow && !result.Suggested.IsOriginal ? " Measured with small pictures, so a fast connection can be faster than this." : "");
 		HasResult = true;
 	}
 

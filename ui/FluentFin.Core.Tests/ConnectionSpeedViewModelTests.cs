@@ -49,6 +49,18 @@ public sealed class ConnectionSpeedViewModelTests
 	}
 
 	[Fact]
+	public void ARateThatCanReadLow_SaysSo_UnlessEveryQualityFitsAnyway()
+	{
+		var vm = new ConnectionSpeedViewModel(_quality, () => null);
+		vm.Show(Result(20_000_000), canReadLow: true);
+		Assert.EndsWith("a fast connection can be faster than this.", vm.ResultDetail, StringComparison.Ordinal);
+		vm.Show(Result(20_000_000));
+		Assert.EndsWith("Choose where to use it.", vm.ResultDetail, StringComparison.Ordinal);
+		vm.Show(Result(1_000_000_000), canReadLow: true);
+		Assert.EndsWith("Choose where to use it.", vm.ResultDetail, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public async Task ACheck_ReadsTheServer_AndShowsItsRate()
 	{
 		var vm = new ConnectionSpeedViewModel(_quality, () => new Probe(async (_, came, ct) =>
