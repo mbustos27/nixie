@@ -87,7 +87,7 @@ public static class ItemUserData
 	internal static void OfferUndo(UndoOffer offer) => UndoOffered?.Invoke(null, offer);
 
 	/// <summary>1.12 (B6): what an action did, in the window's notice with no Undo (shown as a refusal is: <see cref="Refused"/>).</summary>
-	internal static void Say(string text) => Refused?.Invoke(null, text);
+	public static void Say(string text) => Refused?.Invoke(null, text);
 
 	/// <summary>1.7.5: "Couldn't mark Lost, S1 E4 as watched", "Couldn't add Heat to your favourites".</summary>
 	internal static string PlayedNotTaken(BaseItemDto dto, bool played) => $"Couldn't mark {ItemLabels.ActionTarget(dto)} as {(played ? "watched" : "unwatched")}";

@@ -17,7 +17,7 @@ Each has a test that fails with its fix taken out.
 |---|---|---|
 | Medium | Relay: the signature covered method, path and time only. Whoever caught a request could change its body or query within 5 minutes, or use it at another relay. | It covers the host, the query and the body's SHA-256 |
 | Medium | Client: one friend's full box stopped every other send. Anyone who knows a friend's address can fill their box. | Its packs wait, tried again up to 5 minutes apart; everything else goes out at once |
-| Medium | Client: the relay could deliver a pack or a watch code again under a new id, at any time. | Each sealing carries a signed time. `InboxSeen` refuses a repeat, one over 31 days old and one dated a day ahead. Whoever wires the poller must save `Entries` |
+| Medium | Client: the relay could deliver a pack or a watch code again under a new id, at any time. | Each sealing carries a signed time. `InboxSeen` refuses a repeat, one over 31 days old and one dated a day ahead. The app saves `Entries` after each arrival (1.21) |
 | Medium | Client: a small-order Ed25519 key was a valid address. Anyone can sign as such a "friend", and sealing to one has no secret. | Only prime-order keys are read or sealed to |
 | Medium | Rows: the sender's key was in clear in each pack, so a stored box said who had written to it. | The key and signature are inside the ciphertext |
 | Low | Client: answers had no size or row limit. Redirects were followed with the signed headers, also by the websocket (50 of them). Plain http was accepted. | 1 MB, 50 rows and 30 s; no redirects; https only (http for loopback) |
@@ -43,8 +43,8 @@ These were open in the first version of this page. Each fix has a test that fail
 | Low | Relay: a caught request could be sent again unchanged for 5 minutes. | A write or a socket request works once, friend sync's too. A repeated listing or delete changes nothing, and gives only ciphertext |
 | Low | Client: a pack whose save failed was deleted from the relay, and lost. | It stays there and comes with the next read; packs behind it are read too |
 | Low | Client: one huge id from the relay, and no later pack was read. | Nixie keeps no last id. It asks for the whole box; `InboxSeen` drops repeats |
-| Low | Client: a link's name is whatever its maker typed. | `LinkedPerson.Fingerprint`: 16 letters and digits from the key. The "Add Sam?" dialog, not built yet, must show it |
-| Low | Watch together: joining connected to the address in an invite before anyone saw who had signed it. | Nixie asks first unless an added friend's key signed it. Whoever wires the inbox must do the same for a watch code |
+| Low | Client: a link's name is whatever its maker typed. | `LinkedPerson.Fingerprint`: 16 letters and digits from the key. "Add Sam?" shows it (built for 1.21) |
+| Low | Watch together: joining connected to the address in an invite before anyone saw who had signed it. | Nixie asks first unless an added friend's key signed it. A code from the inbox is only filled in; one an added friend sealed joins without the question |
 | Info | Watch together (TCP): somebody on the path could change the names shown. | The guest's name has a proof. The host's comes from the invite. A guest on 1.20.0 shows as "A friend" |
 
 ## Open

@@ -22,10 +22,11 @@ test again alone. One that then passes is a flake to fix or report; one that fai
 
 ## Skipped off Windows
 
-49 test methods. A pass on Linux says nothing about these: run them on Windows before a release.
+50 test methods. A pass on Linux says nothing about these: run them on Windows before a release.
 
 | Test | Why |
 |---|---|
+| `FriendInboxAppTests.The_apps_file_is_protected_for_this_windows_user` | needs Windows: DPAPI encrypts what is kept |
 | `ClientNameSignInTests.ASavedSeaglassSignIn_StillDecrypts_AfterTheDataFolderCopy` | needs Windows: DPAPI encrypts what is kept |
 | `ExtrasSettingsTests.EverySwitchIsOffByDefault_AndTheMdbListKeyIsKeptEncrypted_AndNeverShownAgain` | needs Windows: DPAPI encrypts what is kept |
 | `TmdbTokenTests.ABadToken_IsNotKept_AndBlankClearsIt` | needs Windows: DPAPI encrypts what is kept |

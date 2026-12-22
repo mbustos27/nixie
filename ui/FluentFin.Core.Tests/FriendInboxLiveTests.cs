@@ -499,6 +499,52 @@ public sealed class LiveInboxRelayTests
 		var late = await new InboxSocket(relay, _bob, () => Clock() - TimeSpan.FromMinutes(10)).OpenAsync(default);
 		Assert.Equal(InboxFailure.Refused, late.Failure);
 	}
+
+	/// <summary>
+	/// Two inboxes with keys made for this test, on the relay the app uses (NIXIE_LIVE_INBOX=1; opt-in): a link, a yes on each side, a suggestion.
+	/// What they send is read, so the relay keeps nothing of it.
+	/// </summary>
+	[LiveInboxFact]
+	public async Task Two_throwaway_inboxes_meet_on_the_apps_own_relay()
+	{
+		var folder = Path.Combine(Path.GetTempPath(), "nixie-liveinbox-" + Guid.NewGuid().ToString("N"));
+		(FriendInbox Inbox, SocialStore Social) Make(string name)
+		{
+			var own = Path.Combine(folder, name);
+			var social = new SocialStore(Path.Combine(own, "social.json"), b => b, b => b);
+			social.Identity(name).Dispose();
+			return (new FriendInbox(new FriendInboxAppTests.Memory(), social, new FileInboxStore(Path.Combine(own, FileInboxStore.FileName), b => b, b => b), FriendInbox.ClaimFile(own)), social);
+		}
+
+		var (alice, bob) = (Make("Alice"), Make("Bob"));
+		await using (alice.Inbox)
+		await using (bob.Inbox)
+		{
+			await alice.Inbox.SetEnabledAsync(true);
+			await FriendInboxLiveTests.Until(() => alice.Inbox.State == InboxLiveState.Live);
+			Assert.True((await bob.Inbox.AcceptAsync(bob.Inbox.Ask(FriendLink.ToNixieLink(alice.Inbox.Book!.Me.Me)))).Added);
+			await FriendInboxLiveTests.Until(() => alice.Inbox.Book.Asking().Count == 1);
+			Assert.True((await alice.Inbox.AcceptAsync(alice.Inbox.Book.Asking()[0])).Added);
+			await FriendInboxLiveTests.Until(() => bob.Inbox.Recipients().Count == 1);
+			bob.Inbox.Suggest(bob.Inbox.Recipients()[0], FriendInboxLiveTests.Pack("Heat"));
+			await FriendInboxLiveTests.Until(() => alice.Social.Inbox().Count == 1);
+			await Task.Delay(1500); // the read notice reaches the relay
+		}
+
+		Directory.Delete(folder, true);
+	}
+}
+
+/// <summary>A fact that runs only with <c>NIXIE_LIVE_INBOX=1</c>.</summary>
+public sealed class LiveInboxFactAttribute : FactAttribute
+{
+	public LiveInboxFactAttribute()
+	{
+		if (Environment.GetEnvironmentVariable("NIXIE_LIVE_INBOX") != "1")
+		{
+			Skip = "opt-in: two throwaway keys on the relay the app uses (NIXIE_LIVE_INBOX=1)";
+		}
+	}
 }
 
 /// <summary>A fact that runs only with a local relay's address in <c>NIXIE_INBOX_RELAY</c>.</summary>

@@ -114,7 +114,7 @@ public sealed partial class SubtitleToolsPanel : UserControl
 		timer.Interval = TimeSpan.FromMilliseconds(50);
 		timer.Tick += (_, _) =>
 		{
-			if (Controls is not { IsSubtitleToolsOpen: true } controls || XamlRoot is null || --left < 0)
+			if (App.IsClosing || Controls is not { IsSubtitleToolsOpen: true } controls || XamlRoot is null || --left < 0)
 			{
 				timer.Stop();
 				return;

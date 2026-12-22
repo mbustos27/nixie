@@ -932,6 +932,28 @@
                             Content="Choose a group"
                             IsEnabled="{x:Bind ViewModel.IsSyncPlayAvailable, Mode=OneWay}" />
                     </ctk:SettingsCard>
+                    <!--  Nixie 1.21 (friend inbox): off until turned on; the line says what its relay sees  -->
+                    <ctk:SettingsExpander
+                        x:Name="FriendInboxExpander"
+                        Description="{x:Bind FriendInbox.PrivacyLineText}"
+                        Header="Friend inbox"
+                        HeaderIcon="{ui:FontIcon Glyph=&#xE715;}"
+                        IsExpanded="True">
+                        <ToggleSwitch
+                            x:Name="FriendInboxSwitch"
+                            AutomationProperties.Name="Friend inbox"
+                            IsOn="{x:Bind FriendInbox.Enabled, Mode=TwoWay}" />
+                        <ctk:SettingsExpander.Items>
+                            <ctk:SettingsCard Description="Add friends and copy your link on the Friends page." Header="Status">
+                                <TextBlock
+                                    x:Name="FriendInboxStatus"
+                                    MaxWidth="360"
+                                    AutomationProperties.LiveSetting="Polite"
+                                    Text="{x:Bind FriendInbox.Status, Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                            </ctk:SettingsCard>
+                        </ctk:SettingsExpander.Items>
+                    </ctk:SettingsExpander>
                     <!--  Nixie 1.19 (social, Watch together, Beta): the optional router port; nothing asks the router while this is off  -->
                     <ctk:SettingsCard
                         x:Name="OpenRouterPortCard"
