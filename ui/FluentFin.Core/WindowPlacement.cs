@@ -173,6 +173,20 @@ public static class WindowPlacementPolicy
 	public static PixelRect? AfterFullScreen(PixelRect before, bool wasMaximized, PixelRect now, bool nowNormal, bool beforeOnAMonitor) =>
 		!wasMaximized && nowNormal && beforeOnAMonitor && !before.IsEmpty && before != now ? before : null;
 
+	/// <summary>
+	/// Nixie 1.21: a window's rectangle from before full screen or the mini player, on the monitors there are now: exactly it while its
+	/// monitor (<paramref name="was"/>) is as it was, made to fit when that monitor's work area or scale changed, null when its title strip would be on no screen.
+	/// </summary>
+	public static PixelRect? OnMonitorsNow(PixelRect before, ScreenMonitor? was, IReadOnlyList<ScreenMonitor> monitors)
+	{
+		if (was is not null && monitors.FirstOrDefault(m => string.Equals(m.Device, was.Device, StringComparison.OrdinalIgnoreCase)) is { } now)
+		{
+			return now.Work == was.Work && now.Dpi == was.Dpi ? before : Clamp(Onto(before, was.Work, was.Dpi, now), now);
+		}
+
+		return CaptionOnScreen(before, monitors, was?.Dpi ?? 96) ? before : null;
+	}
+
 	/// <summary><paramref name="rect"/>, saved in <paramref name="from"/> (a work area at <paramref name="fromDpi"/>), at the same place in <paramref name="to"/>'s work area and the same size in view pixels.</summary>
 	public static PixelRect Onto(PixelRect rect, PixelRect from, int fromDpi, ScreenMonitor to)
 	{

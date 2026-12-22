@@ -286,6 +286,61 @@ public sealed class MiniSizeTests
 		Assert.Equal(new PixelRect(1180, 10, 740, 429), MiniPlayerGeometry.Resized(new PixelRect(1424, 10, 496, 309), 740, 429, Work1080));
 	}
 
+	[Theory]
+	[InlineData(1.0)]
+	[InlineData(1.5)]
+	public void AWindowAtTheRightEdge_MadeSmaller_OpensAtThatEdgeAgain(double scale)
+	{
+		// the review of 1.21: Medium at the right edge, T to Small, Esc, P: it opened 160 epx off the edge
+		var (gapW, gapH) = ((int)(16 * scale), (int)(39 * scale));
+		var (w, h) = MiniPlayerGeometry.WindowSize((int)(480 * scale), gapW, gapH);
+		var dropped = new PixelRect(Work2K.Right - w, 300, w, h);
+		var anchor = MiniPlayerGeometry.AnchorOf(dropped, Work2K);
+		var model = new MiniPlayerSizeModel(null, MiniSizeChoice.RememberLast);
+		var (x, y) = MiniPlayerGeometry.PlaceEpx(dropped, Work2K, scale, anchor);
+		model.UserMoved("A", x, y, anchor);
+
+		model.UserSized(320); // T; and the same for Settings' choice made while the mini player is closed
+		var (sw, sh) = MiniPlayerGeometry.WindowSize((int)(320 * scale), gapW, gapH);
+		var small = MiniPlayerGeometry.Resized(dropped, sw, sh, Work2K, default, anchor);
+		Assert.Equal(Work2K.Right, small.Right);
+
+		var settings = new Memory(JsonSerializer.SerializeToNode(model.Saved)!);
+		var again = new MiniPlayerSizeModel(MiniPlayerSizeModel.Read(settings), MiniSizeChoice.RememberLast);
+		var opened = MiniPlayerGeometry.Open(Work2K, scale, Wide, again.WidthEpx(), gapW, gapH, again.PlaceEpx("A")?.X, again.PlaceEpx("A")?.Y, default, again.AnchorAt("A"));
+		Assert.Equal(small, opened);
+	}
+
+	[Fact]
+	public void TheAnchorOfTheLastDrop_Stays_SoSizeChangesNeverMoveItSideways()
+	{
+		// dropped just left of the middle: at Large its middle is past the screen's, and a corner chosen afresh would be the right one
+		var dropped = new PixelRect(1000, 300, 336, 219);
+		var anchor = MiniPlayerGeometry.AnchorOf(dropped, Work2K);
+		var large = MiniPlayerGeometry.Resized(dropped, 736, 444, Work2K, default, anchor);
+		Assert.NotEqual(anchor, MiniPlayerGeometry.AnchorOf(large, Work2K));
+		Assert.Equal(dropped, MiniPlayerGeometry.Resized(large, 336, 219, Work2K, default, anchor));
+	}
+
+	[Theory]
+	[InlineData(496, 309, 480, 270, 1.0, 16, 39)]
+	[InlineData(744, 463, 480, 270, 1.5, 24, 58)]
+	[InlineData(160, 28, 480, 270, 1.0, null, null)] // minimized: the content is larger than the window
+	[InlineData(496, 309, 500, 270, 1.0, null, null)]
+	[InlineData(496, 309, 0, 0, 1.0, null, null)] // no layout yet
+	public void AFrameGap_IsTakenOnlyFromASettledWindow(int w, int h, double cw, double ch, double scale, int? gapW, int? gapH) =>
+		Assert.Equal(gapW is { } a && gapH is { } b ? (a, b) : null, MiniPlayerGeometry.FrameGap(w, h, cw, ch, scale));
+
+	[Fact]
+	public void ItOpens_OnTheMonitorItWasLastPutOn_WhileThatIsConnected()
+	{
+		var model = new MiniPlayerSizeModel(null, MiniSizeChoice.RememberLast);
+		Assert.Equal("A", model.MonitorFor("A", ["A", "B"])); // never moved: where the big window is
+		model.UserMoved("B", 20, 30);
+		Assert.Equal("B", model.MonitorFor("A", ["A", "B"]));
+		Assert.Equal("A", model.MonitorFor("A", ["A"])); // unplugged
+	}
+
 	// ---- the model: what is kept, per monitor ------------------------------------------------------------------------------------
 
 	[Fact]

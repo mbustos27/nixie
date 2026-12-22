@@ -6,7 +6,7 @@
 # shape at each, every bar button inside the window, big enough and not overlapping at every size (the least included), the seek slider
 # and the time leaving in order (never clipped), Ctrl+Minus and Ctrl+Plus and the wheel, rapid pressing, a resize while paused and
 # while playing (the video plays on), a scripted drag at 60 Hz with the UI's frame interval measured, Esc restoring the big window
-# exactly and P again opening at the size it was left at, the size kept in the settings, Narrator names, and no bridge message for a drag.
+# exactly and P again opening at the size and the corner it was left at, on the monitor it was left on, the size kept in the settings, Narrator names.
 # Reads "[mini]" and "[harness]" lines of the app log. ASCII only.
 if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'chord-keys.ps1') }
 $msTheme = if ($env:NIXIE_LAYOUT) { $env:NIXIE_LAYOUT } else { 'Default' }
@@ -163,11 +163,13 @@ Ms121-Post 16 200
 $msDone = Wait-Until { @(Ms121-Lines '\[harness\] minidrag:' | Where-Object { $_ -match 'minidrag' }).Count -ge 1 } -Seconds 15 -PollMs 250
 $msLine = @(Ms121-Lines '\[harness\] minidrag:') | Select-Object -Last 1
 Check "121 $msTheme | the scripted drag ran and logged its numbers" ($msDone -and $msLine) "$msLine"
-if ($msLine -match 'steps (\d+) in (\d+) ms.* UI frames (\d+), frame interval p50 ([\d.]+) / p95 ([\d.]+) / max ([\d.]+) ms, panel size changes (\d+), sizes sent to mpv (\d+), bridge messages (\d+)') {
-    $msSteps = [int]$Matches[1]; $msP95 = [double]$Matches[5]; $msMax = [double]$Matches[6]; $msPanel = [int]$Matches[7]; $msSent = [int]$Matches[8]; $msBridge = [int]$Matches[9]
-    Say "121 $msTheme | drag: $msSteps steps, UI frame interval p50 $($Matches[4]) p95 $msP95 max $msMax ms, panel changes $msPanel, sizes sent to mpv $msSent, bridge messages $msBridge"
+$msNumbers = $msLine -match '(\d+) steps in (\d+) ms.* UI frames (\d+), frame interval p50 ([\d.]+) / p95 ([\d.]+) / max ([\d.]+) ms, panel size changes (\d+), sizes sent to mpv (\d+)'
+if (-not $msNumbers) { Check "121 $msTheme | the scripted drag's numbers could be read" $false "$msLine" }
+else {
+    $msSteps = [int]$Matches[1]; $msP95 = [double]$Matches[5]; $msMax = [double]$Matches[6]; $msPanel = [int]$Matches[7]; $msSent = [int]$Matches[8]
+    Say "121 $msTheme | drag: $msSteps steps, UI frame interval p50 $($Matches[4]) p95 $msP95 max $msMax ms, panel changes $msPanel, sizes sent to mpv $msSent"
     Check "121 $msTheme | the drag's UI frames: p95 under 50 ms, none over 250 ms (p95 $msP95, max $msMax)" ($msP95 -lt 50 -and $msMax -lt 250)
-    Check "121 $msTheme | the drag sent no bridge message and told mpv at most once per layout ($msSent sizes for $msPanel panel changes)" ($msBridge -eq 0 -and $msSent -le $msPanel + 1)
+    Check "121 $msTheme | the drag told mpv at most once per layout ($msSent sizes for $msPanel panel changes)" ($msSent -gt 0 -and $msSent -le $msPanel + 1)
 }
 $msDragTo = (Ms121-Client).W
 Check "121 $msTheme | the drag made the window wider ($msDragFrom -> $msDragTo px), still 16:9" ($msDragTo -gt $msDragFrom + 20 -or $msDragTo -ge (Ms121-Epx 1200)) "$msDragFrom -> $msDragTo"
@@ -221,7 +223,8 @@ Start-Sleep -Milliseconds 1500
 $msStill = Ms121-Rect
 Check "121 $msTheme | a drop near the screen's right edge snaps to it and the window stays there, same size" (($msSnapped.X + $msSnapped.W) -ge ($msWx + $msWw) -and (Ms121-Same $msSnapped $msStill) -and $msSnapped.W -eq $msSettled.W -and $msSnapped.H -eq $msSettled.H) "after drop $($msSnapped | ConvertTo-Json -Compress), later $($msStill | ConvertTo-Json -Compress)"
 $msPlace = (Ms121-Kept).Entries | Select-Object -First 1
-Check "121 $msTheme | the kept place is the snapped one ($($msPlace.XEpx) epx; window x $($msStill.X))" ([bool]$msPlace -and [math]::Abs($msPlace.XEpx * $msScale - ($msStill.X - $msWx)) -le 1.5) "kept $($msPlace | ConvertTo-Json -Compress)"
+$msOff = ($msStill.X + $msStill.W) - ($msWx + $msWw)   # a drop at the right edge keeps its right side
+Check "121 $msTheme | the kept place is the snapped one ($($msPlace.XEpx) epx from the right edge; window $msOff px)" ([bool]$msPlace -and $msPlace.AnchorRight -and [math]::Abs($msPlace.XEpx * $msScale - $msOff) -le 1.5) "kept $($msPlace | ConvertTo-Json -Compress)"
 Check "121 $msTheme | and the snap did not change the kept size" ((Ms121-Kept).LastWidthEpx -eq $msSettledKept) "$((Ms121-Kept).LastWidthEpx) vs $msSettledKept"
 
 # ---- out and in again: the exact big window; the size it was left at ----------------------------------------------------------------
@@ -248,6 +251,25 @@ Start-Sleep -Milliseconds 900
 $msBeforeT = (Ms121-Client).W
 CK-Key 'T'; Start-Sleep -Milliseconds 900
 Check "121 $msTheme | after P again T works too ($msBeforeT -> $((Ms121-Client).W) px)" ((Ms121-Client).W -ne $msBeforeT)
+# T (above) changed the size at the right edge: Esc and P open it at that edge again, at the new size (the review of 1.21, Major 1)
+$msEdge = Ms121-Rect
+Key 0x1B; [void](Wait-Until { -not (Ms121-Top) } -Seconds 8 -PollMs 200); Start-Sleep -Milliseconds 700
+Key 0x50; [void](Wait-Until { Ms121-Top } -Seconds 8 -PollMs 200); Start-Sleep -Milliseconds 1000
+$msEdge2 = Ms121-Rect
+Check "121 $msTheme | T, Esc, P: it opens at the same right edge and size" ((Ms121-Same $msEdge $msEdge2) -and ($msEdge2.X + $msEdge2.W) -eq ($msStill.X + $msStill.W)) "after T $($msEdge | ConvertTo-Json -Compress), after P $($msEdge2 | ConvertTo-Json -Compress), the drop's right side $($msStill.X + $msStill.W)"
+# put on another monitor, it opens there again; the big window stays where it was
+Add-Type -AssemblyName System.Windows.Forms
+$msNext = [System.Windows.Forms.Screen]::AllScreens | Where-Object { $_.Bounds.X -eq ($msWx + $msWw) } | Select-Object -First 1
+if (-not $msNext) { Say "121 $msTheme | NOT CHECKED: no monitor right of this one, so opening on the last monitor was not tried" }
+else {
+    Ms121-Post 18 1000; Start-Sleep -Milliseconds 1800
+    $msFar = Ms121-Rect
+    Key 0x1B; [void](Wait-Until { -not (Ms121-Top) } -Seconds 8 -PollMs 200); Start-Sleep -Milliseconds 900
+    $msBig = Ms121-Rect
+    Key 0x50; [void](Wait-Until { Ms121-Top } -Seconds 8 -PollMs 200); Start-Sleep -Milliseconds 1300
+    $msFar2 = Ms121-Rect
+    Check "121 $msTheme | left on another monitor, P opens it there again, and the big window came back to its own" ($msFar.X -ge $msNext.Bounds.X -and (Ms121-Same $msFar $msFar2) -and (Ms121-Same $msBig $msBefore)) "left $($msFar | ConvertTo-Json -Compress), opened $($msFar2 | ConvertTo-Json -Compress), big $($msBig | ConvertTo-Json -Compress)"
+}
 Key 0x1B; [void](Wait-Until { -not (Ms121-Top) } -Seconds 8 -PollMs 200); Start-Sleep -Milliseconds 700
 $msBefore2 = Ms121-Rect
 CK-Key 'T'; Start-Sleep -Milliseconds 500

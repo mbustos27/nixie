@@ -35,6 +35,7 @@ public static class WindowPlacementKeeper
 
 	// the window as last seen in a window (not minimised, not full screen): its normal rectangle, maximised or not, its monitor
 	private static PixelRect? _normal;
+	private static ScreenMonitor? _normalOn; // the monitor that rectangle was on, as it was then
 	private static bool _maximized;
 	private static string? _monitor;
 
@@ -241,6 +242,7 @@ public static class WindowPlacementKeeper
 			}
 
 			_normal = rect;
+			_normalOn = Describe(MonitorFromWindow(_hwnd, MONITOR_DEFAULTTONEAREST));
 		}
 
 		_maximized = maximized;
@@ -256,8 +258,8 @@ public static class WindowPlacementKeeper
 		}
 
 		var normal = KindNow() == AppWindowPresenterKind.Overlapped && !IsZoomed(_hwnd) && !IsIconic(_hwnd);
-		var there = MonitorFromRect(new RECT { Left = before.X, Top = before.Y, Right = before.Right, Bottom = before.Bottom }, MONITOR_DEFAULTTONULL) != 0;
-		if (WindowPlacementPolicy.AfterFullScreen(before, wasMaximized: false, now, normal, there) is { } to)
+		var there = WindowPlacementPolicy.OnMonitorsNow(before, _normalOn, Monitors()); // made to fit when its monitor's size changed meanwhile
+		if (WindowPlacementPolicy.AfterFullScreen(there ?? before, wasMaximized: false, now, normal, beforeOnAMonitor: there is not null) is { } to)
 		{
 			SetWindowPos(_hwnd, 0, to.X, to.Y, to.Width, to.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
 			_log?.LogInformation("[window] back from {From} at {Rect} (the presenter put it at {Now})", from, to, now);
@@ -392,7 +394,6 @@ public static class WindowPlacementKeeper
 
 	private const int GWL_STYLE = -16;
 	private const long WS_THICKFRAME = 0x00040000;
-	private const uint MONITOR_DEFAULTTONULL = 0;
 	private const uint MONITOR_DEFAULTTONEAREST = 2;
 	private const uint MONITORINFOF_PRIMARY = 1;
 	private const uint SWP_NOZORDER = 0x0004;
@@ -430,9 +431,6 @@ public static class WindowPlacementKeeper
 
 	[DllImport("user32.dll")]
 	private static extern nint MonitorFromWindow(nint hwnd, uint flags);
-
-	[DllImport("user32.dll")]
-	private static extern nint MonitorFromRect(in RECT rect, uint flags);
 
 	[DllImport("user32.dll")]
 	private static extern bool GetWindowRect(nint hwnd, out RECT rect);

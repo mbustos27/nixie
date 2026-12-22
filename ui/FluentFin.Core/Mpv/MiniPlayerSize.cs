@@ -14,7 +14,7 @@ public enum MiniSizeChoice
 	Large,
 }
 
-/// <summary>One monitor's mini player place: the window's corner in epx from the work area's (never pixels: the monitor's scale may change). The size is not here: it is one size (<see cref="SavedMiniPlayer.LastWidthEpx"/>).</summary>
+/// <summary>One monitor's mini player place: the window's anchor corner in epx from the same corner of the work area (<see cref="MiniPlayerGeometry.PlaceEpx"/>; never pixels: the monitor's scale may change). The size is not here: it is one size (<see cref="SavedMiniPlayer.LastWidthEpx"/>).</summary>
 public sealed record MiniPlaceEntry
 {
 	public string Monitor { get; init; } = "";
@@ -24,6 +24,11 @@ public sealed record MiniPlaceEntry
 	public double XEpx { get; init; }
 
 	public double YEpx { get; init; }
+
+	/// <summary>The corner the place is of: the right one, the bottom one (neither: the top left).</summary>
+	public bool AnchorRight { get; init; }
+
+	public bool AnchorBottom { get; init; }
 }
 
 /// <summary>What is kept (one setting): the place on every monitor it was used on, the one last width, and the last width that was not a preset.</summary>
@@ -96,6 +101,13 @@ public sealed class MiniPlayerSizeModel
 	/// <summary>The corner kept for this monitor, when the window was ever put on it.</summary>
 	public (double X, double Y)? PlaceEpx(string monitor) => EntryOf(monitor) is { HasPlace: true } e ? (e.XEpx, e.YEpx) : null;
 
+	/// <summary>The corner the place kept for this monitor is of.</summary>
+	public MiniAnchor AnchorAt(string monitor) => EntryOf(monitor) is { HasPlace: true } e ? new MiniAnchor(e.AnchorRight, e.AnchorBottom) : default;
+
+	/// <summary>The monitor it opens on: the one it was last put on, while that is connected; else the one the big window is on.</summary>
+	public string MonitorFor(string current, IEnumerable<string> connected) =>
+		Saved.LastMonitor.Length > 0 && connected.Contains(Saved.LastMonitor, StringComparer.OrdinalIgnoreCase) ? Saved.LastMonitor : current;
+
 	/// <summary>Settings' choice changed: it is the size from now on, over what the user did in this run.</summary>
 	public void SetChoice(MiniSizeChoice choice)
 	{
@@ -118,14 +130,14 @@ public sealed class MiniPlayerSizeModel
 	}
 
 	/// <summary>The user put the window here (a drop): its corner on this monitor.</summary>
-	public void UserMoved(string monitor, double xEpx, double yEpx)
+	public void UserMoved(string monitor, double xEpx, double yEpx, MiniAnchor anchor = default)
 	{
 		if (!double.IsFinite(xEpx) || !double.IsFinite(yEpx))
 		{
 			return;
 		}
 
-		Update(monitor, e => e with { HasPlace = true, XEpx = xEpx, YEpx = yEpx }, saved => saved with { LastMonitor = monitor });
+		Update(monitor, e => e with { HasPlace = true, XEpx = xEpx, YEpx = yEpx, AnchorRight = anchor.Right, AnchorBottom = anchor.Bottom }, saved => saved with { LastMonitor = monitor });
 	}
 
 	/// <summary>

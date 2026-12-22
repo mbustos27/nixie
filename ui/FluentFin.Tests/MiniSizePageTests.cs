@@ -136,6 +136,9 @@ public sealed class MiniSizePageTests
 			Assert.DoesNotMatch(@"(?<!Soon)\bSaveMini\(\)", body); // never a synchronous write on the UI thread per change
 		}
 
+		var soon = Body(code, "SaveMiniSoon");
+		Assert.DoesNotContain("SaveMini();", soon); // handed to the delayed writer, never called here
+		Assert.Contains("_miniWriter.Changed();", soon);
 		Assert.Contains("SaveMiniSoon()", Body(code, "SizeMiniFromControls"));
 		Assert.Contains("SaveMiniSoon()", Body(code, "EndMiniDrag"));
 		var leave = Body(code, "LeaveMini");
@@ -155,8 +158,30 @@ public sealed class MiniSizePageTests
 		Assert.Contains("_miniDragAspect", Body(code, "BeginMiniDrag"));
 		Assert.Contains("_miniDragAspect", Body(code, "LockMiniDrag"));
 		Assert.Contains("TraceSuspended = true", Body(code, "BeginMiniDrag")); // no log line per frame during a drag
+		Assert.Contains("MiniPlayerGeometry.FrameGap(", Body(code, "MeasureMiniGap"));
+	}
+
+	[Fact]
+	public void WhileMinimized_NothingIsMeasuredOrRefitted()
+	{
+		var code = Page();
 		var gap = Body(code, "MeasureMiniGap");
-		Assert.Contains("/ 4", gap); // a gap over a quarter of the window is a layout that has not settled
+		Assert.True(gap.IndexOf("IsIconic(_miniHwnd)", StringComparison.Ordinal) is > 0 and var early && early < gap.IndexOf("AppWindow.Size", StringComparison.Ordinal));
+		var refit = Body(code, "RefitMini");
+		Assert.True(refit.IndexOf("IsIconic(_miniHwnd)", StringComparison.Ordinal) is > 0 and var guard && guard < refit.IndexOf("ApplyMiniRect(", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void TheAnchorCorner_IsChosenByADropOrTheKeptPlace_NotByASizeChange()
+	{
+		var code = Page();
+		Assert.Contains("_miniAnchor = MiniPlayerGeometry.AnchorOf(rect, work);", Body(code, "EndMiniDrag"));
+		Assert.Contains("model.UserMoved(monitor, x, y, _miniAnchor);", Body(code, "EndMiniDrag"));
+		Assert.DoesNotContain("_miniAnchor =", Body(code, "SizeMiniFromControls"));
+		Assert.Contains("InsetOf(_miniHwnd, now), _miniAnchor)", Body(code, "RefitMini"));
+		var enter = Body(code, "ApplyEnter");
+		Assert.Contains("model.MonitorFor(", enter); // the monitor it was last put on
+		Assert.True(enter.IndexOf("appWindow.Move(", StringComparison.Ordinal) is > 0 and var move && move < enter.IndexOf("var scale = Scale();", StringComparison.Ordinal));
 	}
 
 	[Fact]
@@ -197,5 +222,14 @@ public sealed class MiniSizePageTests
 		Assert.Contains("controls.IsMini && e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control)", code);
 		var mini = File.ReadAllText(Find("Controls", "MpvPlayerControls.Mini.cs"));
 		Assert.Contains("e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control)", mini);
+	}
+
+	/// <summary>The mini player hides "Skip this every episode?", so Narrator hears it only once it shows: at once in full, or back from mini.</summary>
+	[Fact]
+	public void TheSkipQuestion_IsReadOnlyWhileItShows()
+	{
+		var changed = Body(File.ReadAllText(Find("Controls", "MpvPlayerControls.Skip.cs")).Replace("\r\n", "\n", StringComparison.Ordinal), "OnSkipPropertyChanged");
+		Assert.Contains("nameof(MpvControlsViewModel.IsMini)", changed);
+		Assert.Contains("IsSuggestionVisible: true, IsMini: false", changed);
 	}
 }

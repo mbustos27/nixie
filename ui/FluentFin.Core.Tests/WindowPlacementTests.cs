@@ -180,6 +180,22 @@ public sealed class WindowPlacementTests
 		Assert.Equal(-7, (int)node["X"]!);
 	}
 
+	/// <summary>1.21: the monitor's resolution changed while the window was the mini player (or full screen): the old rectangle was put back past its edge.</summary>
+	[Fact]
+	public void BackFromTheMiniPlayer_TheWindowFitsItsMonitorAsItIsNow()
+	{
+		var was = new ScreenMonitor("M1", new(0, 0, 2560, 1440), new(0, 0, 2560, 1392), 96, true);
+		var other = new ScreenMonitor("M2", new(2560, 0, 1920, 1080), new(2560, 0, 1920, 1040), 96, false);
+		var half = new PixelRect(1273, 0, 1294, 1399); // snapped to the right half
+		Assert.Equal(half, WindowPlacementPolicy.OnMonitorsNow(half, was, [was, other]));
+
+		var smaller = was with { Bounds = new(0, 0, 1920, 1080), Work = new(0, 0, 1920, 1032) };
+		var back = Assert.IsType<PixelRect>(WindowPlacementPolicy.OnMonitorsNow(half, was, [smaller]));
+		Assert.True(back.X >= -8 && back.Right <= 1928 && back.Y >= 0 && back.Bottom <= 1040, back.ToString());
+
+		Assert.Null(WindowPlacementPolicy.OnMonitorsNow(half, was, [other])); // gone, and on no other screen
+	}
+
 	[Fact]
 	public void BackFromFullScreen_TheExactRectangleItHadIsPutBack()
 	{

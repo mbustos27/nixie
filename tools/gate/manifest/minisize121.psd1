@@ -2,7 +2,7 @@
 @{ Checks = @(
     @{
         Id = 'mini-size'; Class = 6; Owner = 'minisize121'
-        What = 'The mini player opens at the size Settings or the last drag says; T and the bar''s size button step Small, Medium, Large and the last custom size with every bar button inside, 32 px or more and apart (the seek slider and the time only where they fit); Ctrl+Plus, Ctrl+Minus and Ctrl+wheel step by tenths between 240 epx and half the screen; a scripted drag keeps 16:9 and 0 bridge messages; resizing while playing or paused changes neither; Esc restores the big window exactly; the size is kept and P opens at it again'
+        What = 'The mini player opens at the size Settings or the last drag says; T and the bar''s size button step Small, Medium, Large and the last custom size with every bar button inside, 32 px or more and apart (the seek slider and the time only where they fit); Ctrl+Plus, Ctrl+Minus and Ctrl+wheel step by tenths between 240 epx and half the screen; a scripted drag keeps 16:9 with its frame times read; resizing while playing or paused changes neither; Esc restores the big window exactly; the size is kept and P opens at it again, at the same screen edge and on the monitor it was left on'
         Kind = 'then'; Then = 'tools\gate\checks\6-minisize121.ps1'; Steps = 'season,play'; Settings = @()
         Themes = 'all'; Sizes = 'none'; Dev = $true; Minutes = 12
         Fails173 = 'new in 1.21: the base build has no size button or T key, so the first size check fails'

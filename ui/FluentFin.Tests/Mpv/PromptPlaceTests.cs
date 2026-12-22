@@ -87,4 +87,13 @@ public sealed class CountdownAnnouncementTests
 		Assert.Equal($"Next episode in 8 seconds: The Fight. Shift+N plays it now; {stop} or Esc keeps this one playing.", said);
 		Assert.DoesNotContain("Cancel", said);
 	}
+
+	/// <summary>1.21: in the mini player Esc leaves it and the countdown runs on, so it must not promise to keep this one playing.</summary>
+	[Fact]
+	public void TheCountdown_InTheMiniPlayer_SaysWhatEscDoesThere()
+	{
+		var said = MpvPlayerControls.CountdownAnnouncement(8, "The Fight", "Keep watching", mini: true);
+
+		Assert.Equal("Next episode in 8 seconds: The Fight. Shift+N plays it now; Esc goes back to full, where Keep watching keeps this one playing.", said);
+	}
 }

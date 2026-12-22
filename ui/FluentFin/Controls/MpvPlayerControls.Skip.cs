@@ -51,7 +51,9 @@ public sealed partial class MpvPlayerControls
 
 	private void OnSkipPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
 	{
-		if (e.PropertyName == nameof(MpvControlsViewModel.IsSuggestionVisible) && Controls is { IsSuggestionVisible: true } shown)
+		// 1.21: the mini player hides the question; it is said once it shows, back in full
+		if (e.PropertyName is nameof(MpvControlsViewModel.IsSuggestionVisible) or nameof(MpvControlsViewModel.IsMini)
+			&& Controls is { IsSuggestionVisible: true, IsMini: false } shown)
 		{
 			// not focused (Space stays play); Narrator hears what it asks and how to answer
 			AnnounceSkip($"{shown.SuggestionName} Tab to answer, Escape for not now.", "SkipSuggestion");
