@@ -780,7 +780,9 @@ public sealed partial class SiloSessions
 		// 1.11 (silo, S1; the review's Major 1): the refresh runs to its end under its own bound, whatever the caller does: a refresh
 		// Silo answered has spent the old refresh token, so its new pair is kept even when the read that asked for it was cancelled (a
 		// page left, the start's 10 s); only this caller's wait ends early
-		return await RefreshHeldAsync(key, used).WaitAsync(cancellationToken).ConfigureAwait(false);
+		// 1.22 (the review of the PIN prompt): from the session in use NOW, not the caller's copy from before its request: the same
+		// tokens, but a PIN entered meanwhile gave it a new proof, and the refresh of an old request's late 401 saved the old one over it
+		return await RefreshHeldAsync(key, now).WaitAsync(cancellationToken).ConfigureAwait(false);
 	}
 
 	/// <summary>Nixie 1.11 (silo, S1): how long a refresh may take, whatever the read that asked for it (its own bound, the review's Major 1).</summary>
