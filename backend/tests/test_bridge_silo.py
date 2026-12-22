@@ -1075,7 +1075,10 @@ class RefreshStreamTest(SiloBridgeCase):
         seen = self.restarts(pm, self.refresh)
         self.assertEqual(len(seen), 1)
         self.assertTrue(pm._player.pause)
-        self.assertIn(("pause_if_playing",), pm.journal)
+        # 1.21.1: held through the start (``stay_paused``), not played and
+        # then paused again (tests/test_bridge_paused_restart.py)
+        self.assertEqual(seen[0][1].get("stay_paused"), True)
+        self.assertNotIn(("pause_if_playing",), pm.journal)
 
     def test_another_session_or_a_jellyfin_item_restarts_nothing(self):
         pm, video = self.playing(0.0, 120.0)

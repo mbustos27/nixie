@@ -324,6 +324,76 @@ class StartOrderTest(unittest.TestCase):
         pm.journal.never("mpv.set:pause=True")
         self.assertFalse(pm._player.pause)
 
+    def _restart(self, pm, video, n, **kwargs):
+        """One more `_play_media` of ``video`` on ``pm``: a restart."""
+        timer = threading.Timer(
+            0.05, lambda: pm._player.fire_property("duration", 200.0 + n))
+        timer.daemon = True
+        timer.start()
+        self.addCleanup(timer.cancel)
+        # a restart reports progress, not Playing: no server here
+        pm.send_timeline = lambda *a, **k: None
+        with mock.patch.object(player_module.settings, "playback_timeout", 2):
+            pm._play_media(video, "http://example.invalid/r%d.mkv" % n,
+                           no_initial_timeline=True, apply_memory=False,
+                           **kwargs)
+
+    def test_a_restart_asked_to_stay_paused_ends_paused(self):
+        """FluentFin MPV 1.21.1: the start's last act was an unpause,
+        whatever the viewer had asked for, so a paused film whose quality or
+        track was changed began to play by itself. ``stay_paused`` (the
+        bridge's play() hook says it for a restart of a paused item) ends
+        the start paused, and the hold is never let go on the way: no frame
+        and no sound. Three restarts, because a start that leaves a flag is
+        the next start's bug; then one without it plays."""
+        video = make_video()
+        pm = self._start(video)
+        self.assertFalse(pm._player.pause, "a first start plays (control)")
+        states = []
+        pm.on_playstate = states.append
+        for n in range(3):
+            pm._player.pause = True             # the viewer's Pause
+            mark = len(pm.journal.entries())
+            self._restart(pm, video, n, stay_paused=True)
+            self.assertIs(pm._video, video)
+            self.assertTrue(pm._player.pause, "restart %d played" % n)
+            since = pm.journal.entries()[mark:]
+            self.assertTrue([e for e in since if e.startswith("mpv.play")],
+                            "restart %d did not load" % n)
+            self.assertNotIn("mpv.set:pause=False", since,
+                             "restart %d let the hold go" % n)
+        shown = [s for s in states if not s.get("stopped")]
+        self.assertTrue(shown, "the restarts reported nothing")
+        self.assertEqual([s["paused"] for s in shown], [True] * len(shown),
+                         "a restart of a paused item reported playing")
+        self._restart(pm, video, 9)
+        self.assertFalse(pm._player.pause,
+                         "a restart not asked to stay paused sat paused")
+
+    def test_a_song_asked_to_stay_paused_ends_paused_too(self):
+        """Audio is not held for the load, so nothing else pauses it."""
+        song = make_video(item_id="song")
+        song.item = {"MediaType": "Audio", "Type": "Audio"}
+        pm = self._start(song)
+        pm._player.pause = True
+        self._restart(pm, song, 0, stay_paused=True)
+        self.assertTrue(pm._player.pause)
+
+    def test_in_a_syncplay_group_the_start_is_still_the_groups(self):
+        """SyncPlay's branch keeps its own rule: the group decides when a
+        member plays (`play_done`), and ``stay_paused`` writes no pause
+        over it."""
+        video = make_video()
+        pm = self._start(video)
+        pm.syncplay._enabled = True
+        mark = len(pm.journal.entries())
+        self._restart(pm, video, 0, stay_paused=True)
+        since = pm.journal.entries()[mark:]
+        self.assertTrue([e for e in since if "play_done" in e],
+                        "the group was not told the start is done: %r"
+                        % since)
+        self.assertNotIn("mpv.set:pause=False", since)
+
     def test_no_playstate_is_reported_until_the_start_has_finished(self):
         """#785's hold made a mid-start snapshot say "paused": the
         now-playing bar appeared on it, and a SPACE pressed then was deferred

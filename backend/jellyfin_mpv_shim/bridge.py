@@ -1798,6 +1798,12 @@ class Bridge:
                 else:
                     args, kwargs = bridge_silo.restart_position(video, args,
                                                                 kwargs)
+                if self._restart_stays_paused(pm):
+                    # 1.21.1 (paused stays paused): a restart ends in the
+                    # pause the viewer was in when it began, held through
+                    # the load. Only said when paused: a restart of a
+                    # playing item is called as it always was.
+                    kwargs = dict(kwargs, stay_paused=True)
             bridge_silo.note_start(video, args[0] if args
                                    else kwargs.get("offset", 0))
             try:
@@ -2419,6 +2425,28 @@ class Bridge:
         except Exception:
             return True
 
+    def _restart_stays_paused(self, pm):
+        """1.21.1 (paused stays paused): whether the restart now beginning
+        ends paused. The one place that says what the viewer last asked for:
+        mpv's own pause, read here -- on the thread that restarts, the
+        player's lock held (`restart_playback`), just before the start -- so
+        a Pause or a Play that came while the restart waited its turn on the
+        play worker counts, and one that comes after is queued behind the
+        start (`_transport`). Playing when mpv can't be read. A Play of a
+        parked item says so itself (`_reopen_parked`: mpv is still paused
+        then, and the viewer asked for playing).
+
+        Every restart goes through the play() hook, so none keeps a copy of
+        this: a quality or track change, a seek Silo must make, a new stream
+        link, a silent stream's reopen and an ended Silo session's."""
+        asked = getattr(self._local, "restart_paused", None)
+        if asked is not None:
+            return bool(asked)
+        try:
+            return bool(pm._player.pause)
+        except Exception:
+            return False
+
     def _park(self, pm, video, session):
         """Silo ended ``session`` of ``video`` while mpv was paused: it stays
         paused on its frame, with no new session. No more progress and no
@@ -2469,15 +2497,15 @@ class Bridge:
                 if _play_session(video) != session:
                     return
                 self._local.silo_reopen = video
+                # 1.21.1: mpv is paused (it is parked) and the viewer has
+                # asked for Play: the restart is told, not left to read
+                # mpv's pause (`_restart_stays_paused`).
+                self._local.restart_paused = not play
                 try:
                     pm.restart_playback()
                 finally:
                     self._local.silo_reopen = None
-                if pm._video is video and _play_session(video) != session:
-                    if play:
-                        pm.play_if_paused()
-                    else:
-                        pm.pause_if_playing()
+                    self._local.restart_paused = None
             finally:
                 with self._state_lock:
                     parked["reopening"] = False
@@ -3641,8 +3669,9 @@ class Bridge:
                     if (self._pending_reanchor is not None
                             and self._pending_reanchor[0] is video):
                         self._pending_reanchor = None
-            if keep_paused and pm._video is video:
-                pm.pause_if_playing()
+            # 1.21.1: no pause of its own afterwards. Any restart of a paused
+            # item ends paused (`_restart_stays_paused`), a seek outside a
+            # live plan's window as much as a parked one's.
 
         self._queue_play("seek_reanchor", lambda: self._for_item(
             pm, video, "the seek", reanchor))
@@ -3655,9 +3684,9 @@ class Bridge:
         plan (24 h at most), and mpv's open GET can't take a new URL. So the
         item playing on Silo play session ``playSessionId`` restarts where
         the viewer is, asked as ``seek_reanchor`` (the restart a seek outside
-        the plan's window makes), on the play worker, and is paused again
-        if it was. ``{"restarted": false}``, and nothing done, when no Silo
-        item plays on that session."""
+        the plan's window makes), on the play worker, and stays paused if
+        it is paused when that restart runs. ``{"restarted": false}``, and
+        nothing done, when no Silo item plays on that session."""
         pm = self._require_player()
         session = proto.get_str(args, "playSessionId")
         video = self._playing(pm)
@@ -3673,12 +3702,11 @@ class Bridge:
             log.info("A new Silo stream link was asked for a play session "
                      "Silo ended while paused: nothing to do.")
             return {"restarted": False}
-        try:
-            paused = bool(pm._player.pause)
-        except Exception:
-            paused = False
-        log.info("The Silo stream link runs out soon: playing on from here "
-                 "on a new plan%s.", " (paused)" if paused else "")
+        # 1.21.1: whether it is paused is read when the restart runs, not
+        # here (`_restart_stays_paused`): the job may wait on the play
+        # worker, and a Pause or a Play pressed meanwhile was undone.
+        log.info("The Silo stream link runs out soon: going on from here "
+                 "on a new plan.")
 
         def restart():
             if _play_session(video) != session:
@@ -3690,8 +3718,6 @@ class Bridge:
                 pm.restart_playback()
             finally:
                 video.silo_next_operation = None
-            if paused and pm._video is video:
-                pm.pause_if_playing()
 
         self._queue_play("refresh_stream", lambda: self._for_item(
             pm, video, "the stream link", restart))

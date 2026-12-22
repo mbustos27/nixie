@@ -2971,6 +2971,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         is_initial_play: bool = False,
         apply_memory: bool = True,
         pause_stills: bool = True,
+        stay_paused: bool = False,
     ):
         if video is None:
             # build_video returns None when fully offline with no downloaded
@@ -3062,7 +3063,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 self._load_cancelled = False
                 return
             self._play_media(video, url, offset, no_initial_timeline,
-                             is_initial_play, apply_memory, pause_stills)
+                             is_initial_play, apply_memory, pause_stills,
+                             stay_paused)
         finally:
             self._start_in_progress = False
 
@@ -3264,6 +3266,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         is_initial_play: bool = False,
         apply_memory: bool = True,
         pause_stills: bool = True,
+        stay_paused: bool = False,
     ):
         self._ensure_mpv()
 
@@ -3560,6 +3563,13 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         hold_still = bool(
             getattr(video, "is_photo", False) and pause_stills
             and is_initial_play)
+        # FluentFin MPV (1.21.1): ``stay_paused``, a restart of an item the
+        # viewer had paused (a quality or track change that needs a new
+        # stream, a seek Silo must make, a new stream link). The start ended
+        # by unpausing whatever it was, so a paused film began to play by
+        # itself. Asked by the bridge's play() hook, which knows what the
+        # viewer last asked for; never set outside it.
+        hold_still = hold_still or bool(stay_paused)
         if hold_still:
             # A photo is a video that happens to be still: mpv holds it for
             # --image-display-duration and then advances, which is a

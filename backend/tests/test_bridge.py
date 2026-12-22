@@ -705,9 +705,11 @@ class FakePM:
                     else:
                         self.send_timeline_initial()
                     self.should_send_timeline = True
-                    # `_play_media` ends with an unconditional
-                    # set_paused(False).
-                    self._player.pause = False
+                    # `_play_media` ends with set_paused(): playing, unless
+                    # the start was asked to stay paused (``stay_paused``,
+                    # 1.21.1: the bridge's hook, for a restart of an item
+                    # the viewer had paused) -- whatever mpv's pause was.
+                    self._player.pause = bool(kwargs.get("stay_paused"))
                 elif outcome == "fail_load":
                     # The load error first, then stop(), which takes down
                     # what was playing -- or returns early, mpv having
