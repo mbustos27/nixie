@@ -104,6 +104,35 @@ public sealed class TitleBarSignInAgainTests : IDisposable
 		SignInPageOnce();
 	}
 
+	/// <summary>
+	/// 1.22 (the review's Minor 3): Sign in again after a refusal forgot the saved Quick Connect token. Away from home the
+	/// refusal may be another device's at the server's home address: the token stays. At home it is forgotten, as before.
+	/// </summary>
+	[Theory]
+	[InlineData("CafeWifi", true)]
+	[InlineData("HomeWifi", false)]
+	public async Task SignInAgain_AwayFromHome_KeepsTheSavedQuickConnectToken(string network, bool kept)
+	{
+		SessionInfo.CurrentUserCrendentials = null!;
+		_server.PublicUrl = "";
+		_server.LocalUrl = "http://192.168.1.20:8096";
+		_server.LocalNetworkNames = ["HomeWifi"];
+		_server.Users.Add(new SavedUser { Username = "alice", Token = [7, 7, 7] });
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = new NetworkFacts(true, [network]);
+		try
+		{
+			var vm = Create();
+
+			Assert.False(await vm.SignInAgain(_authentication.Object));
+
+			Assert.Equal(kept, _server.Users.Any(u => u.Token.Length > 0)); // (at home the token-only saved sign-in goes whole)
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+		}
+	}
+
 	[Fact]
 	public async Task NoSavedPassword_GoesToTheSignInPage_WithoutTrying()
 	{

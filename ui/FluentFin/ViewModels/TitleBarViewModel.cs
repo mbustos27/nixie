@@ -464,8 +464,10 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 
 					SavedSignIns.Forget(CurrentServer, signedOut);
 				}
-				else if (!keepSession)
+				else if (!keepSession && !(CurrentServer is { } refusedAt && FluentFin.Helpers.SavedServerExtensions.SignInIsAway(refusedAt)))
 				{
+					// (1.22, the review's Minor 3: not away from home: there the refusal may be another device's at the server's
+					// home address, and it must not make Nixie forget a saved sign-in)
 					// Sign in again: the server refused this session, so a saved Quick Connect token of it is dead (174-signin)
 					if (_silo is not null)
 					{
