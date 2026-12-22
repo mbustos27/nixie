@@ -117,6 +117,29 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 		: _nativeSavedName is { Length: > 0 } kept ? kept
 		: User?.Name;
 
+	/// <summary>
+	/// Nixie 1.22 (the review of S1, Minor 2): the Account menu's Enter PIN: shown while Silo asks for the PIN of the profile in use, on
+	/// either kind of Silo sign-in. A "Sign in to Silo too" session beside a Jellyfin sign-in has no Switch profile, so it had no way
+	/// to enter the PIN once the prompt was closed. Read when the menu opens and when a page shows (<see cref="RefreshPinNeeded"/>).
+	/// </summary>
+	[ObservableProperty]
+	public partial bool IsEnterPinShown { get; private set; }
+
+	/// <summary>Reads whether Silo asks for the PIN now (the Account menu is opening; a page was shown). On the UI thread.</summary>
+	public void RefreshPinNeeded() => IsEnterPinShown = User is not null && _pinGate is not null && _silo?.ProofRefusalNow() is not null;
+
+	/// <summary>Account &gt; Enter PIN: the PIN prompt, asked for by the person (it opens whatever was closed before).</summary>
+	[RelayCommand]
+	private async Task EnterPin()
+	{
+		if (_pinGate is { } gate)
+		{
+			await gate.AskNowAsync();
+		}
+
+		RefreshPinNeeded();
+	}
+
 	/// <summary>Shows "Who's watching" (set by the title bar control): the profile picked, its PIN checked; null for none.</summary>
 	public Func<SiloProfilePickerViewModel, Task<SiloProfilePick?>>? ChooseProfile { get; set; }
 
@@ -244,6 +267,7 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 		// Nixie 1.22: over the player (its full screen, mini player and Cinematic are this page too) no PIN prompt opens by itself; one
 		// that waited opens now that another page shows
 		_pinGate?.OverVideo(IsPlayerPageShown);
+		RefreshPinNeeded(); // 1.22 (Minor 2): the Account menu's Enter PIN
 
 		// Seaglass 1.1.4 (interaction audit, item 2): the query stays only on its results page; any other page clears it.
 		// Review: a results page shows its own query (Back from "the" to "quiet" left "the" in the box), and leaving for any

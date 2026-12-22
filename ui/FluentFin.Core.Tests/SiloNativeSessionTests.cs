@@ -566,7 +566,7 @@ public sealed class SiloNativeSessionTests : IDisposable
 		Assert.True(SiloSessions.IsProofRefusal(refused));
 		Assert.True(sessions.ProofRefused(key));
 		Assert.Equal(AnswerWithheld.ProfileLocked, AnswerTrace.Current?.Withheld);
-		Assert.Equal("This profile needs its PIN again. Open the Account menu, choose Switch profile, and enter this profile's PIN.", FluentFin.Core.ViewModels.LoadMessages.CheckServer());
+		Assert.Equal("This profile needs its PIN again. Open the Account menu and choose Enter PIN.", FluentFin.Core.ViewModels.LoadMessages.CheckServer()); // 1.22: every Silo sign-in has it
 		await Assert.ThrowsAsync<SiloException>(() => sessions.SendAsync(key, HttpMethod.Get, "/api/v2/user/libraries")); // the other way to Silo's API too
 		Assert.Single(_log.Entries, x => x.Message.Contains("asks for the profile's PIN again", StringComparison.Ordinal)); // said once
 

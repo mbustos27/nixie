@@ -354,8 +354,12 @@ public static class LoadMessages
 		_ => $"{AppIdentity.Name} couldn't find this title on {ServerName()}. Go back, open it again, then try again.",
 	};
 
-	/// <summary>1.21.1 (S1): Silo asked for the profile's PIN again: what to do on this PC (the Account menu's Switch profile).</summary>
-	public const string ProfileLocked = "This profile needs its PIN again. Open the Account menu, choose Switch profile, and enter this profile's PIN.";
+	/// <summary>
+	/// 1.21.1 (S1): Silo asked for the profile's PIN again: what to do on this PC. 1.22 (the review's Minor 2): the Account menu's
+	/// Enter PIN, which every Silo sign-in has while the PIN is asked for (it said "choose Switch profile", which a "Sign in to Silo
+	/// too" session beside a Jellyfin sign-in doesn't have).
+	/// </summary>
+	public const string ProfileLocked = "This profile needs its PIN again. Open the Account menu and choose Enter PIN.";
 
 	public static LoadOutcome CouldNotLoad(string what) => LoadOutcome.Failed($"Couldn't load {what}", CheckServer());
 

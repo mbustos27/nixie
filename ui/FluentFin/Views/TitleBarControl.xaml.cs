@@ -35,6 +35,7 @@ public sealed partial class TitleBarControl : UserControl
 
 		// Nixie 1.22: when Silo asks for the PIN of the profile in use, its one prompt shows here (the dialog needs the window), on the UI
 		// thread; never over the player (TitleBarViewModel.OnPageShown tells the gate which page shows)
+		AccountFlyout.Opening += (_, _) => ViewModel.RefreshPinNeeded(); // 1.22 (Minor 2): the menu's Enter PIN, as things stand now
 		var pinGate = App.GetService<SiloPinGate>();
 		pinGate.Post = action => DispatcherQueue.TryEnqueue(() => action());
 		pinGate.Ask = (refusal, closed) => App.IsClosing
