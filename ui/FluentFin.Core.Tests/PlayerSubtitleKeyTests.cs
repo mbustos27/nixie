@@ -98,6 +98,37 @@ public sealed class PlayerSubtitleKeyTests
 		Assert.Equal([pictures.Index], Picks);
 	}
 
+	// the review of 1.22 (Minor 1): a default PGS track and a text track of the same language. On Silo the PGS one is burnt in
+	// (a restart), so the key takes the text; the codec names are the server's and mpv's
+	[Theory]
+	[InlineData("pgssub")]
+	[InlineData("PGSSUB")]
+	[InlineData("hdmv_pgs_subtitle")]
+	[InlineData("dvd_subtitle")]
+	public void C_TakesTheTextTrack_OverPicturesOfTheSameLanguage(string codec)
+	{
+		var pictures = new BridgeTrack(9, "eng", "English - PGSSUB - Default", Codec: codec, IsDefault: true);
+		Tracks([Japanese], [Spanish, pictures, English]);
+		Playing(audio: 1, subtitle: -1);
+
+		C();
+
+		Assert.Equal([English.Index], Picks);
+	}
+
+	[Fact]
+	public void C_GoesBackToPictures_WhenTheViewerPickedThem()
+	{
+		var pictures = new BridgeTrack(9, "eng", "English - PGSSUB", Codec: "pgssub");
+		Tracks([Japanese], [pictures, English]);
+		Playing(audio: 1, subtitle: pictures.Index);
+
+		C();
+		C();
+
+		Assert.Equal([-1, pictures.Index], Picks);
+	}
+
 	[Fact]
 	public void C_Off_ThenOn_GoesBackToWhatShowed()
 	{
@@ -207,6 +238,54 @@ public sealed class PlayerSubtitleKeyTests
 		C();
 
 		Assert.Equal([-1, EnglishForced.Index], Picks);
+	}
+
+	// the review of 1.22 (Major): English forced lines and a whole Spanish track. C turned Spanish on, from on and from off
+	[Theory]
+	[InlineData("eng")]
+	[InlineData("")]
+	[InlineData(null)]
+	public void C_WhileAForcedTrackShows_NeverTurnsOnAnotherLanguage_ItTurnsThemOff(string? language)
+	{
+		_language = language;
+		Tracks([EnglishAudio], [EnglishForced, Spanish]);
+		Playing(audio: 2, subtitle: EnglishForced.Index);
+
+		C();
+		Assert.Equal([-1], Picks);
+		Assert.Equal(MpvControlsViewModel.SubtitlesOffForcedNotice, _vm.ToastText);
+
+		C();
+		Assert.Equal([-1, EnglishForced.Index], Picks); // back to what showed, not Spanish
+	}
+
+	[Theory]
+	[InlineData("eng")]
+	[InlineData("")]
+	public void C_FromOff_WithOnlyForcedLinesInTheLanguage_ShowsThem_NotAnotherLanguage(string language)
+	{
+		_language = language;
+		Tracks([EnglishAudio], [EnglishForced, Spanish]);
+		Playing(audio: 2, subtitle: -1);
+
+		C();
+
+		Assert.Equal([EnglishForced.Index], Picks);
+		Assert.Equal(MpvControlsViewModel.SubtitlesNotice("English (Forced)"), _vm.ToastText);
+	}
+
+	[Fact]
+	public void C_WhileAForcedTrackShows_DoesNotGoBackToAnotherLanguagesTrack_ThatShowedBefore()
+	{
+		Tracks([EnglishAudio], [EnglishForced, Spanish, English]);
+		Playing(audio: 2, subtitle: -1);
+		_ = _vm.SetSubtitle(Spanish.Index); // the menu, earlier in this title
+		_ = _vm.SetSubtitle(EnglishForced.Index);
+		_sent.Clear();
+
+		C();
+
+		Assert.Equal([English.Index], Picks);
 	}
 
 	[Fact]
