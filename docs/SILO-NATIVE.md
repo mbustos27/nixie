@@ -557,9 +557,9 @@ titles read. A read of what was added lays its titles' facts over the index's.
 keywords its own summary says (`SmartCollections\SummaryKeywords.cs`), with no request. They are guesses, kept apart from the
 server's (`Guessed`, not `Tags`): the keyword rows, the categories and the holiday rows read them; More like, the Spotlight,
 search and the cards don't. A word with an everyday meaning needs a second sign (another phrase, or a genre that fits). The
-server's own keywords win, and those the index already had are kept when at least 95 % of a read's cards come with none
-(`KeepKnown`, on both the titles' read and the native step's); a small read of what was added can't tell that from a
-correction, and the day's whole read settles it.
+server's own keywords win, and those the index already had are kept when many titles lose theirs in one read: a fifth or
+more of those that had some, and at least 20 titles or more than half of them (`KeepKnown`, on both the titles' read and the
+native step's). Fewer are corrections, and go. A small read of what was added can't always tell; the day's whole read does.
 
 **A pause.** One longer than `BusyWaitMost` (10 s) fails a read at once with no request, as S2's do: a page's cards are the
 index's, and the index's pages wait at their own pace. A shorter one is waited out.

@@ -86,6 +86,13 @@ public class SummaryKeywords122Tests(ITestOutputHelper output)
 		("Drama", "In high school he was a star; at forty he sells cars."),
 		("Adventure,Family", "A boy sets his toy pirate ship on the river and follows it."),
 		("Comedy", "Two brothers run a shop that rents nothing but kung fu movies."),
+		("Documentary", "Two sisters run a camera firm whose dinosaur of a company refused to go digital."), // the second review's
+		("Horror,Comedy", "Her vampire of a landlord raises the rent again."),
+		("Fantasy,Family", "A dragon of an aunt moves into the spare room."),
+		("Adventure", "The gang's pirate of a captain sells the boat for beer."),
+		("Drama", "He travels back to his village to sell his mother's house."),
+		("War,Drama", "In 1951, two friends desert and walk home across Korea."),
+		("Drama", "A student writes about the Nazis and a letter dated 1943."),
 		("Romance", "A wedding in a castle, a medieval banquet and one missing ring."),
 	];
 
@@ -133,6 +140,11 @@ public class SummaryKeywords122Tests(ITestOutputHelper output)
 		("Family", "Thanksgiving dinner goes wrong before the turkey is cooked.", "thanksgiving"),
 		("Drama", "Based on a true story, a teacher walks to the sea.", "based on true story"),
 		("Western", "A gunslinger buys a school.", "gunslinger"),
+		("Drama", "A retired boxer teaches a deaf boy to skip rope.", "boxing"),
+		("Action", "A CIA operative is left behind in Lisbon.", "spy"),
+		("Drama", "A CIA agent's wife finds a second passport.", "spy"),
+		("Science Fiction", "An engineer travels back to 1955 to return a watch.", "time travel"),
+		("War", "In 1943, a village hides two pilots from the Nazis.", "world war ii"),
 	];
 
 	private static string[] Split(string genres) => genres.Split(',', StringSplitOptions.RemoveEmptyEntries);
@@ -238,16 +250,27 @@ public class SummaryKeywords122Tests(ITestOutputHelper output)
 		Assert.Same(now, SummaryKeywords.KeepKnown(now, null));
 	}
 
-	[Fact]
-	public void ATitleThatLostItsOwnKeywordsAlone_LosesThemHereToo()
+	[Theory]
+	[InlineData(100, 1, 0, false)] // a correction to one title
+	[InlineData(100, 19, 0, false)] // under a fifth
+	[InlineData(100, 20, 0, true)] // the least outage
+	[InlineData(1000, 150, 0, false)] // many, but under a fifth
+	[InlineData(1000, 940, 0, true)] // 6 % of the cards still come with some (the second review)
+	[InlineData(100, 100, 900, true)] // among nine times as many that never had any
+	[InlineData(100, 5, 900, false)] // and a few there are still corrections
+	[InlineData(10, 9, 0, true)] // a small read: one of ten still has some
+	[InlineData(10, 3, 0, false)]
+	public void ManyThatLoseTheirKeywordsAtOnce_KeepThem_AFewDont(int had, int lost, int never, bool kept)
 	{
-		var ids = Enumerable.Range(0, 40).Select(_ => Guid.NewGuid()).ToList();
-		var before = SiloIndex.Empty with { Facts = ids.ToDictionary(x => x, _ => Facts("a", null, "zombie")) };
-		var now = SiloIndex.Empty with { Facts = ids.ToDictionary(x => x, x => x == ids[0] ? Facts("a", null) : Facts("a", null, "zombie")) };
+		var ids = Enumerable.Range(0, had + never).Select(_ => Guid.NewGuid()).ToList();
+		var before = SiloIndex.Empty with { Facts = ids.Select((x, i) => (x, i)).ToDictionary(x => x.x, x => x.i < had ? Facts("a", null, "zombie") : Facts("a", null)) };
+		var now = SiloIndex.Empty with { Facts = ids.Select((x, i) => (x, i)).ToDictionary(x => x.x, x => x.i >= lost && x.i < had ? Facts("a", null, "zombie") : Facts("a", null)) };
 
-		Assert.Null(SummaryKeywords.KeepKnown(now, before).Facts[ids[0]].Keywords); // a correction to one title counts
-		Assert.Null(SummaryKeywords.KeepKnown(now, before, (40, 37)).Facts[ids[0]].Keywords); // under 95 % came without
-		Assert.Equal(["zombie"], SummaryKeywords.KeepKnown(now, before, (40, 38)).Facts[ids[0]].Keywords!);
+		foreach (var read in new IReadOnlyCollection<Guid>?[] { null, ids })
+		{
+			var facts = SummaryKeywords.KeepKnown(now, before, read).Facts;
+			Assert.Equal(kept ? had : had - lost, facts.Values.Count(x => x.Keywords is ["zombie"]));
+		}
 	}
 
 	/// <summary>

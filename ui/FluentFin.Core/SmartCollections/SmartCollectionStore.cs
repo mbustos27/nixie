@@ -13,7 +13,7 @@ namespace FluentFin.Core.SmartCollections;
 /// filters saved under a name ("Save as collection") and the Nixie collections pinned with Favourite (a Nixie collection is
 /// not a server item, so its Favourite is kept here). Forgotten with the user's other files on sign-out.
 /// </summary>
-public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWeeks
+public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWeeks, ILineupDays
 {
 	private const int FormatVersion = 1;
 
@@ -48,6 +48,9 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		// 1.9 (Collections 2, stream lineup): the categories each ISO week showed ("2026-W48" → their ids, the explore pick), the
 		// newest weeks only
 		public Dictionary<string, CategoryWeek> Categories { get; init; } = new(StringComparer.Ordinal);
+
+		// 1.22: the collections This week showed each day ("2026-12-21" → their ids), the last days only
+		public Dictionary<string, string[]> Days { get; init; } = new(StringComparer.Ordinal);
 	}
 
 	public SmartCollectionStore(IJellyfinClient client, HomeCache homeCache, KnownFolders folders, ILogger<SmartCollectionStore> logger)
@@ -124,6 +127,22 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			{
 				_logger.LogInformation("Ignoring the categories' saved weeks ({Error})", ex.GetType().Name);
 			}
+
+			// 1.22: as damaged weeks: the days are lost, nothing else
+			try
+			{
+				foreach (var (day, shown) in root["LineupDays"]?.Deserialize<Dictionary<string, string[]>>(Json) ?? [])
+				{
+					if (shown is not null)
+					{
+						state.Days[day] = [.. shown.Where(x => !string.IsNullOrEmpty(x))];
+					}
+				}
+			}
+			catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException)
+			{
+				_logger.LogInformation("Ignoring the saved days' lineups ({Error})", ex.GetType().Name);
+			}
 		}
 
 		(_key, _state) = (key, state);
@@ -147,6 +166,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			["Spotlight"] = JsonSerializer.SerializeToNode(state.Spotlight, Json), // 1.8
 			["PinnedTitles"] = JsonSerializer.SerializeToNode(state.PinnedTitles, Json), // 1.8 (BH-180-m1)
 			["Categories"] = JsonSerializer.SerializeToNode(state.Categories, Json), // 1.9
+			["LineupDays"] = JsonSerializer.SerializeToNode(state.Days, Json), // 1.22
 			["WeeksRevision"] = WeeksRevision, // 1.9 (the rebuild)
 		};
 		await _files.Write(_key!, root, _homeCache.LoginKey(_client.BaseUrl, _client.UserId), since).ConfigureAwait(false);
@@ -308,6 +328,55 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			}
 
 			await Save(state, changed: false, since: after).ConfigureAwait(false);
+		}
+		finally
+		{
+			_lock.Release();
+		}
+	}
+
+	/// <summary>1.22: the collections This week showed each day, of <paramref name="of"/>'s server and user only; forgotten with the user's files on sign-out.</summary>
+	public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> LineupDaysAsync(string? of = null)
+	{
+		await _lock.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			var state = await Load().ConfigureAwait(false);
+			return of is not null && of != _key ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
+				: state.Days.ToDictionary(x => x.Key, x => (IReadOnlyList<string>)x.Value, StringComparer.Ordinal);
+		}
+		finally
+		{
+			_lock.Release();
+		}
+	}
+
+	/// <summary>
+	/// 1.22: what <paramref name="day"/> shows (its last build's), kept as the week's categories are: for <paramref name="of"/>'s server and
+	/// user only, and not once they signed out after <paramref name="since"/>. The last <see cref="CollectionLineup.DaysApart"/> days and
+	/// this one; a day after this one (a clock that was ahead) goes.
+	/// </summary>
+	public async Task SaveLineupDay(string day, IReadOnlyList<string> shown, string? of = null, long? since = null)
+	{
+		await _lock.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			var began = _files.Generation;
+			var state = await Load().ConfigureAwait(false);
+			if ((of is not null && of != _key) || SignedOutSince(since ?? began)
+				|| (state.Days.TryGetValue(day, out var was) && was.SequenceEqual(shown, StringComparer.Ordinal)))
+			{
+				return;
+			}
+
+			state.Days[day] = [.. shown];
+			foreach (var old in state.Days.Keys.Where(x => string.CompareOrdinal(x, day) > 0)
+				.Concat(state.Days.Keys.Where(x => string.CompareOrdinal(x, day) <= 0).OrderByDescending(x => x, StringComparer.Ordinal).Skip(CollectionLineup.DaysApart + 1)).ToList())
+			{
+				state.Days.Remove(old);
+			}
+
+			await Save(state, changed: false, since: since ?? began).ConfigureAwait(false);
 		}
 		finally
 		{

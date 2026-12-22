@@ -94,6 +94,25 @@ public interface ICategoryWeeks
 }
 
 /// <summary>
+/// Nixie 1.22: where the collections This week showed each day are kept, per server and user (<see cref="SmartCollectionStore"/>), so the
+/// next day's can be others. The Collections page's lineup only: Home's own (which takes no more than three) is left as it is.
+/// </summary>
+public interface ILineupDays
+{
+	/// <summary>The days kept ("2026-12-21" → the ids shown), of <paramref name="of"/>'s sign-in only.</summary>
+	Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> LineupDaysAsync(string? of = null);
+
+	/// <summary>Keeps what <paramref name="day"/> shows; not when that user signed out after <paramref name="since"/>, as a week's categories.</summary>
+	Task SaveLineupDay(string day, IReadOnlyList<string> shown, string? of = null, long? since = null);
+}
+
+/// <summary>1.22: how many of a lineup's collections the one before it (the last earlier day kept) showed too (counts only: the log's).</summary>
+/// <param name="Repeated">Of <paramref name="Picks"/>, those shown that day too.</param>
+/// <param name="Capped">Of <paramref name="Repeated"/>, those that count toward <see cref="CollectionLineup.RepeatedMost"/>.</param>
+/// <param name="DaysAgo">How many days before.</param>
+public sealed record LineupRepeats(int Picks, int Repeated, int Capped, int DaysAgo);
+
+/// <summary>
 /// Nixie 1.9 (the review's Major 1): the weeks <see cref="SmartCollectionStore"/> read, and the number of the sign-outs they
 /// were read after (1.6.1's <c>UserFiles.Generation</c>): the week kept after them passes it on, so a sign-out during the
 /// build leaves the user's file gone.
@@ -185,6 +204,9 @@ public sealed class Lineup
 
 	/// <summary>The local date it was made for.</summary>
 	public DateTimeOffset Day { get; }
+
+	/// <summary>1.22: how many of them the lineup before showed too; null with none kept from the last <see cref="CollectionLineup.DaysApart"/> days.</summary>
+	public LineupRepeats? Repeats { get; init; }
 
 	public IReadOnlyList<SmartCollection> Collections => [.. Picks.Select(x => x.Collection)];
 
@@ -325,6 +347,9 @@ public sealed record LineupData(CanonicalTitles Titles, QualityScore Quality, in
 	/// <summary>1.9: the categories each week showed, kept on this PC ("2026-W48" → what it showed); none: a first week.</summary>
 	public IReadOnlyDictionary<string, CategoryWeek> CategoryHistory { get; init; } = new Dictionary<string, CategoryWeek>(StringComparer.Ordinal);
 	// end 1.9
+
+	/// <summary>1.22: the collections This week showed each day, kept on this PC ("2026-12-21" → their ids); none: nothing is held back.</summary>
+	public IReadOnlyDictionary<string, IReadOnlyList<string>> LineupDays { get; init; } = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
 
 	// 1.9 (Phase 3, "because you watched")
 	/// <summary>
@@ -480,6 +505,15 @@ public static class CollectionLineup
 	public const int HomeMost = 3;
 
 	public const int HomeDefault = 2;
+
+	/// <summary>
+	/// 1.22: of the ten, the collections the lineup before showed too, at most this many while others are left. Trending and Unfinished
+	/// series aren't counted: their titles change under the same name.
+	/// </summary>
+	public const int RepeatedMost = 5;
+
+	/// <summary>1.22: how far back a day shown counts, and how many days are kept.</summary>
+	public const int DaysApart = 7;
 
 	/// <summary>Unwatched titles a collection needs (the size floor): a row's worth.</summary>
 	public const int Floor = 8;
@@ -643,6 +677,13 @@ public static class CollectionLineup
 
 	// the slots whose builder already chose their order (stream a's 3-day hold, fresh anchors first; stream s's week): the
 	// lineup takes them as given, not by its own draw
+	// 1.22: the slots chosen from many that would show the same one every day of their week or month: one shown lately goes after the
+	// others. Not those held on purpose (a personal pick's three days, the week's Spotlight, a holiday)
+	private static bool TakesTurns(LineupSlot slot) => slot is LineupSlot.Category or LineupSlot.Theme or LineupSlot.Canon or LineupSlot.Cluster;
+
+	// 1.22: the slots whose titles change under one name
+	private static bool IsLive(LineupSlot slot) => slot is LineupSlot.Trending or LineupSlot.Unfinished;
+
 	private static bool KeepsOrder(LineupSlot slot) => IsPersonal(slot) || slot == LineupSlot.Spotlight;
 
 	// the daily slots whose titles' order turns each day ("the order rotated daily"); a list keeps its own order (Trending)
@@ -934,6 +975,22 @@ public static class CollectionLineup
 
 		// each slot's own order: its titles' quality, turned by the slot's seed (the better still come up more often); the
 		// personal slots and the Spotlight as their builders gave them
+		// 1.22: the days before this one a collection was shown on: the most recent (1: yesterday); never today's, so a day's lineup holds
+		var today = DateOnly.FromDateTime(now.Date);
+		var lastShown = new Dictionary<string, int>(StringComparer.Ordinal);
+		foreach (var (day, ids) in data.LineupDays)
+		{
+			if (DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var on) && today.DayNumber - on.DayNumber is >= 1 and <= DaysApart and var ago)
+			{
+				foreach (var id in ids)
+				{
+					lastShown[id] = Math.Min(ago, lastShown.GetValueOrDefault(id, int.MaxValue));
+				}
+			}
+		}
+
+		var before = lastShown.Count == 0 ? 0 : lastShown.Values.Min();
+		bool Repeats(Seen x) => before > 0 && lastShown.GetValueOrDefault(x.Collection.Id) == before;
 		var queues = new Dictionary<LineupSlot, Queue<Seen>>();
 		foreach (var group in kept.GroupBy(x => x.Slot))
 		{
@@ -967,6 +1024,14 @@ public static class CollectionLineup
 			// Thanksgiving leads (it ends first); the slot's monthly draw ordered them by chance
 			queues[group.Key] = new Queue<Seen>(group.OrderBy(x => group.Key == LineupSlot.Seasonal ? x.Collection.Reason?.Until ?? DateOnly.MaxValue : DateOnly.MaxValue)
 				.ThenByDescending(x => x.Order).ThenBy(x => x.Collection.Id, StringComparer.Ordinal));
+		}
+
+		// 1.22: those not shown lately first, then the least recently shown; the categories and clusters within their row
+		foreach (var slot in queues.Keys.Where(x => before > 0 && TakesTurns(x)).ToList())
+		{
+			var turns = slot switch { LineupSlot.Category => CategoryRow, LineupSlot.Cluster => ClusterRow, _ => int.MaxValue };
+			var order = queues[slot].ToList();
+			queues[slot] = new Queue<Seen>([.. order.Take(turns).OrderByDescending(x => lastShown.GetValueOrDefault(x.Collection.Id, int.MaxValue)), .. order.Skip(turns)]);
 		}
 
 		// greedy: the best of each slot's next one, scored against what is already taken. 1.8.1 (the owner's library, fix 1): the
@@ -1019,6 +1084,12 @@ public static class CollectionLineup
 				}
 			}
 
+			// 1.22: enough of the lineup before: the others first, while there are any
+			if (picks.Count(x => Repeats(x.Seen) && !IsLive(x.Seen.Slot)) >= RepeatedMost && heads.Any(x => !Repeats(x.Seen) || IsLive(x.Seen.Slot)))
+			{
+				heads.RemoveAll(x => Repeats(x.Seen) && !IsLive(x.Seen.Slot));
+			}
+
 			// the best of the others by score (an earlier slot wins a tie, as before); the personal ones by recency, then score
 			(Seen Seen, double Score)? best = null;
 			foreach (var head in heads.Where(x => !IsPersonal(x.Seen.Slot)))
@@ -1053,6 +1124,7 @@ public static class CollectionLineup
 			counts.ToDictionary(x => x.Key, x => new LineupSlotCount(x.Value[0], x.Value[1], x.Value[2], x.Value[3], x.Value[4], x.Value[5], x.Value[6])),
 			now)
 		{
+			Repeats = before == 0 ? null : new LineupRepeats(picks.Count, picks.Count(x => Repeats(x.Seen)), picks.Count(x => Repeats(x.Seen) && !IsLive(x.Seen.Slot)), before), // 1.22
 			Categories = ShownSet.Covers([.. row.Select(x => x.Collection)], data.Titles.TitleOf), // Nixie 1.16: no poster twice in the row
 			MoreLike = MoreLikeRow(kept, [.. row, .. clusters.Order], now), // 1.9 (Phase 3, R1); 1.10 (silo, B2; the review's Minor 6): nor what For fans of opens on
 			WeekOrder = [.. categories.Order.Take(CategoryRow).Select(x => x.Collection.Id)], // the review's item 6: kept as chosen
@@ -1658,10 +1730,12 @@ public static class CollectionLineup
 		return Task.Run(async () =>
 		{
 			var history = await WeeksOf(kept, index).ConfigureAwait(false);
+			var days = await DaysOf(kept, index).ConfigureAwait(false); // 1.22
 			var text = TextMatches.For(index); // 1.9 (fix A): the matches the categories are made of (MicroGenreBuilder reads the same)
-			var made = Build(index, now, boxedFranchises, kindsOff, extra ?? [], lists, homeShown, history);
+			var made = Build(index, now, boxedFranchises, kindsOff, extra ?? [], lists, homeShown, history, days);
 			made = made with { MadeOf = ReferenceEquals(text, TextMatches.For(index)) ? text : null }; // changed during the build: unknown
 			await KeepWeek(kept, index, made.Lineup, now, history, made.MadeOf).ConfigureAwait(false);
+			await KeepDay(kept, index, made.Lineup, now, history).ConfigureAwait(false); // 1.22
 			return made;
 		});
 	}
@@ -1684,6 +1758,42 @@ public static class CollectionLineup
 		{
 			Log?.LogWarning("Made by Nixie: the categories' weeks couldn't be read ({Error})", ex.GetType().Name);
 			return null;
+		}
+	}
+
+	// 1.22: the days' lineups of the index's own sign-in, where they are kept (Home's weeks keep none); none when they can't be read
+	private static async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> DaysOf(ICategoryWeeks? kept, IndexSnapshot index)
+	{
+		try
+		{
+			if (kept is ILineupDays days && index.Key is not null)
+			{
+				return await days.LineupDaysAsync(index.Key).ConfigureAwait(false);
+			}
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			Log?.LogWarning("Made by Nixie: the days' lineups couldn't be read ({Error})", ex.GetType().Name);
+		}
+
+		return new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+	}
+
+	// 1.22: keeps what today shows, of a whole index (a first read's part shows what it has so far); written once the user is still signed in
+	private static async Task KeepDay(ICategoryWeeks? kept, IndexSnapshot index, Lineup lineup, DateTimeOffset now, IReadOnlyDictionary<string, CategoryWeek>? read)
+	{
+		if (kept is not ILineupDays days || index.Key is null || index.Reading is not null || lineup.Picks.Count == 0)
+		{
+			return;
+		}
+
+		try
+		{
+			await days.SaveLineupDay(now.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), [.. lineup.Picks.Select(x => x.Collection.Id)], index.Key, (read as KeptCategoryWeeks)?.ReadAfter).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			Log?.LogWarning("Made by Nixie: the day's lineup couldn't be kept ({Error})", ex.GetType().Name);
 		}
 	}
 
@@ -1780,12 +1890,13 @@ public static class CollectionLineup
 			try
 			{
 				var history = await WeeksOf(kept, index).ConfigureAwait(false);
-				var data = LineupData.Of(index, lists, now, history); // 1.9 (fix 9): the day, as the builders'; the weeks' categories
+				var data = LineupData.Of(index, lists, now, history) with { LineupDays = await DaysOf(kept, index).ConfigureAwait(false) }; // 1.22: the days shown; 1.9 (fix 9): the day, as the builders'; the weeks' categories
 				var candidates = Candidates([.. all, .. extra]);
 				var lineup = Assemble(candidates, data, now);
 				var home = homeShown is null ? lineup : HomeLineup(candidates, data, now, homeShown);
 				Say(index, lineup, data.ArtShare, all.Count + extra.Count, 0, 0, watch.ElapsedMilliseconds);
 				await KeepWeek(kept, index, lineup, now, history, madeOf).ConfigureAwait(false);
+				await KeepDay(kept, index, lineup, now, history).ConfigureAwait(false); // 1.22
 				return new LineupBuild(all, lineup) { Home = home, MadeOf = madeOf };
 			}
 			catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -1798,10 +1909,11 @@ public static class CollectionLineup
 
 	/// <param name="history">1.9: the weeks' categories kept (<see cref="ICategoryWeeks"/>); null: none (a first week).</param>
 	internal static LineupBuild Build(IndexSnapshot index, DateTimeOffset now, IReadOnlySet<string>? boxedFranchises, IReadOnlySet<SmartCollectionKind>? kindsOff,
-		IReadOnlyList<SmartCollection> extra, Outside.OutsideListsSnapshot lists, Func<SmartCollection, bool>? homeShown = null, IReadOnlyDictionary<string, CategoryWeek>? history = null)
+		IReadOnlyList<SmartCollection> extra, Outside.OutsideListsSnapshot lists, Func<SmartCollection, bool>? homeShown = null, IReadOnlyDictionary<string, CategoryWeek>? history = null,
+		IReadOnlyDictionary<string, IReadOnlyList<string>>? days = null)
 	{
 		var watch = Stopwatch.StartNew();
-		var data = LineupData.Of(index, lists, now, history); // 1.9 (fix 9): the day, as the builders'; the weeks' categories
+		var data = LineupData.Of(index, lists, now, history) with { LineupDays = days ?? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal) }; // 1.9 (fix 9): the day, as the builders'; the weeks' categories
 		var collapsed = watch.ElapsedMilliseconds;
 		IReadOnlyList<SmartCollection> all = [.. SmartCollectionCatalog.BuildAll(SmartCollectionCatalog.PublishedBuilders, index, now, boxedFranchises, kindsOff, lists, Log, census: true, titles: data.Titles, publishing: true)
 			.Where(x => SmartCollectionCatalog.Published.Contains(x.Kind))];
@@ -1847,6 +1959,11 @@ public static class CollectionLineup
 		{
 			categories += string.Create(CultureInfo.InvariantCulture, $"; taste clusters {t.Passed} past the gates, {t.InRow} in the row ({t.Carried} carried over), {t.PlayedInRow} played titles in them, {t.PlayedBeyond} in no category of the row");
 		}
+
+		// 1.22: how much of it the lineup before showed
+		categories += lineup.Repeats is { } same
+			? string.Create(CultureInfo.InvariantCulture, $"; {same.Repeated} of {same.Picks} also shown {same.DaysAgo} day(s) before ({same.Capped} toward the most, {RepeatedMost})")
+			: "; no lineup of the days before";
 
 		var key = string.Create(CultureInfo.InvariantCulture, $"{index.Key}|{index.ReadAt.UtcTicks}|{index.Entries.Count}|{Seed(LineupRefresh.Daily, lineup.Day)}|{slots}|{order}|{categories}");
 		if (Said.GetOrCreateValue(log).TryAdd(key, 0))

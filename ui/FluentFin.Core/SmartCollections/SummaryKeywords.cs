@@ -80,7 +80,7 @@ internal static class SummaryKeywords
 
 		// spies, courts, politics
 		new("espionage", ["espionage"]),
-		new("spy", ["double agent", "master spy", "spy ring", "spy agency", "undercover spy", "russian spy", "soviet spy", "british spy", "american spy", "german spy", "enemy spy", "cia spy"], ["a spy"], Spying),
+		new("spy", ["double agent", "master spy", "spy ring", "spy agency", "undercover spy", "russian spy", "soviet spy", "british spy", "american spy", "german spy", "enemy spy", "cia spy", "cia agent", "cia agents", "cia operative", "cia operatives"], ["a spy"], Spying),
 		new("secret agent", ["secret agent", "secret agents"]),
 		new("whistleblower", ["whistleblower", "whistleblowers"]),
 		new("government conspiracy", ["government conspiracy"]),
@@ -91,7 +91,7 @@ internal static class SummaryKeywords
 
 		// science fiction
 		new("time travel", ["time travel", "time travels", "time traveler", "time travelers", "time traveller", "time travellers", "time traveling", "travel through time", "travels through time"],
-			["time machine", "travels back in time", "travel back in time", "sent back in time", "transported back in time"], Fantastic),
+			["time machine", "travels back in time", "travel back in time", "sent back in time", "transported back in time", "travels back to"], Fantastic),
 		new("time loop", ["time loop"]),
 		new("parallel world", ["parallel dimension"], ["parallel world", "parallel worlds", "parallel universe", "parallel universes"], [.. Fantastic, "horror", "animation"]),
 		new("virtual reality", ["virtual reality"]) { Form = true },
@@ -112,8 +112,8 @@ internal static class SummaryKeywords
 		new("spacecraft", ["alien spacecraft"], ["spacecraft"], [.. SciFi, "documentary"]),
 
 		// monsters and the supernatural
-		new("zombie", ["zombie apocalypse", "zombie outbreak", "zombie virus", "zombie horde", "flesh eating zombies"], ["zombie", "zombies"], ["horror", .. SciFi]),
-		new("vampire", ["vampire hunter", "vampire hunters", "vampire slayer", "count dracula"], ["vampire", "vampires"], Scary),
+		new("zombie", ["zombie apocalypse", "zombie outbreak", "zombie virus", "zombie horde", "flesh eating zombies"], ["zombie", "zombies"], ["horror", .. SciFi]) { Figure = true },
+		new("vampire", ["vampire hunter", "vampire hunters", "vampire slayer", "count dracula"], ["vampire", "vampires"], Scary) { Figure = true },
 		new("werewolf", [], ["werewolf", "werewolves"], Scary),
 		new("haunted house", ["haunted house", "haunted mansion"], ["haunted hotel"], ["horror"]),
 		new("ghost", ["vengeful ghost", "vengeful ghosts", "ghost hunters", "poltergeist"], ["ghost story", "ghosts haunt", "the ghost of a"], ["horror"]),
@@ -125,8 +125,8 @@ internal static class SummaryKeywords
 		new("coven", [], ["coven"], Scary, ["witch", "witches", "witchcraft"]),
 		new("wizard", [], ["wizard", "wizards"], ["fantasy", "sci-fi & fantasy"], ["spell", "spells", "sorcerer", "magical"]) { Figure = true },
 		new("sorcerer", ["evil sorcerer", "powerful sorcerer"], ["sorcerer", "sorcerers"], ["fantasy", "sci-fi & fantasy"]),
-		new("dragon", ["fire breathing dragon", "dragon rider"], ["dragon", "dragons"], ["fantasy", "sci-fi & fantasy"]),
-		new("dinosaur", [], ["dinosaur", "dinosaurs"], [.. SciFi, "adventure", "animation", "documentary"], ["prehistoric", "jurassic", "extinct"]),
+		new("dragon", ["fire breathing dragon", "dragon rider"], ["dragon", "dragons"], ["fantasy", "sci-fi & fantasy"]) { Figure = true },
+		new("dinosaur", [], ["dinosaur", "dinosaurs"], [.. SciFi, "adventure", "animation", "documentary"], ["prehistoric", "jurassic", "extinct"]) { Figure = true },
 		new("kaiju", ["kaiju"]),
 		new("giant monster", ["giant monster", "giant monsters"]),
 		new("superhero", ["superhero team", "masked superhero", "team of superheroes"], ["superhero", "superheroes", "super hero", "super heroes"], ["action", .. SciFi, "animation", "action & adventure"]),
@@ -141,7 +141,7 @@ internal static class SummaryKeywords
 		new("martial arts", ["martial arts", "martial artist", "martial artists"]),
 		new("kung fu", ["kung fu"]) { Proper = true },
 		new("samurai", [], ["samurai"], ["action", "history", "war", "adventure", "action & adventure"], ["feudal japan", "shogun", "ronin", "edo"]),
-		new("gladiator", [], ["gladiator", "gladiators"], ["history", "adventure"], ["rome", "roman", "arena", "colosseum", "emperor"]),
+		new("gladiator", [], ["gladiator", "gladiators"], ["history", "adventure"], ["rome", "roman", "arena", "colosseum", "emperor"]) { Figure = true },
 		new("viking", ["viking warrior", "viking warriors", "viking chieftain", "viking king", "viking raiders", "viking age"]) { Proper = true },
 		new("ancient rome", ["ancient rome"]) { Proper = true },
 		new("roman empire", ["roman empire"]) { Proper = true },
@@ -157,7 +157,7 @@ internal static class SummaryKeywords
 		new("gunslinger", [], ["gunslinger", "gunslingers"], ["western"]),
 
 		// adventure and disaster
-		new("pirate", ["pirate captain", "somali pirates", "pirate treasure", "bloodthirsty pirates"], ["pirate", "pirates"], Quest),
+		new("pirate", ["pirate captain", "somali pirates", "pirate treasure", "bloodthirsty pirates"], ["pirate", "pirates"], Quest) { Figure = true },
 		new("pirate ship", [], ["pirate ship"], Quest, ["pirates", "pirate captain", "high seas"]),
 		new("archaeologist", ["archaeologist", "archaeologists", "archeologist"]),
 		new("lost city", ["legendary lost city", "ancient lost city", "fabled lost city"], ["lost city"], ["adventure", "action & adventure", "documentary"]),
@@ -190,7 +190,7 @@ internal static class SummaryKeywords
 		new("parody", ["affectionate parody", "parody film", "hilarious parody", "hilarious spoof", "spoof of"]) { Form = true },
 		new("film noir", ["film noir"]) { Form = true },
 		new("stop motion", ["stop motion"]) { Form = true },
-		new("boxing", ["boxing champion", "boxing match", "boxing gym", "boxing trainer", "boxing career", "professional boxer", "amateur boxer", "aspiring boxer", "young boxer", "former boxer", "prizefighter", "heavyweight champion", "heavyweight boxer"]),
+		new("boxing", ["boxing champion", "boxing match", "boxing gym", "boxing trainer", "boxing career", "professional boxer", "amateur boxer", "aspiring boxer", "young boxer", "former boxer", "retired boxer", "prizefighter", "heavyweight champion", "heavyweight boxer"]),
 		new("baseball", ["baseball team", "baseball player", "baseball players", "baseball league", "baseball coach", "major league baseball", "professional baseball", "baseball season"]),
 		new("basketball", ["basketball team", "basketball player", "basketball players", "basketball coach", "professional basketball", "basketball season", "basketball star"]),
 		new("ballet", ["ballet dancer", "ballet dancers", "ballet company", "ballet school", "ballet academy"]),
@@ -308,8 +308,17 @@ internal static class SummaryKeywords
 			}
 		}
 
-		return found is null ? [] : [.. found.Where(x => x.Value.Sure || (x.Value.Weak.Count > 0 && (x.Value.Weak.Count + x.Value.With.Count > 1 || Fits(Said[x.Key], genres)))).Select(x => Said[x.Key].Keyword)];
+		string[] said = found is null ? [] : [.. found.Where(x => x.Value.Sure || (x.Value.Weak.Count > 0 && (x.Value.Weak.Count + x.Value.With.Count > 1 || Fits(Said[x.Key], genres)))).Select(x => Said[x.Key].Keyword)];
+		return !said.Contains("world war ii") && InWorldWarTwo(words, genres) ? [.. said, "world war ii"] : said;
 	}
+
+	// a war film's own words for the Second World War: the Nazis, and a year of it ("In 1943, …")
+	private const int WorldWarTwoFrom = 1939;
+	private const int WorldWarTwoTo = 1945;
+
+	private static bool InWorldWarTwo(List<Word> words, IReadOnlyCollection<string>? genres) =>
+		genres?.Any(x => x?.Trim().ToLowerInvariant() is "war" or "war & politics") == true && words.Any(x => x.Text is "nazi" or "nazis")
+		&& words.Any(x => x.Text.Length == 4 && int.TryParse(x.Text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var year) && year is >= WorldWarTwoFrom and <= WorldWarTwoTo);
 
 	private static bool Fits(Entry entry, IReadOnlyCollection<string>? genres) =>
 		entry.Genres is { } fitting && genres?.Any(x => x is not null && fitting.Contains(x.Trim().ToLowerInvariant())) == true;
@@ -398,56 +407,54 @@ internal static class SummaryKeywords
 	// ---- what the server sent before -------------------------------------------------------------------------------------------
 
 	/// <summary>
-	/// The share of a read's cards that came with no keyword from which the server is taken to have stopped sending them. Under it a card
-	/// without any says so of its title: a correction, kept.
+	/// The share of a read's titles that had keywords, and now came with none, from which the server is taken to have stopped sending them:
+	/// that many at once is an outage. Under it, those few are corrections, and their keywords go.
 	/// </summary>
-	public const double StoppedShare = 0.95;
+	public const double OutageShare = 0.2;
+
+	/// <summary>With <see cref="OutageShare"/>: the titles that lost them, or (a small read) more than half of those that had any.</summary>
+	public const int OutageLeast = 20;
 
 	/// <summary>
-	/// The facts just read, with the server's own keywords the index had (<paramref name="before"/>) for each title that came with none,
-	/// when nearly every card of the read did (<see cref="StoppedShare"/>): a server that stops sending them takes nothing away, and a
-	/// title that lost its own alone loses them here too.
+	/// The facts just read, with the server's own keywords the index had (<paramref name="before"/>) for each title that came with none, when
+	/// so many of those that had some lost them at once (<see cref="OutageShare"/>): a server that stops sending them, for all or for most
+	/// titles, takes nothing away, and a title that lost its own alone loses them here too. A small read of what was added can't always
+	/// tell the two apart; the day's whole read settles it.
 	/// </summary>
-	/// <param name="cards">The cards of the read, and those of them with no keyword; null: counted over the titles whose facts are new.</param>
-	public static SiloIndex KeepKnown(SiloIndex now, SiloIndex? before, (int All, int Bare)? cards = null)
+	/// <param name="read">The titles the read brought; null: those whose facts are new.</param>
+	public static SiloIndex KeepKnown(SiloIndex now, SiloIndex? before, IReadOnlyCollection<Guid>? read = null)
 	{
 		if (before is not { Facts.Count: > 0 } || ReferenceEquals(now, before))
 		{
 			return now;
 		}
 
-		var (all, bare) = cards ?? (0, 0);
+		var had = 0;
 		var lost = new List<(Guid Id, SiloFacts Had)>();
-		foreach (var (id, facts) in now.Facts)
+		foreach (var id in read ?? now.Facts.Keys)
 		{
-			var had = before.Facts.GetValueOrDefault(id);
-			if (ReferenceEquals(facts, had))
+			if (!now.Facts.TryGetValue(id, out var facts) || !before.Facts.TryGetValue(id, out var was) || was.KeywordCount == 0 || (read is null && ReferenceEquals(facts, was)))
 			{
-				continue; // not of this read
+				continue; // it had none, or isn't of this read
 			}
 
-			if (cards is null)
+			had++;
+			if (facts.KeywordCount == 0)
 			{
-				all++;
-				bare += facts.KeywordCount == 0 ? 1 : 0;
-			}
-
-			if (facts.KeywordCount == 0 && had is { KeywordCount: > 0 })
-			{
-				lost.Add((id, had));
+				lost.Add((id, was));
 			}
 		}
 
-		if (lost.Count == 0 || bare < StoppedShare * all)
+		if (lost.Count == 0 || lost.Count < OutageShare * had || (lost.Count < OutageLeast && lost.Count * 2 <= had))
 		{
 			return now;
 		}
 
 		var kept = new Dictionary<Guid, SiloFacts>(now.Facts);
-		foreach (var (id, had) in lost)
+		foreach (var (id, was) in lost)
 		{
-			var facts = kept[id] with { Keywords = had.Keywords, KeywordCount = had.KeywordCount, Guessed = null };
-			kept[id] = facts.Same(had) ? had : facts;
+			var facts = kept[id] with { Keywords = was.Keywords, KeywordCount = was.KeywordCount, Guessed = null };
+			kept[id] = facts.Same(was) ? was : facts;
 		}
 
 		return now with { Facts = kept };
