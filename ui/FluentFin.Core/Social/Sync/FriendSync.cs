@@ -62,7 +62,7 @@ public sealed class FriendSync
 	/// </summary>
 	internal const int RefusedTries = 5;
 
-	internal static readonly TimeSpan RefusedLater = TimeSpan.FromHours(6);
+	internal static readonly TimeSpan RefusedLater = TimeSpan.FromHours(1);
 
 	/// <summary>Tests: <see cref="RefusedSooner"/>, sooner still.</summary>
 	internal TimeSpan[] Sooner { get; init; } = RefusedSooner;

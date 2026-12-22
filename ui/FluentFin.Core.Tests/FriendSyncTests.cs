@@ -307,7 +307,7 @@ public sealed class FriendSyncTests
 
 	/// <summary>1.23: a friend on an older Nixie, or with friend status off, turns every write away: asked every ten minutes for as long as Nixie was open.</summary>
 	[Fact]
-	public async Task After_five_tries_a_box_that_keeps_turning_a_write_away_is_asked_every_six_hours_until_its_owner_shows_up()
+	public async Task After_five_tries_a_box_that_keeps_turning_a_write_away_is_asked_every_hour_until_its_owner_shows_up()
 	{
 		var w = new World();
 		var (sam, alex) = (w.Device("Sam"), w.Device("Alex"));
@@ -322,13 +322,13 @@ public sealed class FriendSyncTests
 
 		Assert.Equal(FriendSync.RefusedTries, tries);
 		Assert.Equal(w.Now + FriendSync.RefusedLater, sam.Sync.NextDue); // and the app is told when, so it need not ask every step
-		for (var i = 0; i < 6; i++)
+		for (var i = 0; i < 5; i++)
 		{
 			w.Now += FriendSync.RefusedWait;
 			await sam.Sync.TickAsync();
 		}
 
-		Assert.Equal(tries, w.Relay.Refused); // an hour on: not once
+		Assert.Equal(tries, w.Relay.Refused); // 50 minutes on: not once
 		w.Now += FriendSync.RefusedLater;
 		await sam.Sync.TickAsync();
 		Assert.Equal(tries + 1, w.Relay.Refused);
