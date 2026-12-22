@@ -79,6 +79,50 @@ public sealed class MemoryBudgetTests : IDisposable
 		Assert.Equal(30, MemoryBudget.NextSpacing(600, stillOver: false, baseSeconds: 30, maxSeconds: 600));
 	}
 
+	private static readonly DateTime s_start = new(2026, 12, 21, 12, 0, 0, DateTimeKind.Utc);
+
+	[Fact]
+	public void WindowsStayingLowOnMemory_TrimsLessAndLessOften_NotEvery30Seconds()
+	{
+		var pace = new BudgetPace(30, 600);
+		var trims = 0;
+		for (var second = 0; second < 3600; second += 15) // the app's tick, for an hour; Nixie itself is well under its limit
+		{
+			var now = s_start.AddSeconds(second);
+			if (pace.Due(now, 1024))
+			{
+				Assert.Equal(TrimAction.CollectAndEmpty, MemoryBudget.Decide(100L << 20, 1024, playerOpen: false, systemLow: true));
+				pace.Trimmed(now, MemoryBudget.Unsettled(60L << 20, 1024, systemLowAfter: true));
+				trims++;
+			}
+		}
+
+		Assert.InRange(trims, 5, 12); // it was 120
+		Assert.False(MemoryBudget.Unsettled(60L << 20, 1024, systemLowAfter: false)); // Windows has room again: the short pause
+		Assert.True(MemoryBudget.Unsettled(2L << 30, 1024, systemLowAfter: false));
+	}
+
+	[Fact]
+	public void AChangedLimit_IsLookedAtAtOnce_NotAfterTheOldLimitsPause()
+	{
+		var pace = new BudgetPace(30, 600);
+		var now = s_start;
+		for (var i = 0; i < 6; i++) // a limit it can't get under: the pause grows to 10 minutes
+		{
+			now = now.AddSeconds(600);
+			Assert.True(pace.Due(now, 1024));
+			pace.Trimmed(now, unsettled: true);
+		}
+
+		Assert.Equal(600, pace.Spacing);
+		Assert.False(pace.Due(now.AddSeconds(15), 1024));
+		Assert.True(pace.Due(now.AddSeconds(15), 512)); // Settings, Low: the next tick, not in 10 minutes
+		pace.Trimmed(now.AddSeconds(15), unsettled: false);
+		Assert.False(pace.Due(now.AddSeconds(30), 512));
+		Assert.False(pace.Due(now.AddSeconds(60), null)); // No limit: never
+		Assert.True(pace.Due(now.AddSeconds(75), 512));
+	}
+
 	[Fact]
 	public void TheMeasurementOverride_AppliesOnlyToADevBuild_AndOnlyInRange()
 	{

@@ -130,9 +130,49 @@ public static class MemoryBudget
 	public static int NextSpacing(int previousSeconds, bool stillOver, int baseSeconds, int maxSeconds) =>
 		stillOver ? Math.Min(maxSeconds, Math.Max(baseSeconds, previousSeconds * 2)) : baseSeconds;
 
+	/// <summary>
+	/// 1.21: whether a trim just made settled anything: over the budget still, or Windows still short of memory (another program holds it:
+	/// emptying Nixie again every 30 seconds gives nothing back and slows the next screen). Either way the next one waits longer (<see cref="NextSpacing"/>).
+	/// </summary>
+	public static bool Unsettled(long usedAfterBytes, int? budgetMb, bool systemLowAfter) =>
+		systemLowAfter || (budgetMb is { } mb && usedAfterBytes > ((long)mb << 20));
+
 	/// <summary><c>set_memory_budget</c>'s args: <c>{"mb": n|null, "cacheMb": n}</c> (null for no limit).</summary>
 	public static JsonObject Command(int? mb, int cacheMb = DefaultCacheMb) =>
 		new() { ["mb"] = mb is { } n ? JsonValue.Create(n) : null, ["cacheMb"] = cacheMb };
+}
+
+/// <summary>
+/// 1.21: when the budget is looked at next: <paramref name="baseSeconds"/> after a trim, longer after each trim that settled nothing, and at
+/// once when the limit was changed (a lower one waited out the old limit's pause, up to 10 minutes).
+/// </summary>
+public sealed class BudgetPace(int baseSeconds, int maxSeconds)
+{
+	private DateTime _last = DateTime.MinValue;
+	private int? _budget;
+
+	public int Spacing { get; private set; } = baseSeconds;
+
+	public bool Due(DateTime now, int? budgetMb)
+	{
+		if (budgetMb != _budget)
+		{
+			_budget = budgetMb;
+			_last = DateTime.MinValue;
+			Spacing = baseSeconds;
+		}
+
+		return budgetMb is not null && now - _last >= TimeSpan.FromSeconds(Spacing);
+	}
+
+	/// <summary>Nothing to trim: the next trim's pause starts from the shortest again.</summary>
+	public void Fine() => Spacing = baseSeconds;
+
+	public void Trimmed(DateTime now, bool unsettled)
+	{
+		_last = now;
+		Spacing = MemoryBudget.NextSpacing(Spacing, unsettled, baseSeconds, maxSeconds);
+	}
 }
 
 /// <summary>Windows' numbers on this process and this PC (Windows 10 1809 or later for the private working set).</summary>
