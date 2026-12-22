@@ -282,7 +282,7 @@ public sealed class WatchFlow : IDisposable
 
 		if (code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal))
 		{
-			return true; // the card
+			return HasCard(arrival.From); // the card; else the notice and the box, as 1.22 had them
 		}
 
 		lock (_lock)
@@ -290,6 +290,12 @@ public sealed class WatchFlow : IDisposable
 			return _out is { Joined: false } sent && sent.To.Id == arrival.From.Id;
 		}
 	}
+
+	/// <summary>
+	/// Whose invite gets a card with Join: a friend added on both sides. Somebody this PC added who hasn't added it back can still send an invite (they have
+	/// the address from the request); theirs is filled in under "Connect another way" and says who sent it, as 1.22 did, and nothing more is offered.
+	/// </summary>
+	public bool HasCard(InboxAddress from) => _inbox.IsMutual(from);
 
 	/// <summary>The friend's answer to the invite that is out is taken as it comes: nobody pastes or presses anything.</summary>
 	private void TakeAnswers()
@@ -438,7 +444,7 @@ public sealed class WatchFlow : IDisposable
 		}
 
 		TakeAnswers();
-		var arrival = _inbox.WaitingInvite; // an added friend's, not run out
+		var arrival = _inbox.WaitingInvites.FirstOrDefault(a => HasCard(a.From)); // a friend's on both sides, not run out; the oldest
 		var invite = arrival?.WatchCode is { } text ? WatchInvite.TryParse(text) : null;
 		var canShow = CanShow();
 		Shown? fresh = null;
@@ -630,7 +636,7 @@ public sealed class WatchFlow : IDisposable
 			return BusyText; // a second click while the first Join is on its way: its card is gone already, and "isn't there any more" would be the wrong word
 		}
 
-		if (shown is null || _inbox.WaitingInvite?.WatchCode != shown.Code)
+		if (shown is null || !_inbox.WaitingInvites.Any(a => a.WatchCode == shown.Code && HasCard(a.From)))
 		{
 			Look();
 			return GoneText;

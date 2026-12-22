@@ -548,7 +548,10 @@ public sealed class FriendInbox : IAsyncDisposable
 	};
 
 	/// <summary>A friend's watch invite that still works, for the Watch together screen. It is only filled in there: joining asks as for any invite.</summary>
-	public InboxArrival? WaitingInvite => _invites.FirstOrDefault(invite => invite.WatchCode is { } code && IsFriend(invite.From) && WatchInvite.TryParse(code)?.IsExpired(Now()) == false);
+	public InboxArrival? WaitingInvite => WaitingInvites.FirstOrDefault();
+
+	/// <summary>1.23: every friend's invite that still works, the oldest first.</summary>
+	public IReadOnlyList<InboxArrival> WaitingInvites => [.. _invites.Where(invite => invite.WatchCode is { } code && IsFriend(invite.From) && WatchInvite.TryParse(code)?.IsExpired(Now()) == false)];
 
 	/// <summary>A friend's answer to this PC's direct invite. Another friend's waits behind it: which one is right shows only when it is tried (<see cref="WatchDone"/>, then the next).</summary>
 	public InboxArrival? WaitingAnswer => _answers.FirstOrDefault(a => IsFriend(a.From));

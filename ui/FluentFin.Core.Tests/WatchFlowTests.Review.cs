@@ -4,6 +4,7 @@ using FluentFin.Core.Social.Inbox;
 using FluentFin.Core.Social.Punch;
 using FluentFin.Core.Social.Relay;
 using FluentFin.Core.Tests.Punch;
+using System.Net;
 using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.Tests;
@@ -386,22 +387,13 @@ public sealed partial class WatchFlowTests
 
 	// ---- Minor 6: Leave never waits for a socket
 
-	private sealed class Stalling(IRelaySocket inner, Func<bool> stalls) : IRelaySocket
-	{
-		public Task<string?> ReceiveAsync(CancellationToken cancel) => inner.ReceiveAsync(cancel);
-
-		public Task SendAsync(string text, CancellationToken cancel) => stalls() ? Task.Delay(Timeout.Infinite, cancel) : inner.SendAsync(text, cancel);
-
-		public void Dispose() => inner.Dispose();
-	}
-
 	[Fact]
 	public async Task Leaving_a_party_in_the_room_returns_at_once_when_the_socket_stalls()
 	{
 		var secret = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
 		var slow = _room.Relay();
 		var (open, stalls) = (slow.SocketFactory!, false);
-		slow.SocketFactory = async (path, cancel) => new Stalling(await open(path, cancel), () => stalls);
+		slow.SocketFactory = async (path, cancel) => new WatchRelayTests.Stalling(await open(path, cancel), () => stalls);
 		using var host = _room.Relay().Host(secret, "Sam");
 		var guest = slow.Guest(secret, "Alex", TimeSpan.FromSeconds(10));
 		guest.Start();
@@ -443,18 +435,111 @@ public sealed partial class WatchFlowTests
 		await Until(() => sam.Session.Status == "The invite goes to Bob once Nixie is connected. Keep Nixie open until then.");
 		Assert.Null(bob.Flow!.Pending);
 
-		_relay.Down = false;
-		Assert.True(sam.Inbox.SendNote(sam.Friend, WatchNote.About(WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow), WatchNote.Off))); // anything sent wakes the queue, as the next check does
-		await Until(() => bob.Flow.Pending is not null);
-		await Until(() => sam.Session.Status == "Waiting for Bob to join…");
 		NoRouterWords(sam);
-
-		// an invite that goes at once never says it
 		sam.Session.Leave(null);
-		await Until(() => bob.Flow.Pending is null);
-		Assert.Null(await sam.Flow.InviteAsync(sam.Friend));
-		await Until(() => bob.Flow.Pending is not null);
+		_relay.Down = false;
+
+		// when it went (the inbox tries again a minute after a failure: here the test says when), the line is the waiting one again
+		var (amy, cy) = await Friends(Make("Amy", NatMode.PortRestricted), Make("Cy", NatMode.PortRestricted));
+		var queued = true;
+		(amy.Flow!.QueuedAfter, amy.Flow.StillQueued) = (TimeSpan.FromMilliseconds(100), () => queued);
+		Assert.Null(await amy.Flow.InviteAsync(amy.Friend));
+		await Until(() => amy.Session.Status == "The invite goes to Cy once Nixie is connected. Keep Nixie open until then.");
+		queued = false;
+		await Until(() => amy.Session.Status == "Waiting for Cy to join…");
+
+		// and an invite that goes at once never says it
+		amy.Flow.StillQueued = null;
+		amy.Session.Leave(null);
+		await Until(() => cy.Flow!.Pending is null);
+		var before = amy.Lines.Count;
+		Assert.Null(await amy.Flow.InviteAsync(amy.Friend));
+		await Until(() => cy.Flow!.Pending is not null);
 		await Task.Delay(400);
-		Assert.DoesNotContain(sam.Lines.Skip(sam.Lines.ToList().LastIndexOf("You left the watch party.") + 1), l => l.StartsWith("The invite goes", StringComparison.Ordinal));
+		Assert.DoesNotContain(amy.Lines.Skip(before), l => l.StartsWith("The invite goes", StringComparison.Ordinal));
+	}
+
+	// ---- the tests the review asked for
+
+	/// <summary>
+	/// Somebody Bob added who hasn't added Bob back can still send an invite (they have his address from his request). No card with Join for them: the
+	/// invite is said and filled in under "Connect another way", as 1.22 did, and a card is for a friend on both sides.
+	/// </summary>
+	[Fact]
+	public async Task An_invite_from_somebody_who_has_not_added_you_back_gets_no_card()
+	{
+		var (sam, bob) = (Make("Sam"), Make("Bob"));
+		await sam.Inbox.SetEnabledAsync(true);
+		Assert.True((await bob.Inbox.AcceptAsync(bob.Inbox.Ask(sam.Link))).Added); // Bob added Sam; Sam never answered
+		await Until(() => sam.Inbox.Book!.Asking().Count == 1 && bob.Inbox.State == InboxLiveState.Live);
+		var me = bob.Inbox.Book!.Me.Me;
+		Assert.False(bob.Inbox.IsMutual(sam.Inbox.Book!.Me.Me));
+
+		Assert.Null(sam.Session.HostRoom("Sam", with: "Bob"));
+		Assert.True(sam.Inbox.TrySendWatch(me, sam.Session.InviteCode!));
+		await Until(() => bob.Inbox.WaitingInvite is not null);
+		await Until(() => bob.Said.Contains("Sam invites you to watch together. Open Watch together to join."));
+		bob.Flow!.Look();
+		Assert.Null(bob.Flow.Pending);
+		Assert.Equal(WatchFlow.GoneText, await bob.Flow.JoinAsync());
+		using var screen = new WatchTogetherViewModel(bob.Session, bob.Social, bob.Inbox, bob.Flow);
+		Assert.Equal((false, sam.Session.InviteCode, "Sam sent this invite. Press Join to watch with them."), (screen.HasPending, screen.JoinText, screen.FromInbox));
+
+		// once Sam has added Bob too, Sam's next invite is a card
+		Assert.True((await sam.Inbox.AcceptAsync(sam.Inbox.Book!.Asking().Single())).Added);
+		await Until(() => bob.Inbox.IsMutual(sam.Inbox.Book!.Me.Me) && sam.Inbox.IsMutual(me));
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		await Until(() => bob.Flow.Pending?.From == "Sam");
+	}
+
+	/// <summary>The answer to an invite is taken from the friend it went to, and from nobody else who has the invite.</summary>
+	[Fact]
+	public async Task An_answer_from_a_friend_the_invite_did_not_go_to_is_not_taken()
+	{
+		var (sam, bob, casey) = (Make("Sam", NatMode.PortRestricted), Make("Bob", NatMode.PortRestricted), Make("Casey", NatMode.PortRestricted));
+		await Befriend(sam, bob);
+		await Befriend(sam, casey);
+		Assert.Null(await sam.Flow!.InviteAsync(bob.Inbox.Book!.Me.Me));
+		await Until(() => bob.Flow!.Pending is not null);
+
+		// Casey has the invite's text (Bob passed it on) and answers it
+		Assert.Null(await casey.Session.JoinAsync(sam.Session.InviteCode!, "Casey", myFriends: casey.Social.Friends()));
+		Assert.True(casey.Inbox.TrySendWatch(sam.Inbox.Book!.Me.Me, casey.Session.AnswerCode!));
+		await Until(() => sam.Said.Any(s => s.StartsWith("Casey answered", StringComparison.Ordinal)));
+		await Task.Delay(400);
+		sam.Session.Tick();
+		Assert.Equal(("Waiting for Bob to join…", false), (sam.Session.Status, sam.Session.IsConnected));
+
+		Assert.Null(await bob.Flow!.JoinAsync());
+		await Together(sam, bob);
+		Assert.Equal("Watching with Bob.", sam.Session.Status);
+	}
+
+	/// <summary>A one-click direct invite whose address moved before anybody answered goes on in the room, and the friend's Join still gets there.</summary>
+	[Fact]
+	public async Task When_the_hosts_address_moves_while_the_invite_waits_the_party_goes_on_in_the_room()
+	{
+		var old = PunchedHostLink.MappingEvery;
+		PunchedHostLink.MappingEvery = TimeSpan.FromMilliseconds(100);
+		try
+		{
+			var (sam, bob) = await Friends(Make("Sam", NatMode.PortRestricted), Make("Bob", NatMode.PortRestricted));
+			Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+			await Until(() => bob.Flow!.Pending is not null);
+			// the router gives Sam's PC another port: the address in the invite is no longer Sam's
+			_net.Server("198.51.100.1", 3478, (from, data) => StunKit.Success(data[8..20], new IPEndPoint(from.Address, from.Port + 7)));
+			_net.Server("198.51.100.2", 3478, (from, data) => StunKit.Success(data[8..20], new IPEndPoint(from.Address, from.Port + 7)));
+			await Ticking(() => sam.Session.IsRelayed, sam);
+			Assert.Equal(("Waiting for Bob to join…", true), (sam.Session.Status, sam.Session.IsActive));
+
+			Assert.Null(await bob.Flow!.JoinAsync());
+			await Together(sam, bob);
+			Assert.Equal((WatchFlow.RelayedLine, WatchFlow.RelayedLine), (sam.Flow.Route, bob.Flow.Route));
+			NoRouterWords(sam, bob);
+		}
+		finally
+		{
+			PunchedHostLink.MappingEvery = old;
+		}
 	}
 }
