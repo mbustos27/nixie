@@ -300,8 +300,12 @@ public sealed class SignInAddress122Tests : IDisposable
 		await vm.OnNavigatedTo(null!);
 
 		Assert.True(vm.HasRememberOffer);
-		Assert.Equal("You signed in to Attic on this network before. Nixie can sign in here without asking from now on.", vm.RememberOffer);
-		Assert.Equal("Don't ask on this network", vm.RememberButton);
+		// the offer itself says what remembering means, before anything is pressed (the security review: the warning came
+		// only after the press): where the sign-in goes unasked, that it isn't encrypted, and how little a network's name proves
+		Assert.Equal("You signed in to Attic on this network. Nixie can remember this network: from then on it signs in to Attic at http://192.168.1.20:8096 here without asking, also when it starts. " +
+			"That address isn't encrypted, and Nixie knows a network only by its name, so choose this only on a network you trust.", vm.RememberOffer);
+		Assert.DoesNotContain("your server", vm.RememberOffer, StringComparison.OrdinalIgnoreCase);
+		Assert.Equal("Remember this network", vm.RememberButton);
 		Assert.Empty(attic.TrustedNetworks);                               // shown is not done
 		Assert.True(attic.SignInChoice().AskFirst);
 
@@ -319,8 +323,7 @@ public sealed class SignInAddress122Tests : IDisposable
 		Assert.Empty(attic.ChosenNetwork);
 		Assert.Equal(["HomeWifi"], attic.LocalNetworkNames);               // home is still home
 		Assert.False(vm.HasRememberOffer);
-		Assert.Equal(ServerAddressChoice.Remembered("Attic", Lan), vm.ErrorMessage);
-		Assert.Contains("without encryption", vm.ErrorMessage, StringComparison.Ordinal);
+		Assert.Equal("Nixie now signs in to Attic on this network without asking. Select Attic to sign in.", vm.ErrorMessage);
 		_settings.Verify(x => x.SaveServerDetails(), Times.Once);
 		_navigation.Verify(x => x.NavigateTo(It.IsAny<string>(), It.IsAny<object?>(), It.IsAny<bool>()), Times.Never); // it signs in nowhere
 

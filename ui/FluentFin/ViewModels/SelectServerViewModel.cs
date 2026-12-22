@@ -170,7 +170,7 @@ public partial class SelectServerViewModel(ISettings settings,
 	{
 		var now = NetworkNow();
 		_offered = Servers.FirstOrDefault(s => s.OffersToRemember(now));
-		RememberOffer = _offered is { } server ? Core.ServerAddressChoice.RememberOffer(LoginViewModel.ServerNameOf(server)) : "";
+		RememberOffer = _offered is { } server ? Core.ServerAddressChoice.RememberOffer(LoginViewModel.ServerNameOf(server), server.SignInChoice(now).Url) : "";
 	}
 
 	/// <summary>The offer's button: this network is remembered for that server. Nothing signs in: the row does, without a question now.</summary>
@@ -188,7 +188,7 @@ public partial class SelectServerViewModel(ISettings settings,
 		_askedFor = null;
 		_offered = null;
 		RememberOffer = "";
-		ErrorMessage = Core.ServerAddressChoice.Remembered(LoginViewModel.ServerNameOf(server), server.SignInChoice(now).Url);
+		ErrorMessage = Core.ServerAddressChoice.Remembered(LoginViewModel.ServerNameOf(server));
 	}
 
 	/// <summary>

@@ -42,16 +42,20 @@ public static class ServerAddressChoice
 	public static IReadOnlyList<string> KnownNames(IReadOnlyList<string> localNetworkNames, IEnumerable<IReadOnlyList<string>> trusted, NetworkFacts now) =>
 		now.Names.Count > 0 && trusted.Any(t => t.SequenceEqual(now.Names, StringComparer.Ordinal)) ? now.Names : localNetworkNames;
 
-	/// <summary>The offer on the server list, after a sign-in the person chose here worked: said, never done by itself.</summary>
-	public static string RememberOffer(string serverName) =>
-		$"You signed in to {serverName} on this network before. {AppIdentity.Name} can sign in here without asking from now on.";
+	/// <summary>
+	/// The offer on the server list, after a sign-in the person chose here worked: said, never done by itself. It says what
+	/// remembering means before the button is pressed (the security review: the warning came only after the press): where
+	/// the sign-in goes without asking, that it isn't encrypted, and that a network is known only by its name.
+	/// </summary>
+	public static string RememberOffer(string serverName, string url) =>
+		$"You signed in to {serverName} on this network. {AppIdentity.Name} can remember this network: from then on it signs in to {serverName} at {url} here without asking, also when it starts. That address isn't encrypted, and {AppIdentity.Name} knows a network only by its name, so choose this only on a network you trust.";
 
 	/// <summary>The offer's button.</summary>
-	public const string RememberButton = "Don't ask on this network";
+	public const string RememberButton = "Remember this network";
 
-	/// <summary>What the offer's button did, and what it means.</summary>
-	public static string Remembered(string serverName, string url) =>
-		$"{AppIdentity.Name} will sign in to {serverName} on this network without asking. The sign-in goes to {url} without encryption, so use this only on a network you trust. Select {serverName} to sign in.";
+	/// <summary>What the offer's button did.</summary>
+	public static string Remembered(string serverName) =>
+		$"{AppIdentity.Name} now signs in to {serverName} on this network without asking. Select {serverName} to sign in.";
 
 	/// <summary>Whether the address is checked by its certificate before anything is sent (https).</summary>
 	public static bool IsEncrypted(string? url) =>
@@ -157,5 +161,5 @@ public static class ServerAddressChoice
 		$"{serverName}'s saved address ({url}) is a home-network address without encryption, and this isn't the network it was saved on. Signing in sends the saved sign-in, or the password you type, to whatever device answers at that address here. Select {serverName} again to sign in anyway.";
 
 	/// <summary>Added to the question when the network has a name: the way to stop being asked there.</summary>
-	public const string AskLess = " After you sign in, the server list offers to stop asking on this network.";
+	public const string AskLess = " After you sign in, the server list offers to remember this network.";
 }
