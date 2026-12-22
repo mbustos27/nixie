@@ -122,7 +122,8 @@
                     stays while rows are hidden, and the row the keyboard lands on scrolled into view. Until then they were not
                     scrolled at all: at the smallest window two of seven subtitle choices showed and nothing reached the rest.
                     In a window narrower than the columns the part scrolls sideways (the episodes' way). The arrows move between
-                    its choices (XYFocusKeyboardNavigation: until now only Tab and a gamepad's D-pad did)
+                    its choices (until now only Tab and a gamepad's D-pad did), by Tracks_KeyDown on each list: the key is
+                    taken before the list's scroller sees it, which scrolled the list and left the keyboard out of view
                 -->
                 <ScrollViewer
                     x:Name="TracksPart"
@@ -134,6 +135,7 @@
                 <Grid
                     x:Name="TracksColumns"
                     ColumnSpacing="28"
+                    KeyDown="Tracks_KeyDown"
                     XYFocusKeyboardNavigation="Enabled">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="300" />
@@ -157,6 +159,7 @@
                                     Margin="0,0,8,0"
                                     AutomationProperties.Name="Audio"
                                     GotFocus="TrackList_GotFocus"
+                                    KeyDown="Tracks_KeyDown"
                                     SizeChanged="TrackList_SizeChanged"
                                     Spacing="2" />
                             </ScrollViewer>
@@ -189,6 +192,7 @@
                                     Margin="0,0,8,0"
                                     AutomationProperties.Name="Subtitles"
                                     GotFocus="TrackList_GotFocus"
+                                    KeyDown="Tracks_KeyDown"
                                     SizeChanged="TrackList_SizeChanged"
                                     Spacing="2" />
                             </ScrollViewer>

@@ -615,6 +615,29 @@ public sealed partial class CinematicPlayerPanel : UserControl
 		ShowScrollMarks();
 	}
 
+	/// <summary>
+	/// An arrow, the D-pad or the left stick in the tracks part: the keyboard steps to the next choice that way, and the key goes
+	/// no further. A list's scroller never gets it (it scrolled a third of the list a press and left the keyboard on a row out of
+	/// view); the choice stepped to is scrolled into view as it takes the keyboard (TrackList_GotFocus). One path for all three.
+	/// </summary>
+	private void Tracks_KeyDown(object sender, KeyRoutedEventArgs e)
+	{
+		if (e.Handled || PanelArrows.Of((int)e.Key) is not { } move)
+		{
+			return;
+		}
+
+		e.Handled = true;
+		var way = move switch
+		{
+			PanelMove.Up => FocusNavigationDirection.Up,
+			PanelMove.Down => FocusNavigationDirection.Down,
+			PanelMove.Left => FocusNavigationDirection.Left,
+			_ => FocusNavigationDirection.Right,
+		};
+		_ = FocusManager.TryMoveFocus(way, new FindNextElementOptions { SearchRoot = this });
+	}
+
 	/// <summary>The wheel over the panel is the panel's: a list at its end does not hand it on to the player's volume.</summary>
 	private void Panel_PointerWheelChanged(object sender, PointerRoutedEventArgs e) => e.Handled = true;
 
