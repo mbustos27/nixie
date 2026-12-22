@@ -609,6 +609,42 @@ public sealed class SessionsTests : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// The audit of the recheck: a typed password and Quick Connect go to the server's Jellyfin address, so that is the
+	/// address judged, also for a server that has a Silo address (SignInChoice judges the Silo one: https here, nothing to
+	/// ask, and the password went to the unencrypted home address).
+	/// </summary>
+	[Fact]
+	public async Task ATypedPassword_AndQuickConnect_ForAServerWithAnEncryptedSiloAddress_AwayFromHome_AreNotBegunAtItsHomeAddress()
+	{
+		var run = Start();
+		var server = AwayFromHome(run, out var lan);
+		server.SiloUrl = "https://silo.example.org";
+		var checkedAt = 0;
+		JellyfinAuthenticationService.SettleForTests.Value = (url, _, _) =>
+		{
+			Interlocked.Increment(ref checkedAt);
+			return Task.FromResult(new FluentFin.Core.SettledAddress(url, Refused: "asked"));
+		};
+		try
+		{
+			var clock = Stopwatch.StartNew();
+			Assert.Equal(ServerAddressChoice.NotSentYet("home", lan), await run.Auth.Authenticate(server, "alice", "s3cret", remember: true));
+			Assert.Null(await run.Auth.GetQuickConnectCode(server));
+			Assert.Null(run.Auth.QuickConnectProblem);
+			await Assert.ThrowsAsync<QuickConnectGoneException>(() => run.Auth.CheckQuickConnectStatus(server, new QuickConnectResult { Secret = "a-secret" })); // (not a request it began: nothing is asked)
+			Assert.False(await run.Auth.Authenticate(server, new QuickConnectResult { Secret = "a-secret" }, remember: true));
+			Assert.Equal(0, checkedAt);                             // not even the address check
+			Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"something was sent to the address ({clock.Elapsed.TotalSeconds:0.0} s)");
+			Assert.Empty(server.Users);
+		}
+		finally
+		{
+			JellyfinAuthenticationService.SettleForTests.Value = null;
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+		}
+	}
+
 	// ---- BS-M3: a failed sign-in at start says nothing
 
 	[Fact]

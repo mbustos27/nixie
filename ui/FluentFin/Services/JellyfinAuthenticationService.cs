@@ -466,7 +466,9 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 		QuickConnectProblem = null;
 		// 1.22 (S3, S4; the self-review): no sign-in is begun at an address that may be another device here before the
 		// person's yes (the server's row asks): not a Quick Connect code, not a typed password, not a kept session's end
-		if (server.SignInChoice().AskFirst)
+		// (the audit of the recheck: judged by the address the request goes to, the Jellyfin one, also for a server that
+		// has a Silo address: SignInChoice judges that one)
+		if (server.GetAddressChoice().AskFirst)
 		{
 			return null;
 		}
@@ -504,7 +506,7 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<QuickConnectResult?> CheckQuickConnectStatus(SavedServer server, QuickConnectResult result)
 	{
-		if (!QuickConnectStays(server, result) || server.SignInChoice().AskFirst)
+		if (!QuickConnectStays(server, result) || server.GetAddressChoice().AskFirst)
 		{
 			throw new QuickConnectGoneException(); // the code is over for the page: nothing more is sent
 		}
@@ -533,7 +535,7 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 
 	public async Task<bool> Authenticate(SavedServer server, QuickConnectResult result, bool remember)
 	{
-		if (server.SignInChoice().AskFirst || !QuickConnectStays(server, result))
+		if (server.GetAddressChoice().AskFirst || !QuickConnectStays(server, result))
 		{
 			return false; // 1.22: as GetQuickConnectCode; and never on another network than the code's
 		}
@@ -673,7 +675,8 @@ public partial class JellyfinAuthenticationService(IJellyfinClient jellyfinClien
 	{
 		// 1.22: a typed password too. The sign-in page can open without the server's row (Switch user, Sign in again, a
 		// refused saved sign-in), and the person can't see there that the address may be another device on this network
-		if (server.SignInChoice() is { AskFirst: true } asks)
+		// (the audit of the recheck: judged by the address the password goes to, the Jellyfin one)
+		if (server.GetAddressChoice() is { AskFirst: true } asks)
 		{
 			return Core.ServerAddressChoice.NotSentYet(NameOf(server), asks.Url);
 		}
