@@ -501,6 +501,51 @@ public sealed class SessionsTests : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// The same, with nothing faked: real listeners on this PC and the real address check. The address answered directly
+	/// earlier in the run (so it is not asked before the sign-in, as a saved https address is not); then the sign-in and the
+	/// public info are answered with a redirect to another port on the same host. A local listener cannot answer https
+	/// with a certificate Windows trusts, so this is the http form of it: the other port is named, not followed.
+	/// </summary>
+	[Fact]
+	public async Task OnRealListeners_ASignInAnsweredWithARedirectToAnotherPort_NamesThatAddress_AndSendsNothingThere()
+	{
+		var first = Start();
+		Assert.Null(await first.Auth.Authenticate(AddServer(first), "alice", "s3cret", remember: true)); // (answered directly: noted for the run)
+		using var other = new HttpListener();
+		var otherUrl = $"http://127.0.0.1:{FreePort()}";
+		other.Prefixes.Add(otherUrl + "/");
+		other.Start();
+		var arrived = 0;
+		_ = Task.Run(async () =>
+		{
+			while (other.IsListening)
+			{
+				try
+				{
+					var context = await other.GetContextAsync();
+					Interlocked.Increment(ref arrived);
+					context.Response.StatusCode = 404;
+					context.Response.Close();
+				}
+				catch (Exception)
+				{
+					return;
+				}
+			}
+		});
+		_sendsOn = otherUrl; // from now on every request, the sign-in and the public info, is answered with a redirect there
+
+		var again = await Restart();
+
+		Assert.Equal($"Couldn't sign in to home. {FluentFin.Core.ServerAddressSettle.AnswersAt(_baseUrl, otherUrl)}", Assert.IsType<SetupNotice>(OnlyPage(again).Parameter).Message);
+		Assert.Equal(1, _passwordsSeen); // the sign-in went to the server's own address once, and was not tried again
+		Assert.Equal(0, Volatile.Read(ref arrived)); // nothing at all went to the other port
+		Assert.Equal(_baseUrl, again.Server().PublicUrl);
+		Assert.NotEmpty(Assert.Single(again.Server().Users).Password);
+		other.Stop();
+	}
+
 	[Fact]
 	public async Task ASignInAnsweredWithARedirect_ToAnAddressThatProvedItself_IsTriedOnceMoreThere_AndSaved()
 	{
