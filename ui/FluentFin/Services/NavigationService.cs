@@ -988,12 +988,16 @@ public class NavigationService : INavigationService
 			}
 
 			LastNavigationWasThemeReload = false;
-			PageChanged?.Invoke(this, EventArgs.Empty); // 1.21.1
 
 			// Nixie 1.3.1: a refresh's navigation: the same page again, in place of the old one in the history, no transition;
 			// its new view model loads as on any arrival (OnNavigatedTo, below)
 			var refresh = _pendingRefresh is { } refreshed && e.SourcePageType == refreshed && e.NavigationMode == NavigationMode.New;
 			LastNavigationWasRefresh = refresh;
+			if (!refresh)
+			{
+				PageChanged?.Invoke(this, EventArgs.Empty); // 1.21.1: R is the same page: what was pressed there still counts
+			}
+
 			// Nixie 1.4.0 (bug hunt M1, m4): when and how the page came, for its arrival focus (it yields to a user who moved since)
 			ArrivalFocus.Arrived(frame.Content as Page, refresh ? ArrivalKind.Refreshed
 				: e.NavigationMode is NavigationMode.Back or NavigationMode.Forward ? ArrivalKind.Returned : ArrivalKind.Opened, frame.XamlRoot);
