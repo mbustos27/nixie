@@ -734,6 +734,51 @@ public sealed class UpdaterTests : IDisposable
 	}
 
 	/// <summary>
+	/// U2: Cancel followed at once by Download did nothing: the cancelled download had not ended yet, so the new one was the
+	/// old task, and the page stayed at "available". (The same drop lost a newer release found during a download.)
+	/// </summary>
+	[Fact]
+	public async Task Download_AskedWhileACancelledOneIsStillEnding_StartsWhenItHasEnded()
+	{
+		var release = TheRelease();
+		var msi = Bytes(2_000_000);
+		using var gate = new ManualResetEventSlim(false);
+		var held = 0;
+		var assets = new AssetServer
+		{
+			Release = release, Installer = _ => msi, HashText = $"{Sha(msi)} *{release.MsiName}\n", Chunk = 100_000,
+			AfterChunk = at => { if (at >= 500_000 && at < 600_000 && Interlocked.Exchange(ref held, 1) == 0) { gate.Wait(TimeSpan.FromSeconds(10)); } },
+		};
+		var center = Center(installed: true, assets);
+
+		await center.CheckNowAsync();
+		await Until(center, s => s.Phase == UpdatePhase.Downloading && s.Progress?.Done > 0);
+		center.Cancel();
+		var again = center.StartDownload();   // at once: the cancelled download is held mid-chunk, still ending
+		Assert.False(again.IsCompleted);
+		gate.Set();
+
+		await again.WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.Equal(UpdatePhase.Ready, center.Status.Phase);
+
+		// and a Cancel after such a Download cancels it too: nothing starts once the old one ends
+		File.Delete(Path.Combine(_folder, release.MsiName!));
+		Interlocked.Exchange(ref held, 0);
+		gate.Reset();
+		var before = assets.InstallerRequests;
+		var first = center.StartDownload();
+		await Until(center, s => s.Phase == UpdatePhase.Downloading && s.Progress?.Done > 0);
+		center.Cancel();
+		var queued = center.StartDownload();
+		center.Cancel();
+		gate.Set();
+		await queued.WaitAsync(TimeSpan.FromSeconds(20));
+		await first.WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.Equal(UpdatePhase.Available, (await Until(center, s => s.Phase == UpdatePhase.Available)).Phase);
+		Assert.Equal(before + 1, assets.InstallerRequests);
+	}
+
+	/// <summary>
 	/// Found by the harness (2026-11-20): Check now that GitHub never answers said "You're up to date" (the failed check's own
 	/// Checked event put the step back before Check now could say why).
 	/// </summary>
