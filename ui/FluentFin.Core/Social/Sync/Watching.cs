@@ -89,6 +89,10 @@ public sealed record Presence(
 	/// <summary>What a friend who may see presence but not titles gets.</summary>
 	public Presence WithoutTitle() => new(State is PresenceState.Playing or PresenceState.Paused ? PresenceState.Online : State);
 
+	/// <summary>
+	/// 1.23: playing or paused with no title stays what it is: a profile with an age limit says that it watches, and never what. A title that
+	/// can't be shown is dropped the same way.
+	/// </summary>
 	internal static Presence? Clean(Presence? read)
 	{
 		if (read is null || !Enum.IsDefined(read.State))
@@ -98,7 +102,7 @@ public sealed record Presence(
 
 		return read.State is PresenceState.Playing or PresenceState.Paused && WatchedTitle.Clean(read.What) is { } what
 			? new Presence(read.State, what, Math.Clamp(read.Position, 0, WatchEntry.MaxSeconds))
-			: new Presence(read.State).WithoutTitle();
+			: new Presence(read.State);
 	}
 }
 

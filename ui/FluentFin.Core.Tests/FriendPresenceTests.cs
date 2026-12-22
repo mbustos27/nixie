@@ -419,6 +419,81 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Equal(0, _w.Relay.SlotsFrom(sam.Me));
 	}
 
+	/// <summary>A profile with an age limit shared the title that played, like any other, with a friend set to "What I'm watching".</summary>
+	[Fact]
+	public async Task A_profile_with_an_age_limit_shares_that_it_watches_and_never_what()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Watching);
+		var (limited, reads) = (true, 0);
+		Task<WatchedTitle?> Read()
+		{
+			Interlocked.Increment(ref reads);
+			return Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat));
+		}
+
+		var whats = new ConcurrentBag<WatchedTitle?>();
+		bob.Status.Changed += () => whats.Add(bob.Status.Of(sam.Me).Presence.What);
+		sam.Status.MayNameTitles = _ => Task.FromResult(!limited);
+		sam.Status.ProfileChanged();
+		sam.Status.Playing("film", false, Read);
+		var bobs = bob.Page();
+		await Until(() => bobs.Friends.Single().Line == "Watching");
+		var row = bobs.Friends.Single();
+		Assert.Equal((PresenceState.Playing, null, FriendStatusKind.Watching, null, true), (bob.Status.Of(sam.Me).Presence.State, bob.Status.Of(sam.Me).Presence.What, row.Kind, row.Watching, row.IsOnline));
+		sam.Status.Playing("film", true, Read);
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Paused);
+		Assert.Equal("Watching", row.Line);
+		Assert.Equal(0, reads); // the title isn't even read from the server
+
+		// said where the choice is made: in the menu, in the notice and on the card
+		var sams = sam.Page();
+		await Until(() => sams.Friends.Single().Reaches);
+		Assert.Equal((FriendShare.NoTitlesText, "Sees when you're online and that you're watching, never the title"), (sams.ShareNote, sams.Friends.Single().Sharing));
+		await sams.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Watching));
+		Assert.Equal("Bob is set to What I'm watching. " + FriendShare.NoTitlesText, sams.Notice);
+		Assert.Contains("never sent from a profile with an age limit", sams.Notice, StringComparison.Ordinal);
+
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online)); // a friend who gets no titles sees Online, as from any profile
+		await Until(() => row.Line == "Online");
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Watching));
+		await Until(() => row.Line == "Watching");
+		Assert.All(whats, what => Assert.Null(what));
+
+		limited = false; // the limit is taken off: the title goes from here on
+		sam.Status.ProfileChanged();
+		await Until(() => row.Line == "Watching Heat");
+		await Until(() => sams.ShareNote is null && sams.Friends.Single().Sharing == "Sees when you're online and what you're watching");
+		Assert.Equal(1, reads);
+	}
+
+	/// <summary>The check on the limit was on its way when another profile signed in (or the limits changed): its answer, "no limit", named the new profile's title.</summary>
+	[Fact]
+	public async Task An_answer_on_the_limit_that_was_asked_for_another_profile_sends_no_title()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Watching);
+		var whats = new ConcurrentBag<WatchedTitle?>();
+		bob.Status.Changed += () => whats.Add(bob.Status.Of(sam.Me).Presence.What);
+		var open = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var asked = 0;
+		sam.Status.MayNameTitles = _ =>
+		{
+			Interlocked.Increment(ref asked);
+			return open.Task; // the profile without a limit: its answer is held
+		};
+		sam.Status.ProfileChanged();
+		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
+		await Until(() => asked >= 2); // for the menu, and for the title
+
+		sam.Status.MayNameTitles = _ => Task.FromResult(false); // a profile with a limit signs in
+		sam.Status.ProfileChanged();
+		var bobs = bob.Page();
+		await Until(() => bobs.Friends.Single().Line == "Watching");
+		open.SetResult(true); // the old answer arrives now
+		await Task.Delay(500);
+		Assert.Equal(("Watching", false), (bobs.Friends.Single().Line, sam.Status.SendsTitles));
+		Assert.All(whats, what => Assert.Null(what));
+	}
+
 	private static HttpResponseMessage Busy(int seconds)
 	{
 		var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);

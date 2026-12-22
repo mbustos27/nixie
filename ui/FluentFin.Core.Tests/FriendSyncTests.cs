@@ -60,7 +60,9 @@ public sealed class FriendSyncTests
 		Assert.Equal(["Film 4", "Goodname"], clean.Select(e => e.What.Title.Name));
 		Assert.Null(clean[0].What.Season); // a film has no episode
 		Assert.Empty(WatchHistory.Clean(new WatchHistory(null!)).Entries);
-		Assert.Equal(PresenceState.Online, Presence.Clean(new Presence(PresenceState.Playing))!.State); // playing nothing that can be shown
+		Assert.Equal(new Presence(PresenceState.Playing), Presence.Clean(new Presence(PresenceState.Playing))); // 1.23: playing, and not said what (a profile with an age limit)
+		Assert.Equal(new Presence(PresenceState.Paused), Presence.Clean(new Presence(PresenceState.Paused, new WatchedTitle(new PackTitle("game", "x", Tmdb: "1")), 40))); // a title that can't be shown goes, with the place in it
+		Assert.Equal(PresenceState.Online, new Presence(PresenceState.Playing).WithoutTitle().State); // a friend who gets no titles is told Online
 		Assert.Null(Presence.Clean(new Presence((PresenceState)99)));
 	}
 

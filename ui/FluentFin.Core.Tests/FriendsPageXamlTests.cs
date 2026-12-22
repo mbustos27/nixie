@@ -31,6 +31,9 @@ public sealed class FriendsPageXamlTests
 		Assert.Contains("new MenuFlyoutItem { Text = row.RemoveName }", Code);
 		Assert.Contains("ShouldConstrainToRootBounds = true", Code); // a menu in its own window is not themed, and not in the off-screen pictures
 		Assert.Contains("menu.Items.Add(OnePress(remove))", Code); // a held Enter that opened the menu removes nobody
+		// a profile with an age limit: the Share with menu says in one line that no title is sent, as a line that can't be pressed
+		Assert.Contains("if (ViewModel.ShareNote is { } note)", Code);
+		Assert.Contains("new MenuFlyoutItem { Text = note, IsEnabled = false }", Code);
 		Assert.Equal(("OnUndo", "{x:Bind ViewModel.UndoName, Mode=OneWay}"), (At(Named("UndoButton"), "Click"), At(Named("UndoButton"), "AutomationProperties.Name")));
 		Assert.Contains("AddFriendButton.Focus(state == FocusState.Keyboard", Code); // Undo goes when taken: the keyboard doesn't go with it
 

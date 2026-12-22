@@ -135,6 +135,11 @@ public partial class App : Application
 		// Nixie 1.23 (friend status): follows the inbox from here on: nothing while it is off, stopped with it for sleep, offline and close
 		var status = GetService<Core.Social.Sync.FriendPresence>();
 		Core.Social.Sync.FriendPresence.App = status;
+		// a profile with an age limit never sends a title: asked for each title, and forgotten when another profile signs in or the limits change
+		var statusNames = GetService<Core.Social.SuggestionNames>();
+		status.MayNameTitles = async cancellationToken => (await statusNames.CheckAsync([], cancellationToken)).Open;
+		statusNames.ProfileChanged += status.ProfileChanged;
+		statusNames.LimitsChanged += status.ProfileChanged;
 		status.Start();
 		inbox.Said += (text, urgent) =>
 		{

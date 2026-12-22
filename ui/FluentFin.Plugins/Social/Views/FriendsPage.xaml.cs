@@ -154,10 +154,20 @@ public sealed partial class FriendsPage : Page
 			foreach (var (level, text, detail) in FriendShare.Choices)
 			{
 				var choice = new RadioMenuFlyoutItem { Text = text, GroupName = "FriendShare", IsChecked = row.Share == level };
-				AutomationProperties.SetHelpText(choice, detail);
-				ToolTipService.SetToolTip(choice, detail);
+				var says = level == FluentFin.Core.Social.Sync.ShareLevel.Watching && ViewModel.ShareNote is { } held ? held : detail;
+				AutomationProperties.SetHelpText(choice, says);
+				ToolTipService.SetToolTip(choice, says);
 				choice.Click += (_, _) => ViewModel.SetShareCommand.Execute(new FriendShare(row.Id, level));
 				share.Items.Add(OnePress(choice));
+			}
+
+			if (ViewModel.ShareNote is { } note)
+			{
+				// a profile with an age limit: one line that says "What I'm watching" sends no title. Not a choice, so it can't be pressed
+				share.Items.Add(new MenuFlyoutSeparator());
+				var said = new MenuFlyoutItem { Text = note, IsEnabled = false };
+				AutomationProperties.SetName(said, note);
+				share.Items.Add(said);
 			}
 
 			menu.Items.Add(OnePress(share));

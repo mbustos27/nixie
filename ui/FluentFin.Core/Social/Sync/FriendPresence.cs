@@ -133,6 +133,9 @@ public sealed class FriendPresence : IAsyncDisposable
 	private WatchedTitle? _title;
 	private Func<Task<WatchedTitle?>>? _readTitle;
 	private bool _reading;
+	private bool? _mayName; // the signed-in profile may send titles (it has no age limit); null: not asked yet
+	private int _profile; // goes up when the profile or its limits change: an answer asked for before that is not this profile's
+	private bool _asking;
 
 	public FriendPresence(FriendInbox inbox, IStatusStore store, ILocalSettingsService settings, ILogger? log = null)
 	{
@@ -379,10 +382,111 @@ public sealed class FriendPresence : IAsyncDisposable
 	/// <summary>The player page was left.</summary>
 	public void Stopped() => Playing(null, false, null);
 
+	// ---- a profile with an age limit never sends a title
+
+	/// <summary>
+	/// The app: true when the signed-in profile has no age limit, so the title that plays may go to a friend at <see cref="ShareLevel.Watching"/>.
+	/// False also when that can't be told. Null (a test host): there are no profiles, and titles go. With a limit, such a friend is told that
+	/// something plays ("Watching") and never what: the title isn't even read.
+	/// </summary>
+	public Func<CancellationToken, Task<bool>>? MayNameTitles { get; set; }
+
+	/// <summary>False while the signed-in profile's titles are held back: it has an age limit, or it isn't known yet that it has none.</summary>
+	public bool SendsTitles
+	{
+		get
+		{
+			lock (_lock)
+			{
+				return MayNameTitles is null || _mayName == true;
+			}
+		}
+	}
+
+	/// <summary>
+	/// Another profile signed in, or this one's limits changed: the title that was read and the answer on the limit were the last one's. Neither
+	/// is used again, and one still on its way is dropped when it arrives.
+	/// </summary>
+	public void ProfileChanged()
+	{
+		lock (_lock)
+		{
+			_profile++;
+			(_mayName, _title, _reading, _asking) = (null, null, false, false);
+		}
+
+		CheckTitles();
+		ReadTitleIfShared();
+		Wake(urgent: true); // a title that was out is taken back with the next step
+		Changed?.Invoke();
+	}
+
+	/// <summary>Asks whether this profile may send titles, for what the menu says (<see cref="SendsTitles"/>). The Friends page calls it when it opens.</summary>
+	public void CheckTitles()
+	{
+		int profile;
+		lock (_lock)
+		{
+			if (MayNameTitles is null || _asking || !IsOn)
+			{
+				return;
+			}
+
+			(_asking, profile) = (true, _profile);
+		}
+
+		_ = AskAsync();
+
+		async Task AskAsync()
+		{
+			var may = await MayNameAsync().ConfigureAwait(false);
+			bool changed;
+			lock (_lock)
+			{
+				if (_profile != profile)
+				{
+					return;
+				}
+
+				changed = _mayName != may;
+				(_asking, _mayName) = (false, may);
+				if (!may)
+				{
+					_title = null;
+				}
+			}
+
+			if (changed)
+			{
+				Wake();
+				Changed?.Invoke();
+			}
+		}
+	}
+
+	private async Task<bool> MayNameAsync()
+	{
+		if (MayNameTitles is not { } ask)
+		{
+			return true;
+		}
+
+		try
+		{
+			return await ask(CancellationToken.None).ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			_log?.LogDebug("[status] the profile's limit couldn't be read ({Error})", ex.GetType().Name);
+			return false; // not known: no title
+		}
+	}
+
 	private void ReadTitleIfShared()
 	{
 		Func<Task<WatchedTitle?>> read;
 		string item;
+		int profile;
 		lock (_lock)
 		{
 			if (_item is null || _title is not null || _reading || _readTitle is null || !IsOn || !Shares().Values.Any(v => Level(v) == ShareLevel.Watching))
@@ -390,7 +494,7 @@ public sealed class FriendPresence : IAsyncDisposable
 				return;
 			}
 
-			(_reading, read, item) = (true, _readTitle, _item);
+			(_reading, read, item, profile) = (true, _readTitle, _item, _profile);
 		}
 
 		_ = ReadAsync();
@@ -398,17 +502,30 @@ public sealed class FriendPresence : IAsyncDisposable
 		async Task ReadAsync()
 		{
 			WatchedTitle? title = null;
+			var may = false;
 			try
 			{
-				title = WatchedTitle.Clean(await read().ConfigureAwait(false));
+				may = await MayNameAsync().ConfigureAwait(false); // asked for each title: the limit may be newer than the last answer
+				if (may)
+				{
+					title = WatchedTitle.Clean(await read().ConfigureAwait(false));
+				}
 			}
 			catch (Exception ex)
 			{
 				_log?.LogDebug("[status] the title's ids couldn't be read ({Error})", ex.GetType().Name);
 			}
 
+			bool changed;
 			lock (_lock)
 			{
+				if (_profile != profile)
+				{
+					return; // another profile, or other limits, since this was asked: neither the answer nor the title is this one's
+				}
+
+				changed = _mayName != may;
+				_mayName = may;
 				if (_item != item)
 				{
 					return; // another title by now: its own read is on the way
@@ -416,13 +533,17 @@ public sealed class FriendPresence : IAsyncDisposable
 
 				_reading = false;
 				_title = title;
-				if (title is null)
+				if (may && title is null)
 				{
 					_readTitle = null; // no shared id: not asked again for this item
 				}
 			}
 
 			Wake();
+			if (changed)
+			{
+				Changed?.Invoke();
+			}
 		}
 	}
 
@@ -437,7 +558,12 @@ public sealed class FriendPresence : IAsyncDisposable
 				return (new Presence(PresenceState.Away), false, null);
 			}
 
-			var presence = _item is not null && _title is { } title ? new Presence(_paused ? PresenceState.Paused : PresenceState.Playing, title) : new Presence(PresenceState.Online);
+			// with an age limit on the profile, a friend who gets titles is told that something plays, and never what
+			var playing = _paused ? PresenceState.Paused : PresenceState.Playing;
+			var presence = _item is null ? new Presence(PresenceState.Online)
+				: _title is { } title ? new Presence(playing, title)
+				: MayNameTitles is not null && _mayName == false ? new Presence(playing)
+				: new Presence(PresenceState.Online);
 			return (presence, front, front ? null : _behindSince + AwayIn);
 		}
 	}

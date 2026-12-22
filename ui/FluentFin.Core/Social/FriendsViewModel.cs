@@ -22,6 +22,9 @@ public sealed record FriendShare(string FriendId, ShareLevel Level)
 		(ShareLevel.Online, "Online status", "They see Online or Away, never a title."),
 		(ShareLevel.Watching, "What I'm watching", "They see Online or Away, and the title that plays here when it has a public id (TMDb, IMDb or TheTVDB)."),
 	];
+
+	/// <summary>Said in the menu, in the notice and on the card while the signed-in profile's titles are held back: "What I'm watching" then shares that something plays, and never what.</summary>
+	public const string NoTitlesText = "Titles are never sent from a profile with an age limit: they see Watching, without the title.";
 }
 
 /// <summary>A friend in the list: a card with their initial, their name, one status line and the row's actions.</summary>
@@ -79,12 +82,18 @@ public sealed partial class FriendRow(string id, string name, string note = "") 
 	[ObservableProperty]
 	public partial bool CanShare { get; set; }
 
+	/// <summary>The signed-in profile's titles are held back (an age limit): "What I'm watching" shares that something plays, never what.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(Sharing), nameof(FullName))]
+	public partial bool NoTitles { get; set; }
+
 	/// <summary>Said on the card whenever something is shared with them, so it is never shared unseen; that they see it, only once their Nixie took it.</summary>
 	public string Sharing => Share switch
 	{
 		ShareLevel.Nothing => "",
 		_ when !Reaches => $"Shared once {Name}'s Nixie allows it",
 		ShareLevel.Online => "Sees when you're online",
+		ShareLevel.Watching when NoTitles => "Sees when you're online and that you're watching, never the title",
 		ShareLevel.Watching => "Sees when you're online and what you're watching",
 		_ => "",
 	};
@@ -342,6 +351,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		{
 			// what was chosen, not that they see it: that is on the card once their Nixie took it (FriendRow.Sharing)
 			ShareLevel.Online => $"{row.Name} is set to Online status.",
+			ShareLevel.Watching when !presence.SendsTitles => $"{row.Name} is set to What I'm watching. {FriendShare.NoTitlesText}",
 			ShareLevel.Watching => $"{row.Name} is set to What I'm watching.",
 			_ => $"{row.Name} sees nothing of your status now.",
 		};
@@ -353,6 +363,9 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		};
 		Reload();
 	}
+
+	/// <summary>One line for a friend's "Share with" menu while this profile's titles are held back (an age limit); null otherwise.</summary>
+	public string? ShareNote => presence is { SendsTitles: false } ? FriendShare.NoTitlesText : null;
 
 	/// <summary>Opens search on the title a friend is watching, as a suggestion's title does.</summary>
 	[RelayCommand]
@@ -423,6 +436,8 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 				var name = NameOf(what.Title);
 				var episode = what is { Season: { } season, Episode: { } number } ? $" (S{season} E{number})" : "";
 				return (name is null ? "Watching" : $"Watching {name}{episode}", FriendStatusKind.Watching, name is null ? null : what.Title with { Name = name });
+			case PresenceState.Playing or PresenceState.Paused:
+				return ("Watching", FriendStatusKind.Watching, null); // their profile has an age limit: that they watch, never what
 			default:
 				return now.Known ? ("Offline", FriendStatusKind.Offline, null) : ("", FriendStatusKind.None, null);
 		}
@@ -583,6 +598,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		{
 			presence.Changed -= OnInboxChanged;
 			presence.Changed += OnInboxChanged;
+			presence.CheckTitles(); // whether this profile's titles are held back, for what the menu says
 		}
 
 		ForgetStatusNames();
@@ -621,12 +637,13 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 					CanShare = isMutual && statusOn,
 					Share = isMutual && statusOn ? presence!.ShareWith(f.Id) : ShareLevel.Nothing,
 					Reaches = isMutual && statusOn && presence!.Reaches(f),
+					NoTitles = statusOn && !presence!.SendsTitles,
 				};
 			}))
 			.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 		RowsInPlace.Update(Friends, rows, r => (r.Id, r.Name), (old, now) =>
 		{
-			(old.Note, old.Status, old.Kind, old.Watching, old.CanShare, old.Share, old.Reaches) = (now.Note, now.Status, now.Kind, now.Watching, now.CanShare, now.Share, now.Reaches);
+			(old.Note, old.Status, old.Kind, old.Watching, old.CanShare, old.Share, old.Reaches, old.NoTitles) = (now.Note, now.Status, now.Kind, now.Watching, now.CanShare, now.Share, now.Reaches, now.NoTitles);
 			return true;
 		});
 		RowsInPlace.Update(Asking, [.. (inbox?.Book?.Asking() ?? []).Select(q => new AskingRow(q))], r => r.Question.Person?.Fingerprint, (old, now) => old.ToString() == now.ToString());
