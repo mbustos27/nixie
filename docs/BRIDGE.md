@@ -754,7 +754,9 @@ the URL and the timeline offset as given (S6). `headers` holds only the plan's o
   `seek_relative` restarts at its target and stays paused; a track or quality change restarts it as any restart
   does, which since 1.21.1 ends in the pause it began in (a paused item stays paused through every restart; a pause
   or Play that arrives while a restart waits its turn is the one kept). A Play sent after such a change and before
-  its restart has run still plays. `next`, `previous`, `stop` and `play` go on as for any item, with no Stopped for the ended session. A restart that
+  its restart has run still plays. Until the new session is open, each `pause`, `unpause` or `toggle_pause` is the
+  viewer's latest word and the reopen ends in it (1.22): Play then Pause ends paused on the new session, Pause then
+  Play plays. `next`, `previous`, `stop` and `play` go on as for any item, with no Stopped for the ended session. A restart that
   finds no stream leaves the item paused and ended, with a non-fatal `error` (the next Play tries again). When mpv is
   playing, the restart above plays on as before. The UI never restarts a play by itself: it makes a new start only
   when the backend asks with `replan`.

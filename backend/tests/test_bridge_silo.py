@@ -1335,6 +1335,68 @@ class PausedEndTest(SiloBridgeCase):
         self.assertEqual(len(seen), 1)
         self.assertTrue(pm._player.pause)
 
+    # -- 1.22: Play then Pause before the reopen: the last one wins -----------
+
+    def test_presses_before_the_reopen_runs_end_in_the_last_one(self):
+        """The second press was swallowed (the reopen was under way), and
+        the reopen then played."""
+        for presses, paused in ((("toggle_pause", "toggle_pause"), True),
+                                (("unpause", "pause"), True),
+                                (("toggle_pause", "pause"), True),
+                                (("unpause", "toggle_pause"), True),
+                                (("unpause", "pause", "unpause"), False),
+                                (("pause", "unpause"), False),
+                                (("toggle_pause",) * 3, False)):
+            with self.subTest(presses=presses):
+                self.bridge._silo_restarted.clear()
+                pm, video = self.paused_at(754.0)
+                self.end(pm)
+                self.new_session_on_restart(pm, video)
+
+                def act():
+                    for press in presses:
+                        self.assertTrue(self.send(press)["ok"])
+
+                seen = self.restarts(pm, act)
+                self.assertEqual(len(seen), 1, "one new session")
+                self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+                self.assertEqual(bool(pm._player.pause), paused)
+
+    def test_a_press_while_the_new_session_opens_is_the_last_word(self):
+        """... and one that lands while the reopen is negotiating."""
+        for first, then, paused in (("unpause", "pause", True),
+                                    ("unpause", "toggle_pause", True)):
+            with self.subTest(then=then):
+                self.bridge._silo_restarted.clear()
+                pm, video = self.paused_at(754.0)
+                self.end(pm)
+
+                def negotiate():
+                    self.assertTrue(self.elsewhere(then)["ok"])
+                    video.playback_info.update(PlaySessionId="s2")
+
+                pm.on_negotiate = negotiate
+                seen = self.restarts(pm, lambda: self.send(first))
+                self.assertEqual(len(seen), 1)
+                self.assertEqual(video.playback_info["PlaySessionId"], "s2")
+                self.assertEqual(bool(pm._player.pause), paused)
+
+    def test_play_then_pause_after_a_change_ends_paused(self):
+        """With 1.21.1's owed Play: a quality change, Play, then Pause,
+        all before the change's restart has run."""
+        pm, video = self.paused_at(754.0)
+        self.end(pm)
+        self.new_session_on_restart(pm, video)
+
+        def act():
+            self.assertTrue(self.send("set_quality",
+                                      {"bitrate": 4000000})["ok"])
+            self.assertTrue(self.send("unpause")["ok"])
+            self.assertTrue(self.send("pause")["ok"])
+
+        self.assertEqual(len(self.restarts(pm, act)), 1)
+        self.assertTrue(pm._player.pause, "the Pause was lost")
+
     def test_a_stream_link_coming_due_restarts_nothing(self):
         pm, video = self.paused_at(754.0)
         self.end(pm)
