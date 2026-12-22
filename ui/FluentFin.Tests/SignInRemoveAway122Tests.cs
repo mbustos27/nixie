@@ -337,6 +337,48 @@ public sealed class SignInRemoveAway122Tests : IDisposable
 		Assert.Equal(sent, _silo.Requests.Count);
 	}
 
+	/// <summary>
+	/// Everything that would carry a held session's token, tried while it is held: a Collections read, a read with the
+	/// access token run out (a session in use refreshes first), the account and its profiles, an events ticket, a write,
+	/// and both sign-outs. Not one request of any kind reaches the fake, and the session stays on this PC.
+	/// </summary>
+	[Fact]
+	public async Task AHeldSiloSession_SendsNothing_WhateverIsTried()
+	{
+		var server = new SavedServer
+		{
+			Id = _id, DisplayName = "Den", PublicUrl = OpenAddress, LastUser = "alice",
+			Users = [new SavedUser { Username = "alice", Password = [1, 2, 3] }],
+		};
+		_servers.Add(server);
+		await _sessions.KeepAsync(OpenAddress, Alice, Kept("alice-token") with { AccessExpires = DateTimeOffset.UtcNow.AddMinutes(-5) }, "alice", remember: true);
+		var key = HomeCache.FileKey(OpenAddress, Alice);
+		var sent = _silo.Requests.Count;
+
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var (sessions, card) = NextRun(OpenAddress);
+		sessions.Restore(server, OpenAddress, Alice, "alice");
+		Assert.Equal(SiloAddress, sessions.HeldAddress(key));
+
+		await Record.ExceptionAsync(() => sessions.GetAsync(key, "/api/v2/collections?limit=50")); // a Collections read (refreshing first, were it in use)
+		await Record.ExceptionAsync(() => sessions.GetAsync(key, "/api/v2/catalog?limit=1"));
+		await Record.ExceptionAsync(() => sessions.AccountAsync(key));
+		await Record.ExceptionAsync(() => sessions.ProfilesAsync(key));
+		await Record.ExceptionAsync(() => sessions.EventsTicketAsync(key));
+		await Record.ExceptionAsync(() => sessions.WriteAsync(key, HttpMethod.Post, "/api/v2/watchlist/1"));
+		await sessions.SignOutAsync();
+		await sessions.EndNativeAsync();
+		card.ShowSilo();
+		await card.SignOutOfSiloCommand.ExecuteAsync(null);
+		await sessions.LeaveAsync();
+		await Task.Delay(200); // anything sent off without waiting
+
+		Assert.Equal(sent, _silo.Requests.Count); // 0 requests in total
+		Assert.NotEmpty(server.Users[0].Silo);     // kept
+		Assert.Equal(SiloAddress, sessions.HeldAddress(key));
+		Assert.False(sessions.Has(key));
+	}
+
 	/// <summary>On the network saved with the server nothing changes: the kept session is in use after the sign-in, with no question.</summary>
 	[Fact]
 	public async Task ASiloSessionKeptBesideAJellyfinSignIn_OnTheServersSavedNetwork_IsInUseByItself()

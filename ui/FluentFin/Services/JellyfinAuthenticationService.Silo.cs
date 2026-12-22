@@ -70,7 +70,7 @@ public partial class JellyfinAuthenticationService
 		SignedIn(server, name, keep); // saved as the layer named this profile's user: a 1.10 entry of it is replaced, its files' login kept
 		foreach (var old in replaced)
 		{
-			await silo.EndAsync(old);
+			await silo.EndAsync(old, server); // (the server: its address rule holds a session at an unencrypted home address away from its network)
 		}
 
 		setupNavigationService.NavigateTo<ShellViewModel>();

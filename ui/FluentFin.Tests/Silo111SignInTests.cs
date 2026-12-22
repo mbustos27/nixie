@@ -71,6 +71,15 @@ public sealed class Silo111SignInTests : IDisposable
 		public string Proof = "pin-proof"; // what a right PIN gives
 		public bool ProofChecked; // 1.21.1 (S1): a read as p-kid without Proof answers 403 profile_verification_required
 		public bool Asleep; // nothing answers at the address (the request is still counted)
+		public readonly List<string> Urls = []; // where each request went (scheme, host, path)
+
+		public List<string> WentTo()
+		{
+			lock (_lock)
+			{
+				return [.. Urls];
+			}
+		}
 
 		private static HttpResponseMessage Busy()
 		{
@@ -94,6 +103,11 @@ public sealed class Silo111SignInTests : IDisposable
 
 		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
 		{
+			lock (_lock)
+			{
+				Urls.Add(request.RequestUri!.GetLeftPart(UriPartial.Path));
+			}
+
 			if (Asleep)
 			{
 				lock (_lock)
@@ -478,6 +492,43 @@ public sealed class Silo111SignInTests : IDisposable
 			Assert.Empty(Assert.Single(Start().Settings.Servers).TrustedNetworks);
 			Assert.Equal(Open, FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved, CafeWifi).Url); // where the Jellyfin sign-in goes
 			Assert.False(FluentFin.Helpers.SavedServerExtensions.SignInChoice(saved, CafeWifi).AskFirst);
+		}
+		finally
+		{
+			FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = null;
+			ServerAddressChoice.Forget(id);
+			ServerAddressChoice.ForgetClosedOffers();
+		}
+	}
+
+	/// <summary>
+	/// The second review's Major: a held session REPLACED by a new sign-in. A server with no Silo address of its own and a
+	/// kept session at an unencrypted home address, away from home; the same user signs in at Silo's https address with
+	/// Remember me. The old session was ended on Silo with no server given, so the address rule found no server for its
+	/// address, held nothing, and its token was posted to the home address from this network. Nothing goes there now.
+	/// </summary>
+	[Fact]
+	public async Task AHeldSession_ReplacedByANewSignIn_IsNotEndedAtItsUnencryptedAddress()
+	{
+		const string id = "den-held-replaced";
+		const string openSilo = "https://silo.den.example.org";
+		FluentFin.Helpers.SavedServerExtensions.NetworkForTests.Value = CafeWifi;
+		try
+		{
+			Kept(Start(), id, "", names: []);
+			var run = await NewRun(id);
+			var saved = Assert.Single(run.Settings.Servers);
+			Assert.True(run.Auth.SavedSignInHeld);
+			Assert.Equal(0, _silo.Total);
+
+			_silo.Live.Add("access-new");
+			Assert.Null(await run.Auth.SignInToSilo(saved, Session(access: "access-new", refresh: "refresh-new") with { SiloUrl = openSilo }, "qa", remember: true));
+
+			Assert.Equal("access-new", run.Silo.ReadSaved(Assert.Single(saved.Users))!.AccessToken); // replaced on this PC
+			var urls = _silo.WentTo();
+
+			Assert.DoesNotContain(urls, x => x.StartsWith(HomeSilo, StringComparison.OrdinalIgnoreCase)); // 0 requests to the old address
+			Assert.DoesNotContain(_silo.Requests.ToList(), x => x.Bearer == "access-1");                  // and the old token went nowhere
 		}
 		finally
 		{
