@@ -36,6 +36,12 @@ public sealed partial class TitleSeries
 	/// <summary>Films that share only the words before a colon need this many (two when one film is named by those words alone).</summary>
 	private const int SharedLeast = 3;
 
+	/// <summary>
+	/// More films than this with the same words are a heading's, no series (the longest here are of some fifty), and aren't compared film by
+	/// film: with hundreds that took a second of every start's rows.
+	/// </summary>
+	private const int SharedMost = 100;
+
 	private static readonly ConditionalWeakTable<CanonicalTitles, TitleSeries> Made = new();
 	private readonly Dictionary<Guid, Series> _of = [];
 
@@ -139,7 +145,7 @@ public sealed partial class TitleSeries
 		// the most films first, then the longer words ("Mission: Impossible" before "Mission")
 		foreach (var group in shared.OrderByDescending(x => x.Count()).ThenByDescending(x => x.Key.Length).ThenBy(x => x.Key, StringComparer.Ordinal))
 		{
-			if (group.Key.Split(' ').Any(Umbrella.Contains))
+			if (group.Count() > SharedMost || group.Key.Split(' ').Any(Umbrella.Contains))
 			{
 				continue; // "National Theatre Live: Hamlet": who shows it, not what it is of
 			}
@@ -310,7 +316,7 @@ public sealed partial class TitleSeries
 
 			// and the films of the series with no number ("X: The Return"), backed by a studio or a person
 			var (begins, ends) = (chain[0].Year, chain[^1].Year);
-			foreach (var other in shared.Where(x => x.Number == 0 && !chain.Contains(x) && x.Year >= begins - (run.Key is null ? 5 : 0) && x.Year <= ends + YearsApart).DistinctBy(x => x.Film.Id).OrderBy(x => x.Year).ToList())
+			foreach (var other in (shared.Count > SharedMost ? [] : shared).Where(x => x.Number == 0 && !chain.Contains(x) && x.Year >= begins - (run.Key is null ? 5 : 0) && x.Year <= ends + YearsApart).DistinctBy(x => x.Film.Id).OrderBy(x => x.Year).ToList())
 			{
 				if (chain.Exists(c => Strong(other.Film, c.Film) && Genres(other.Film, c.Film)))
 				{

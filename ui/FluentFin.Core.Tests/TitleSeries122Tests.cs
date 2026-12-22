@@ -176,4 +176,30 @@ public sealed class TitleSeries122Tests(ITestOutputHelper output)
 		output.WriteLine($"{titles.Entries.Count} titles in {watch.ElapsedMilliseconds} ms, {made.Count} series");
 		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"{watch.ElapsedMilliseconds} ms");
 	}
+
+	/// <summary>
+	/// A heading that hundreds of films share ("The Garden and the …") is no series, and isn't compared film by film: that took a second of
+	/// every start's Made by Nixie rows.
+	/// </summary>
+	[Fact]
+	public void AHeadingOfAThousandFilms_IsNoSeries_AndCostsLittle()
+	{
+		var random = new Random(122);
+		string[] nouns = ["Harbor", "Garden", "Signal", "Winter", "River", "Kingdom", "Machine", "Lighthouse", "Orchard", "Station", "Canyon", "Carnival", "Mirror", "Compass", "Island", "Letter", "Bridge", "Forest", "Castle", "Voyage", "Circus", "Desert", "Meadow", "Tower", "Engine"];
+		string[] genres = ["Drama", "Comedy", "Action", "Thriller", "Romance", "Horror", "Science Fiction", "Adventure"];
+		var films = Enumerable.Range(0, 25_000).Select(i => new IndexEntry
+		{
+			Id = Guid.NewGuid(), Kind = IndexKind.Movie, Name = $"The {nouns[i % 25]} and the {nouns[i / 25 % 25]} {(i / 625) + 30}", Year = random.Next(1930, 2027),
+			Genres = [genres[random.Next(8)], genres[random.Next(8)]], Studios = [$"Studio {random.Next(20)}"],
+			People = [.. Enumerable.Range(0, 3).Select(_ => new IndexPerson($"Person {random.Next(400)}", null, "Actor"))],
+		}).ToList();
+		var titles = CanonicalTitles.Of(films);
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+
+		var made = TitleSeries.For(titles, silo: true).All;
+
+		output.WriteLine($"{films.Count} titles in {watch.ElapsedMilliseconds} ms, {made.Count} series");
+		Assert.Empty(made);
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), $"{watch.ElapsedMilliseconds} ms");
+	}
 }
