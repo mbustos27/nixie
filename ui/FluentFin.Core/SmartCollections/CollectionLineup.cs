@@ -1623,6 +1623,7 @@ public static class CollectionLineup
 		LineupSlot.Canon => (seen.Titles.Count >= CanonMatched
 				|| (data.ListSizes.TryGetValue(seen.Collection.Id, out var size) && size > 0 && seen.Titles.Count >= CanonShare * size))
 			&& seen.Unwatched >= CanonUnwatched,
+		LineupSlot.Seasonal when seen.Collection.Id == SeasonalBuilder.ChristmasId => seen.Unwatched >= SeasonalBuilder.Fewest, // 1.21.1 (BH-181-m2): Settings promises it
 		_ => seen.Unwatched >= Floor,
 	};
 
