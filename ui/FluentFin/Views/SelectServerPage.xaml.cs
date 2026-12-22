@@ -9,7 +9,7 @@ public sealed partial class SelectServerPage : Page
 {
 	public SelectServerViewModel ViewModel { get; } = App.GetService<SelectServerViewModel>();
 
-	/// <summary>1.22: the card's width: 560, or what the window leaves beside the card's 24 px margins when that is less (0: not laid out yet).</summary>
+	/// <summary>The card's width: 560, or what the window leaves beside the card's 24 px margins when that is less (0: not laid out yet).</summary>
 	public static double CardWidth(double viewport) => viewport > 0 ? Math.Max(0, Math.Min(560, viewport - 48)) : 560;
 
 	public SelectServerPage()
