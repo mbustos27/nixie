@@ -15,9 +15,9 @@ public sealed class ClearErrorCauseTests
 	public static TheoryData<string, Exception, bool, string> Causes => new()
 	{
 		{ "Home server", new TaskCanceledException(), true,
-			"Home server didn't answer within 10 seconds, so Nixie couldn't sign in. Check this PC's connection, then try again." },
+			"Home server didn't answer. Check this PC's connection, then try again." },
 		{ "Home server", new HttpRequestException("x", new TimeoutException()), false,
-			"Home server didn't answer within 10 seconds, so Nixie couldn't sign in. Check this PC's connection, then try again." },
+			"Home server didn't answer. Check this PC's connection, then try again." },
 		{ "Home server", new HttpRequestException("x", new SocketException((int)SocketError.ConnectionRefused)), false,
 			"Nixie couldn't reach Home server to sign in. Check this PC's connection, then try again." },
 		{ "", new HttpRequestException("x", new SocketException((int)SocketError.HostNotFound)), false,

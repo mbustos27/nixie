@@ -42,6 +42,9 @@ public sealed class SessionsTests : IDisposable
 	private volatile string _answerBody = ""; // the body of a refused sign-in
 	private volatile int _answer;    // 0: as the accounts say; else this status for every sign-in
 	private volatile bool _hang;     // a sign-in is never answered (until the test ends)
+	private volatile string? _sendsOn; // the server sends every request on to this address (a redirect), the public info too
+	private volatile int _passwordsSeen; // sign-in requests that reached the server while it sends on
+	private volatile bool _signInMoved;  // only the sign-in at the server's own path is answered with a redirect (301); "/moved/…" works
 	private readonly string _baseUrl;
 	private readonly Task _loop;
 	private readonly string _folder = Path.Combine(Path.GetTempPath(), "nixie-174-sessions", Guid.NewGuid().ToString("N"));
@@ -105,7 +108,28 @@ public sealed class SessionsTests : IDisposable
 		try
 		{
 			var (status, answer) = (200, "{}");
-			if (context.Request.Url!.AbsolutePath.Equals("/Users/AuthenticateByName", StringComparison.OrdinalIgnoreCase))
+			if (_sendsOn is { } sendsOn)
+			{
+				if (context.Request.HttpMethod == "POST")
+				{
+					Interlocked.Increment(ref _passwordsSeen);
+				}
+
+				context.Response.StatusCode = 301;
+				context.Response.RedirectLocation = sendsOn + context.Request.Url!.PathAndQuery;
+				context.Response.Close();
+				return;
+			}
+
+			if (_signInMoved && context.Request.Url!.AbsolutePath.Equals("/Users/AuthenticateByName", StringComparison.OrdinalIgnoreCase))
+			{
+				context.Response.StatusCode = 301;
+				context.Response.RedirectLocation = "https://elsewhere.invalid/Users/AuthenticateByName";
+				context.Response.Close();
+				return;
+			}
+
+			if (context.Request.Url!.AbsolutePath.EndsWith("/Users/AuthenticateByName", StringComparison.OrdinalIgnoreCase))
 			{
 				using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
 				using var body = JsonDocument.Parse(await reader.ReadToEndAsync());
@@ -399,6 +423,174 @@ public sealed class SessionsTests : IDisposable
 		Assert.NotEmpty(Assert.Single(again.Server().Users).Password); // not the server's refusal: tried again at the next start
 	}
 
+	// ---- the first update after 1.21.1 (redirects): the address is settled before anything secret goes out
+
+	[Fact]
+	public async Task AServerThatSendsOnToAnotherHost_GetsNoPassword_AndTheWordsSayWhere()
+	{
+		var first = Start();
+		Assert.Null(await first.Auth.Authenticate(AddServer(first), "alice", "s3cret", remember: true));
+		var elsewhere = $"http://localhost:{FreePort()}"; // another host than the server's (nothing listens there)
+		_sendsOn = elsewhere;
+		FluentFin.Core.ServerAddressSettle.ForgetAnswers(); // a new run of the app
+		var words = FluentFin.Core.ServerAddressSettle.AnotherSite(_baseUrl, elsewhere);
+
+		// the start's saved sign-in: the server list says where the server sends, and the password is kept
+		var again = await Restart();
+		var (page, parameter) = OnlyPage(again);
+		Assert.Equal(ServerList, page);
+		Assert.Equal($"Couldn't sign in to home. {words}", Assert.IsType<SetupNotice>(parameter).Message);
+		Assert.NotEmpty(Assert.Single(again.Server().Users).Password);
+
+		// a typed password, and Quick Connect: not begun
+		Assert.Equal(words, await again.Auth.Authenticate(again.Server(), "alice", "s3cret", remember: true));
+		Assert.Null(await again.Auth.GetQuickConnectCode(again.Server()));
+		Assert.Equal(words, again.Auth.QuickConnectProblem); // the sign-in page says the same words for Quick Connect
+
+		Assert.Equal(0, _passwordsSeen); // nothing but the public info request reached even the server itself
+	}
+
+	[Fact]
+	public async Task AnAddressThatNowAnswersEncryptedOnTheSameHost_IsSaved_BeforeThePasswordGoesOut()
+	{
+		var first = Start();
+		Assert.Null(await first.Auth.Authenticate(AddServer(first), "alice", "s3cret", remember: true));
+		var before = SignIns().Count;
+		var https = "https://" + new Uri(_baseUrl).Authority; // (nothing answers TLS there: the sign-in itself fails, at the https address)
+		JellyfinAuthenticationService.SettleForTests.Value = (url, _, _) => Task.FromResult(new FluentFin.Core.SettledAddress(https, Changed: true));
+		try
+		{
+			var again = await Restart();
+
+			Assert.Equal(https, again.Server().LocalUrl);
+			Assert.Equal(https, again.Server().PublicUrl);
+			Assert.Equal(before, SignIns().Count); // the password did not go to the http address
+			Assert.NotEmpty(Assert.Single(again.Server().Users).Password);
+			Assert.Equal(ServerList, OnlyPage(again).Page); // (the sign-in itself failed there: nothing answers TLS in this test)
+		}
+		finally
+		{
+			JellyfinAuthenticationService.SettleForTests.Value = null;
+		}
+	}
+
+	[Fact]
+	public async Task ASignInAnsweredWithARedirect_SaysTheSettlingsWords_NotABareError()
+	{
+		var first = Start();
+		Assert.Null(await first.Auth.Authenticate(AddServer(first), "alice", "s3cret", remember: true));
+		_signInMoved = true; // the address check before the sign-in finds nothing (as for a saved https address, which is not asked)
+		var asked = new List<bool>();
+		var words = FluentFin.Core.ServerAddressSettle.AnotherSite(_baseUrl, "https://elsewhere.invalid");
+		JellyfinAuthenticationService.SettleForTests.Value = (url, onlyUnencrypted, _) =>
+		{
+			asked.Add(onlyUnencrypted);
+			return Task.FromResult(onlyUnencrypted ? new FluentFin.Core.SettledAddress(url) : new FluentFin.Core.SettledAddress(url, Refused: words));
+		};
+		try
+		{
+			var again = await Restart();
+
+			Assert.Equal($"Couldn't sign in to home. {words}", Assert.IsType<SetupNotice>(OnlyPage(again).Parameter).Message);
+			Assert.Equal([true, false], asked); // before the sign-in, and again (https too) once it was answered with a redirect
+			Assert.NotEmpty(Assert.Single(again.Server().Users).Password);
+		}
+		finally
+		{
+			JellyfinAuthenticationService.SettleForTests.Value = null;
+		}
+	}
+
+	/// <summary>
+	/// The same, with nothing faked: real listeners on this PC and the real address check. The address answered directly
+	/// earlier in the run (so it is not asked before the sign-in, as a saved https address is not); then the sign-in and the
+	/// public info are answered with a redirect to another port on the same host. A local listener cannot answer https
+	/// with a certificate Windows trusts, so this is the http form of it: the other port is named, not followed.
+	/// </summary>
+	[Fact]
+	public async Task OnRealListeners_ASignInAnsweredWithARedirectToAnotherPort_NamesThatAddress_AndSendsNothingThere()
+	{
+		var first = Start();
+		Assert.Null(await first.Auth.Authenticate(AddServer(first), "alice", "s3cret", remember: true)); // (answered directly: noted for the run)
+		using var other = new HttpListener();
+		var otherUrl = $"http://127.0.0.1:{FreePort()}";
+		other.Prefixes.Add(otherUrl + "/");
+		other.Start();
+		var arrived = 0;
+		_ = Task.Run(async () =>
+		{
+			while (other.IsListening)
+			{
+				try
+				{
+					var context = await other.GetContextAsync();
+					Interlocked.Increment(ref arrived);
+					context.Response.StatusCode = 404;
+					context.Response.Close();
+				}
+				catch (Exception)
+				{
+					return;
+				}
+			}
+		});
+		_sendsOn = otherUrl; // from now on every request, the sign-in and the public info, is answered with a redirect there
+
+		var again = await Restart();
+
+		Assert.Equal($"Couldn't sign in to home. {FluentFin.Core.ServerAddressSettle.AnswersAt(_baseUrl, otherUrl)}", Assert.IsType<SetupNotice>(OnlyPage(again).Parameter).Message);
+		Assert.Equal(1, _passwordsSeen); // the sign-in went to the server's own address once, and was not tried again
+		Assert.Equal(0, Volatile.Read(ref arrived)); // nothing at all went to the other port
+		Assert.Equal(_baseUrl, again.Server().PublicUrl);
+		Assert.NotEmpty(Assert.Single(again.Server().Users).Password);
+		other.Stop();
+	}
+
+	[Fact]
+	public async Task ASignInAnsweredWithARedirect_ToAnAddressThatProvedItself_IsTriedOnceMoreThere_AndSaved()
+	{
+		var first = Start();
+		Assert.Null(await first.Auth.Authenticate(AddServer(first), "alice", "s3cret", remember: true));
+		_signInMoved = true;
+		var moved = _baseUrl + "/moved";
+		JellyfinAuthenticationService.SettleForTests.Value = (url, onlyUnencrypted, _) =>
+			Task.FromResult(onlyUnencrypted ? new FluentFin.Core.SettledAddress(url) : new FluentFin.Core.SettledAddress(moved, Changed: true));
+		try
+		{
+			var again = await Restart();
+
+			Assert.Equal(ServerId, again.TitleBar.Object.CurrentServer?.Id); // signed in, at the settled address
+			Assert.Equal(moved, again.Server().PublicUrl);
+			Assert.Equal(moved, again.Server().LocalUrl);
+		}
+		finally
+		{
+			JellyfinAuthenticationService.SettleForTests.Value = null;
+		}
+	}
+
+	[Fact]
+	public async Task TheServerPagesCheck_OfAnAddressThatSendsElsewhere_AsksNothingMore_AndSaysWhere()
+	{
+		var elsewhere = $"http://localhost:{FreePort()}";
+		_sendsOn = elsewhere;
+		FluentFin.Core.ServerAddressSettle.ForgetAnswers();
+		var note = new JellyfinAuthenticationService.PublicInfoNote();
+		JellyfinAuthenticationService.Noting.Value = note;
+		try
+		{
+			var (info, error) = await JellyfinAuthenticationService.GetPublicInfo(_baseUrl);
+
+			Assert.Null(info);
+			Assert.Equal(FluentFin.Core.ServerAddressSettle.AnotherSite(_baseUrl, elsewhere), error);
+			Assert.True(note.SkipSilo); // no Silo check of it either
+		}
+		finally
+		{
+			JellyfinAuthenticationService.Noting.Value = null;
+		}
+	}
+
 	[Fact]
 	public async Task NoAnswer_AtStart_IsGivenUpOn_AndTheServerListSaysWhy()
 	{
@@ -421,10 +613,10 @@ public sealed class SessionsTests : IDisposable
 	}
 
 	[Fact]
-	public void TheStartWaits10Seconds()
+	public void TheStartWaits13Seconds_TheSignIns10_AndTheAddressChecks3()
 	{
 		var run = Start();
-		Assert.Equal(TimeSpan.FromSeconds(10), new StartSignIn(run).SignInTimeout);
+		Assert.Equal(TimeSpan.FromSeconds(10) + FluentFin.Core.ServerAddressSettle.ProbeTime, new StartSignIn(run).SignInTimeout);
 	}
 
 	// ---- BS-M3 and BS-M4: a refused saved password

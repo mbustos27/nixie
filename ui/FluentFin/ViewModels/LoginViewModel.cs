@@ -272,7 +272,8 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 		if (response is null)
 		{
 			// 1.7.3 (rule 11): no step on the server's dashboard; what the user can do here
-			ErrorMessage = $"Quick Connect isn't available on {ServerName}: it may be off there, or the server can't be reached. " +
+			// (the server's address leads elsewhere: the same words a typed password gets, not "isn't available")
+			ErrorMessage = jellyfinAuthenticator.QuickConnectProblem ?? $"Quick Connect isn't available on {ServerName}: it may be off there, or the server can't be reached. " +
 				"Sign in with your username and password instead.";
 			SignInFailed?.Invoke(this, EventArgs.Empty);
 			return;

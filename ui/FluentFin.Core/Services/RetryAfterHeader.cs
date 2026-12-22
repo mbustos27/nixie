@@ -32,7 +32,54 @@ public static class RetryAfterHeader
 		new AnswerWatch { InnerHandler = network ?? Microsoft.Kiota.Http.HttpClientLibrary.KiotaClientFactory.GetDefaultHttpMessageHandler() }, Options()); // 1.9.1 (leftovers): AnswerWatch reads a refused sign-in's body
 
 	/// <summary>The request options (the retry handler's) the sign-in's HTTP client is made with.</summary>
-	public static IRequestOption[] Options() => [RequestOption];
+	public static IRequestOption[] Options() => [RequestOption, SameServer];
+
+	/// <summary>
+	/// 1.22 (the security review, redirects): a redirect is followed only on the server's own host, port and scheme. Kiota's
+	/// handler drops the Authorization header for another host, but sends the body again on a 307 or 308, so a password typed
+	/// for one server went to the host a redirect named; and with only the port changed the token went along too.
+	/// </summary>
+	public static readonly RedirectHandlerOption SameServer = new() { ShouldRedirect = FollowOrNote };
+
+	/// <summary>
+	/// A caller's note that a redirect was not followed (Kiota then hands back the redirect's own answer, which for a
+	/// sign-in reads as "no session", not as an error with a status): set before the request, read after it.
+	/// </summary>
+	public sealed class RedirectNote
+	{
+		public bool Refused { get; set; }
+	}
+
+	public static readonly AsyncLocal<RedirectNote?> Noting = new();
+
+	private static bool FollowOrNote(HttpResponseMessage response)
+	{
+		var follow = StaysOnTheServer(response);
+		if (!follow && Noting.Value is { } note)
+		{
+			note.Refused = true;
+		}
+
+		return follow;
+	}
+
+	internal static bool StaysOnTheServer(HttpResponseMessage response)
+	{
+		if (response.Headers.Location is not { } to)
+		{
+			return false;
+		}
+
+		if (!to.IsAbsoluteUri)
+		{
+			return true; // a path on the same server
+		}
+
+		return response.RequestMessage?.RequestUri is { } from
+			&& string.Equals(from.Scheme, to.Scheme, StringComparison.OrdinalIgnoreCase)
+			&& string.Equals(from.Host, to.Host, StringComparison.OrdinalIgnoreCase)
+			&& from.Port == to.Port;
+	}
 
 	/// <summary>
 	/// The retry option of one request (<c>x.Options.Add(RetryAfterHeader.RequestOption)</c> in its configuration): the index's reads and

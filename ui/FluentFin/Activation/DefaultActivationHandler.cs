@@ -54,7 +54,9 @@ public class DefaultActivationHandler : ActivationHandler<LaunchActivatedEventAr
 	/// 174-sessions (BS-M3): how long the start's sign-in may take before it is given up on and the server list says why. An
 	/// address that doesn't answer showed "Signing in to …" for 22 s (Windows' own connection timeout), then nothing.
 	/// </summary>
-	internal TimeSpan SignInTimeout { get; set; } = TimeSpan.FromSeconds(10);
+	/// <remarks>The first update after 1.21.1 (redirects): 13 s, not 10: settling the address first may take up to 3 s
+	/// (<see cref="Core.ServerAddressSettle.ProbeTime"/>), and a server that needs 8 s must still get in.</remarks>
+	internal TimeSpan SignInTimeout { get; set; } = TimeSpan.FromSeconds(13);
 
 	protected async override Task HandleInternalAsync(LaunchActivatedEventArgs args)
 	{

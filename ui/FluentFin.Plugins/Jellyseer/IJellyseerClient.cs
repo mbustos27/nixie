@@ -54,10 +54,7 @@ public class JellyseerClient(ILocalSettingsService settingsService) : IJellyseer
 
 		BaseUrl = url;
 
-		_apiClient = new ApiClient(new HttpClientRequestAdapter(new AnonymousAuthenticationProvider())
-		{
-			BaseUrl = url.AppendPathSegment("/api/v1/")
-		});
+		_apiClient = new ApiClient(Adapter(url));
 
 		await _apiClient.Auth.Jellyfin.PostAsync(new Auth.Jellyfin.JellyfinPostRequestBody
 		{
@@ -68,6 +65,17 @@ public class JellyseerClient(ILocalSettingsService settingsService) : IJellyseer
 		_loggedInAs = loginKey;
 		return true;
 	}
+
+	/// <summary>
+	/// The first update after 1.21.1 (redirects): Jellyseerr's sign-in sends the Jellyfin password in its body, and Kiota's
+	/// client sent the body again to wherever a redirect named. A redirect is followed only on the same host, port and scheme
+	/// (<see cref="FluentFin.Core.Services.RetryAfterHeader.SameServer"/>), as for the Jellyfin clients.
+	/// </summary>
+	public static HttpClientRequestAdapter Adapter(string url) =>
+		new(new AnonymousAuthenticationProvider(), httpClient: KiotaClientFactory.Create(optionsForHandlers: [FluentFin.Core.Services.RetryAfterHeader.SameServer]))
+		{
+			BaseUrl = url.AppendPathSegment("/api/v1/")
+		};
 
 	public async Task<RequestGetResponse?> GetRequests()
 	{

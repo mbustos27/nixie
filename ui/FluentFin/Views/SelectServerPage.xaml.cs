@@ -13,6 +13,9 @@ public sealed partial class SelectServerPage : Page
 	{
 		InitializeComponent();
 
+		// an error that appears or grows below a short window's edge is scrolled into view (three lines were cut at 640 x 480)
+		ErrorBar.SizeChanged += (_, e) => { if (e.NewSize.Height > 0) { ErrorBar.StartBringIntoView(); } };
+
 		// 1.1.4 (states): asks before a saved server goes (Cancel is the default)
 		ViewModel.Confirm = prompt => Dialogs.ConfirmDialog.AskAsync(XamlRoot, prompt);
 

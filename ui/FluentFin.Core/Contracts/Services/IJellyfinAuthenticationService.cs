@@ -77,6 +77,12 @@ public interface IJellyfinAuthenticationService
 	/// <summary>174-signin: <paramref name="remember"/> keeps the sign-in for the next start, as a password one's does ("Remember me").</summary>
 	Task<bool> Authenticate(SavedServer server, QuickConnectResult result, bool remember);
 	Task<QuickConnectResult?> GetQuickConnectCode(SavedServer server);
+
+	/// <summary>
+	/// Why the last <see cref="GetQuickConnectCode"/> gave no code, when the reason is the server's address (it leads
+	/// elsewhere: the same words a typed password gets); null for any other reason (the page's own Quick Connect words).
+	/// </summary>
+	string? QuickConnectProblem => null;
 	/// <summary>
 	/// The request's state; null when the check failed. Throws <see cref="QuickConnectGoneException"/> (404) and
 	/// <see cref="QuickConnectBusyException"/> (429), which a failure does not count as.
