@@ -173,15 +173,16 @@ public sealed partial class CinematicPlayerPanel : UserControl
 			case nameof(MpvControlsViewModel.PositionTicks) or nameof(MpvControlsViewModel.DurationTicks) or nameof(MpvControlsViewModel.Speed):
 				ShowEnds();
 				break;
-			case nameof(MpvControlsViewModel.AudioChoices) or nameof(MpvControlsViewModel.SubtitleChoices) or nameof(MpvControlsViewModel.SubtitleSize) or nameof(MpvControlsViewModel.SubtitleDelay):
+			case nameof(MpvControlsViewModel.AudioChoices) or nameof(MpvControlsViewModel.SubtitleChoices) or nameof(MpvControlsViewModel.SubtitleSize) or nameof(MpvControlsViewModel.SubtitleDelay)
+				or nameof(MpvControlsViewModel.HasSubtitleTiming): // 1.22: a frame rate alone is something to reset too
 				if (_open == Part.Tracks)
 				{
 					FillTracks();
 				}
 
 				break;
-			case nameof(MpvControlsViewModel.HasSubtitleTools): // 1.21
-				SubtitleToolsButton.Visibility = _controls?.HasSubtitleTools == true ? Visibility.Visible : Visibility.Collapsed;
+			case nameof(MpvControlsViewModel.HasSubtitleTools): // 1.21; 1.22: a button for each part (it changes with either)
+				ShowSubtitleToolsButtons(_controls);
 				break;
 			case nameof(MpvControlsViewModel.Title) or nameof(MpvControlsViewModel.Subtitle):
 				_itemFor = null;
@@ -508,7 +509,7 @@ public sealed partial class CinematicPlayerPanel : UserControl
 		}
 
 		SubtitleTools.Visibility = controls.HasSubtitleChoice ? Visibility.Visible : Visibility.Collapsed;
-		SubtitleToolsButton.Visibility = controls.HasSubtitleTools ? Visibility.Visible : Visibility.Collapsed; // 1.21
+		ShowSubtitleToolsButtons(controls); // 1.21
 		foreach (var (label, percent) in Sizes)
 		{
 			var on = controls.SubtitleSize == percent;
@@ -529,8 +530,9 @@ public sealed partial class CinematicPlayerPanel : UserControl
 			SizeList.Children.Add(button);
 		}
 
-		DelayText.Text = controls.SubtitleDelayText;
-		AutomationProperties.SetName(DelayText, $"Subtitle timing {controls.SubtitleDelayText}");
+		DelayText.Text = SubtitleDelays.Describe(controls.SubtitleDelay); // 1.22: "0.3 s later", as everywhere
+		AutomationProperties.SetName(DelayText, SubtitleDelays.Name(controls.SubtitleDelay));
+		TimingResetButton.IsEnabled = controls.HasSubtitleTiming; // 1.22
 	}
 
 	/// <summary>One choice of a list: its words, a check when it is the one in use, the accent fill behind it then.</summary>
@@ -569,11 +571,38 @@ public sealed partial class CinematicPlayerPanel : UserControl
 
 	private void LaterButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(1, announce: true);
 
-	/// <summary>Nixie 1.21: this panel gives way to the Subtitle tools over the video.</summary>
-	private void SubtitleToolsButton_Click(object sender, RoutedEventArgs e)
+	// Nixie 1.22: and a whole second (Shift+Z, Shift+X)
+	private void EarlierSecondButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(-SubtitleDelays.CoarseSteps, announce: true);
+
+	private void LaterSecondButton_Click(object sender, RoutedEventArgs e) => _ = _controls?.StepSubtitleDelay(SubtitleDelays.CoarseSteps, announce: true);
+
+	/// <summary>Nixie 1.22: Reset timing, the one every theme has (the delay, a frame rate worked out for the file, the lines matched).</summary>
+	private void TimingResetButton_Click(object sender, RoutedEventArgs e)
+	{
+		if (TimingResetButton.FocusState is FocusState.Keyboard or FocusState.Programmatic)
+		{
+			LaterButton.Focus(FocusState.Keyboard); // Reset is disabled once there is nothing to reset: the keyboard stays in the row
+		}
+
+		_ = _controls?.ResetSubtitleTiming();
+	}
+
+	/// <summary>Nixie 1.22: "Sync subtitles" with a subtitle to sync, "Find subtitles" where this server and account can search.</summary>
+	private void ShowSubtitleToolsButtons(MpvControlsViewModel? controls)
+	{
+		SubtitleToolsButton.Visibility = controls?.HasSubtitleChoice == true ? Visibility.Visible : Visibility.Collapsed;
+		FindSubtitlesButton.Visibility = controls?.CanFindSubtitles == true ? Visibility.Visible : Visibility.Collapsed;
+	}
+
+	private void SyncSubtitlesButton_Click(object sender, RoutedEventArgs e) => OpenSubtitleTools(SubtitleToolsPart.Sync);
+
+	private void FindSubtitlesButton_Click(object sender, RoutedEventArgs e) => OpenSubtitleTools(SubtitleToolsPart.Find);
+
+	/// <summary>Nixie 1.21: this panel gives way to the panel over the video, at the part asked for (1.22).</summary>
+	private void OpenSubtitleTools(SubtitleToolsPart part)
 	{
 		Close(returnFocus: false);
-		_controls?.SetSubtitleToolsOpen(true);
+		_controls?.OpenSubtitleTools(part);
 	}
 }
 

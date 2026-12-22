@@ -21,8 +21,17 @@ public sealed record FoundSubtitle(RemoteSubtitleInfo Info, string Title, string
 /// <summary>A search's answer: <see cref="SubtitleSearchResult"/> and the language asked for ("English").</summary>
 public sealed record SubtitleFindings(SubtitleSearchResult Result, string Language);
 
+/// <summary>Nixie 1.22: the two things the panel over the video does, each with its own way in ("Sync subtitles", "Find subtitles").</summary>
+public enum SubtitleToolsPart
+{
+	/// <summary>The timing, worked out by ear.</summary>
+	Sync,
+	/// <summary>The server's subtitle search.</summary>
+	Find,
+}
+
 /// <summary>
-/// Nixie 1.21: the player's Subtitle tools panel. Sync: the viewer presses when a line is said, and again when it is shown, or picks the line
+/// Nixie 1.21: the player's panel for subtitles over the video (1.22: "Sync and find subtitles" on screen). Sync: the viewer presses when a line is said, and again when it is shown, or picks the line
 /// from the track's text; two lines far enough apart also tell a file made for another frame rate, and the player then follows it
 /// (<c>set_subtitle_delay</c>'s <c>scale</c>, docs/BRIDGE.md §4) so it stays right to the end. Find: the server's subtitle search, best match
 /// first. The arithmetic is <see cref="SubtitleSync"/>'s and the order <see cref="SubtitleSearch"/>'s. The timing is the item's, and what Sync
@@ -67,7 +76,30 @@ public sealed partial class MpvControlsViewModel
 	[ObservableProperty]
 	public partial bool IsSubtitleToolsOpen { get; set; }
 
-	/// <summary>Opens or closes the panel (the Audio and subtitles menu's button, the panel's Close, Esc). It and the Playback stats share their place.</summary>
+	/// <summary>The part the panel opens at (the keyboard goes to its first button); Sync again once it closes.</summary>
+	public SubtitleToolsPart SubtitleToolsPart { get; private set; }
+
+	/// <summary>
+	/// Nixie 1.22: "Sync subtitles" and "Find subtitles", wherever they are: the panel opens at that part, and moves to it when it is
+	/// open already. A part that isn't there (no search on this server, no subtitle to sync) opens the one that is.
+	/// </summary>
+	public void OpenSubtitleTools(SubtitleToolsPart part)
+	{
+		var was = IsSubtitleToolsOpen;
+		SubtitleToolsPart = part == SubtitleToolsPart.Find ? (CanFindSubtitles ? part : SubtitleToolsPart.Sync)
+			: HasSubtitleChoice ? part : SubtitleToolsPart.Find;
+		SetSubtitleToolsOpen(true);
+		if (!IsSubtitleToolsOpen)
+		{
+			SubtitleToolsPart = SubtitleToolsPart.Sync; // the mini player, or nothing to open
+		}
+		else if (was)
+		{
+			OnPropertyChanged(nameof(SubtitleToolsPart));
+		}
+	}
+
+	/// <summary>Opens or closes the panel (<see cref="OpenSubtitleTools"/>, the panel's Close, Esc). It and the Playback stats share their place.</summary>
 	public void SetSubtitleToolsOpen(bool open)
 	{
 		NotifyActivity();
@@ -92,6 +124,10 @@ public sealed partial class MpvControlsViewModel
 		{
 			_ = LoadLines();
 		}
+		else
+		{
+			SubtitleToolsPart = SubtitleToolsPart.Sync;
+		}
 	}
 
 	// -- the timing ------------------------------------------------------------------------------------------------------
@@ -104,8 +140,8 @@ public sealed partial class MpvControlsViewModel
 	/// <summary>The timing is not the file's own: Reset has something to undo.</summary>
 	public bool HasSubtitleTiming => SubtitleDelay != 0 || SubtitleScale != 1;
 
-	/// <summary>"+1.2 s", or "+1.2 s, made for 25 fps".</summary>
-	public string SubtitleTimingText => SubtitleSync.RatesOf(SubtitleScale) is { } rates ? $"{SubtitleDelayText}, made for {rates.File} fps" : SubtitleDelayText;
+	/// <summary>The value as every place shows it (1.22): "1.2 s later", "Original", or "1.2 s later, made for 25 fps".</summary>
+	public string SubtitleTimingText => SubtitleDelays.Describe(SubtitleDelay, SubtitleSync.RatesOf(SubtitleScale)?.File);
 
 	private Task SetTiming(double scale, double seconds)
 	{
@@ -305,7 +341,7 @@ public sealed partial class MpvControlsViewModel
 		return SetTiming(scale, delay);
 	}
 
-	private static string Say(double delay) => delay == 0 ? "no delay needed" : SubtitleDelays.Describe(delay);
+	private static string Say(double delay) => delay == 0 ? "no change needed" : SubtitleDelays.Describe(delay);
 
 	private void ClearPresses()
 	{

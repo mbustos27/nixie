@@ -145,14 +145,15 @@ The Journal and other plugin sections are in the account menu (Enter or Space on
 | C | Subtitles off, or back on to the last track |
 | V | Next subtitle track (off, each track, off ...) |
 | B | Next audio track |
-| Z, X | Subtitles 0.1 s earlier / later (the subtitles menu has the same, with a reset) |
+| Z, X | Subtitle timing: 0.1 s earlier / later (Audio and subtitles has the same, with Reset timing) |
+| Shift+Z, Shift+X | Subtitle timing: 1 s earlier / later (1.22), once per press. The line over the video says where it is ("Subtitles 1.5 s later"), and "(the most)" at 30 s either way |
 | I | Playback stats (1.6): the panel over the video opens or closes (mpv's own stats key). It works with or without Settings' "Show the Playback stats button"; Esc, the panel's Close and the button close it too |
 | Still watching? | 1.15. After 3 episodes in a row, or 2.5 hours without a press (a key, a click, a gamepad press, a control; the pointer only moving is not one), the Next pill gives way to "Still watching?" with Continue and Stop. The episode plays on; 3 seconds before its end the video holds on its last picture and 30 seconds run. Enter, Space or A (Continue is focused) plays the next episode now and starts the count again; any other key or click does too. Esc, a gamepad's B, 0 or the Stop button end playback there, and the app shows the next episode's page. The arrows, Tab and the D-pad move between the two buttons. Before the end (the episode still plays) only Esc, B and 0 are the prompt's: any other key is the player's and withdraws the question. Settings > Playback > "Ask if I'm still watching" turns it off |
 | P | Mini player (1.18): the window becomes a small always-on-top player; P, Esc, a gamepad's B or its Back to full button return it, always with one press (1.21: a countdown to the next episode runs on, and shows again in the full window); its Close button leaves the player. Playback stats don't open in it, and close on the way in |
 | W | Watch together (1.19, beta): opens its screen over the video, to start a party or join one with an invite. Esc and Close put the screen away and leave a running party alone |
 | T, Ctrl+Plus, Ctrl+Minus | Mini player size (1.21), only while the mini player is on: T goes to the next size (Small, Medium, Large, the last size you dragged to, then Small again); Ctrl+Plus and Ctrl+Minus (also the number pad's) make it a step bigger or smaller, as Ctrl and the mouse wheel does. Dragging any edge or corner resizes it with the picture's shape kept; Alt or Shift held while dropping it turns the snap to the screen's edges off. In the full window they change nothing (the size is only for the mini player) |
 | F, F11, Alt+Enter | Full screen (Alt+Enter since 1.2.0, the classic Windows players' key) |
-| Esc | One thing per press, the innermost first (1.6). With the keyboard on the Skip pill or its X (Tab reaches the pill, then the X), it hides the pill for the rest of that part without skipping, as the X does (1.12.3; S still skips it, and the next part's pill shows). Otherwise: an open menu or flyout closes (Audio and subtitles, Quality, volume, speed, chapters, the "Skip a part every episode" sheet); if none is open, the Playback stats panel closes, or the Subtitle tools (1.21; the two share a place); if that isn't open either, a panel of the theme closes (Cinematic's tabs panel); only when none of these is open does Esc answer "Skip this every episode?" with Not now; then, while the countdown to the next episode runs ("Next episode in 8"), it stops the countdown, as Keep watching does (1.13; the prompt stays, without the count, and a press still plays the next episode); after that, it leaves full screen. In a window it only shows the controls: it never stops the video or leaves the player (1.2.0; Back, Alt+Left, the Back key and Mouse 4 leave). On the loading screen it cancels the start, as its Cancel does. |
+| Esc | One thing per press, the innermost first (1.6). With the keyboard on the Skip pill or its X (Tab reaches the pill, then the X), it hides the pill for the rest of that part without skipping, as the X does (1.12.3; S still skips it, and the next part's pill shows). Otherwise: an open menu or flyout closes (Audio and subtitles, Quality, volume, speed, chapters, the "Skip a part every episode" sheet); if none is open, the Playback stats panel closes, or the Sync and find subtitles panel (1.21; the two share a place); if that isn't open either, a panel of the theme closes (Cinematic's tabs panel); only when none of these is open does Esc answer "Skip this every episode?" with Not now; then, while the countdown to the next episode runs ("Next episode in 8"), it stops the countdown, as Keep watching does (1.13; the prompt stays, without the count, and a press still plays the next episode); after that, it leaves full screen. In a window it only shows the controls: it never stops the video or leaves the player (1.2.0; Back, Alt+Left, the Back key and Mouse 4 leave). On the loading screen it cancels the start, as its Cancel does. |
 
 The mouse: a click on the video pauses or plays at once (1.2.0; 1.1.3 waited the double-click time), a double click is full
 screen and puts the play state back to what it was before its first click, the wheel is volume, Mouse 4 / 5 are back /
@@ -184,7 +185,7 @@ restyle and re-lay out the controls and never change a key (`PlayerKeysContractT
   tabs take no focus from a click (Tab and Narrator still reach each one), and after any click, drag or wheel notch on the
   player the keyboard is the player's again if it was elsewhere (the title bar, nothing, a theme panel's button). Every key
   works at once after a click, while the controls are still showing.
-- **A held key** repeats only the seeks, the volume, the speed steps and the subtitle delay; a held Space, K, M, F, F11,
+- **A held key** repeats only the seeks, the volume, the speed steps and the subtitle timing's 0.1 s step; a held Shift+Z or Shift+X, Space, K, M, F, F11,
   Alt+Enter, Shift+N, Shift+P, S, C, V, B, I, Home, a digit or Backspace does its job once. On the loading screen (1.12.2:
   with Nixie's controls it stays until the item plays) a held Enter or Space presses its Cancel once: the Enter held from the
   film's Play no longer repeats onto Cancel and calls the start off. Space does nothing there at all (it is play and pause,
@@ -237,7 +238,7 @@ seeked twice) and never toggles full screen. The keys work straight after either
 
 ## Considered and left out
 
-- Frame step (`,` `.`) and End: the bridge has no command for them (`docs/BRIDGE.md` §4). Speed and subtitle delay got
+- Frame step (`,` `.`) and End: the bridge has no command for them (`docs/BRIDGE.md` §4). Speed and subtitle timing got
   theirs in 1.2.0 (`set_speed`, `set_subtitle_delay`), with mpv's own keys (`[` `]` Backspace, `z` `x`): with mpv's
   controls mpv's default bindings answer the same keys (its `[` and `]` change the speed by 10 % rather than a step).
   `<` `>` (YouTube's) were the other candidate; they are Shift chords on most layouts, and `[` `]` match mpv.

@@ -53,6 +53,9 @@ public enum MpvControlsAction
 	/// <summary>Nixie 1.19 (social): W, the Watch together screen.</summary>
 	WatchTogether,
 	// end 1.6 player
+	/// <summary>Nixie 1.22 (timing): Shift+Z and Shift+X, the subtitles a whole second earlier or later (<see cref="SubtitleDelays.CoarseSteps"/>).</summary>
+	SubtitleEarlierSecond,
+	SubtitleLaterSecond,
 }
 
 /// <summary>
@@ -628,8 +631,14 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		// its own tracks come with the tracks event that follows this one
 		_audioTracks = [];
 		_subtitleTracks = [];
+		_tracksKnown = false;
 		_audioIndex = null;
 		_subtitleIndex = null;
+		if (another)
+		{
+			_lastSubtitle = -1; // 1.22: a track's number means nothing in another title (C turned on whatever had the same one)
+		}
+
 		RebuildTrackChoices();
 
 		// a new item starts from its own position, not the last one's
@@ -1881,7 +1890,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		var value = SubtitleDelays.Clamp(seconds);
 		if (announce)
 		{
-			ShowToast(value == 0 ? "Subtitles: no delay" : $"Subtitles {SubtitleDelays.Describe(value)}");
+			ShowToast(SubtitleDelays.Notice(value)); // 1.22 (timing): one set of words, and "(the most)" at a limit
 		}
 
 		if (value == SubtitleDelay)
@@ -1926,6 +1935,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	private IReadOnlyList<BridgeTrack> _subtitleTracks = [];
 	private int? _audioIndex;
 	private int? _subtitleIndex;
+	private bool _tracksKnown; // 1.22: the item's tracks event came (none before it is not "this title has none")
 
 	/// <summary>The audio menu: one entry per track of the item, the one playing selected.</summary>
 	[ObservableProperty]
@@ -1950,8 +1960,21 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		OnPropertyChanged(nameof(HasTrackChoice));
 	}
 
+	/// <summary>Nixie 1.22: a subtitle track shows now: the bar's Audio and subtitles button is filled, and says "on" to a screen reader.</summary>
+	public bool SubtitlesOn => SubtitleChoices.Any(c => c is { Index: >= 0, IsSelected: true });
+
+	/// <summary>
+	/// The subtitles in the words a key says them, for the bar's button: "Subtitles: English", "Subtitles: off"; "" when the
+	/// title has none to show.
+	/// </summary>
+	public string SubtitlesState => !HasSubtitleChoice ? ""
+		: SubtitleChoices.FirstOrDefault(c => c is { Index: >= 0, IsSelected: true }) is { } showing ? SubtitlesNotice(showing.Label)
+		: SubtitlesOffNotice;
+
 	partial void OnSubtitleChoicesChanged(IReadOnlyList<MpvTrackChoice> value)
 	{
+		OnPropertyChanged(nameof(SubtitlesOn));
+		OnPropertyChanged(nameof(SubtitlesState));
 		OnPropertyChanged(nameof(HasSubtitleChoice));
 		OnPropertyChanged(nameof(HasSubtitleTools)); // 1.21
 		OnPropertyChanged(nameof(HasTrackChoice));
@@ -1962,6 +1985,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	{
 		_audioTracks = tracks.Audio ?? [];
 		_subtitleTracks = tracks.Subtitle ?? [];
+		_tracksKnown = true;
 		RebuildTrackChoices();
 	}
 
@@ -1980,10 +2004,13 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private void RebuildTrackChoices()
 	{
-		AudioChoices = [.. _audioTracks.Select(t => new MpvTrackChoice(t.Index, AudioLabel(t), t.Index == _audioIndex))];
+		// 1.22: a menu's labels are told apart as a list ("English", "English (CC)", "English (External)", a number at worst)
+		var audio = AudioLabels(_audioTracks);
+		var subtitles = SubtitleLabels(_subtitleTracks);
+		AudioChoices = [.. _audioTracks.Select((t, i) => new MpvTrackChoice(t.Index, audio[i], t.Index == _audioIndex))];
 		SubtitleChoices = _subtitleTracks.Count == 0
 			? []
-			: [new MpvTrackChoice(-1, "Off", _subtitleIndex is null or -1), .. _subtitleTracks.Select(t => new MpvTrackChoice(t.Index, SubtitleLabel(t), t.Index == _subtitleIndex))];
+			: [new MpvTrackChoice(-1, "Off", _subtitleIndex is null or -1), .. _subtitleTracks.Select((t, i) => new MpvTrackChoice(t.Index, subtitles[i], t.Index == _subtitleIndex))];
 		NoteSubtitleTrack(); // 1.21
 	}
 
@@ -1997,32 +2024,106 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// <summary>Which digit a Percent action is.</summary>
 	public static int PercentOf(MpvControlsAction action) => action - MpvControlsAction.Percent0;
 
+	// the track that showed last in this title (a key's, the menu's or the start's), for C to go back to; -1: none yet
 	private int _lastSubtitle = -1;
 
-	/// <summary>V: the next subtitle choice (off, then each track, then off again). Nothing when the item has none.</summary>
-	public Task CycleSubtitles() => CycleTo(SubtitleChoices, SetSubtitle);
+	/// <summary>
+	/// Nixie 1.22: the profile's subtitle language ("eng", "ja", "" or null for none), read when C is pressed: what Settings &gt;
+	/// Audio and subtitles shows, on Jellyfin and on Silo (this PC's own choice included: SiloClient keeps the session's copy).
+	/// </summary>
+	public Func<string?> PreferredSubtitleLanguage { get; set; } = () => SessionInfo.CurrentUser?.Configuration?.SubtitleLanguagePreference;
 
-	/// <summary>B: the next audio track. Nothing with fewer than two.</summary>
-	public Task CycleAudio() => CycleTo(AudioChoices, SetAudio);
+	/// <summary>Nixie 1.22: what a subtitle or audio key says where the volume indicator shows (the menus show their own check mark).</summary>
+	public const string NoSubtitlesNotice = "This title has no subtitles";
 
-	/// <summary>C: subtitles off if showing, else back on to the track that showed last (the first when none did).</summary>
+	/// <summary>Subtitles turned off.</summary>
+	public const string SubtitlesOffNotice = "Subtitles: off";
+
+	/// <summary>
+	/// A track marked forced turned off, with nothing else to show: the backend keeps the forced lines off for the profile's
+	/// later titles too (backend/docs/track-selection.md section 9), so the line says so once.
+	/// </summary>
+	public const string SubtitlesOffForcedNotice = "Subtitles: off, foreign-language lines too";
+
+	/// <summary>"Subtitles: English", "Subtitles: English (CC)": the track by the menu's own label.</summary>
+	public static string SubtitlesNotice(string label) => $"Subtitles: {label}";
+
+	/// <summary>"Audio: Japanese (5.1)"; with one track, that it is the only one (B changes nothing).</summary>
+	public static string AudioNotice(string label, bool only = false) => only ? $"Audio: {label}, the only track" : $"Audio: {label}";
+
+	/// <summary>V: the next subtitle choice (off, then each track, then off again), named on screen. With none, it says so.</summary>
+	public Task CycleSubtitles()
+	{
+		if (!HasSubtitleChoice)
+		{
+			return NoSubtitles();
+		}
+
+		return CycleTo(SubtitleChoices, index => SetSubtitle(index, announce: true));
+	}
+
+	/// <summary>B: the next audio track, named on screen. With one, it names it and says it is the only one.</summary>
+	public Task CycleAudio()
+	{
+		if (AudioChoices is [var only])
+		{
+			NotifyActivity();
+			ShowToast(AudioNotice(only.Label, only: true));
+			return Task.CompletedTask;
+		}
+
+		return CycleTo(AudioChoices, index => SetAudio(index, announce: true));
+	}
+
+	// a subtitle key in a title with no subtitle track: said once its tracks are known (before, nothing is)
+	private Task NoSubtitles()
+	{
+		if (_tracksKnown)
+		{
+			NotifyActivity();
+			ShowToast(NoSubtitlesNotice);
+		}
+
+		return Task.CompletedTask;
+	}
+
+	/// <summary>
+	/// C: subtitles off if showing, else on. On is the track that showed last in this title; with none, the one a start would
+	/// pick for the profile (<see cref="SubtitleStartRule.TurnOn"/>: the profile's language first, never the file's first track
+	/// for being first; until 1.21 it was). Nixie 1.22: while a forced track shows (only the foreign lines, or signs and songs)
+	/// and the title has the whole dialogue, C turns that on instead of turning the forced lines off: the viewer sees no
+	/// subtitles and asks for them, and a forced track turned off is kept off for the profile's later titles
+	/// (backend/docs/track-selection.md section 9). The next press is off.
+	/// </summary>
 	public Task ToggleSubtitles()
 	{
 		if (!HasSubtitleChoice)
 		{
-			return Task.CompletedTask;
+			return NoSubtitles();
 		}
 
-		var current = SubtitleChoices.FirstOrDefault(c => c.IsSelected)?.Index ?? -1;
+		var facts = SubtitleFactsNow();
+		var wanted = SubtitleStartRule.Code(PreferredSubtitleLanguage());
+		var heard = HeardLanguage();
+		var current = _subtitleIndex ?? -1;
 		if (current >= 0)
 		{
-			_lastSubtitle = current;
-			return SetSubtitle(-1);
+			return SetSubtitle(SubtitleStartRule.WholeInsteadOf(current, wanted, heard, facts) is { } whole ? LastOr(whole, facts) : -1, announce: true);
 		}
 
-		var back = SubtitleChoices.FirstOrDefault(c => c.Index == _lastSubtitle && c.Index >= 0) ?? SubtitleChoices.First(c => c.Index >= 0);
-		return SetSubtitle(back.Index);
+		var back = facts.Any(x => x.Index == _lastSubtitle) ? _lastSubtitle : SubtitleStartRule.TurnOn(wanted, heard, facts) ?? -1;
+		return SetSubtitle(SubtitleStartRule.WholeInsteadOf(back, wanted, heard, facts) is { } better ? LastOr(better, facts) : back, announce: true);
 	}
+
+	// the whole track that showed last in this title, when there is one, over the rule's
+	private int LastOr(int whole, IReadOnlyList<SubtitleFacts> facts) => facts.Any(x => x.Index == _lastSubtitle && !x.Forced) ? _lastSubtitle : whole;
+
+	private IReadOnlyList<SubtitleFacts> SubtitleFactsNow() =>
+		[.. _subtitleTracks.Select(t => new SubtitleFacts(t.Index, SubtitleStartRule.Code(t.Language), TrackLabels.IsPartial(t.IsForced == true, t.StreamTitle), t.IsDefault))];
+
+	// the language of the audio that plays: the track playing, else the one marked default, else the first
+	private string HeardLanguage() =>
+		SubtitleStartRule.Code((_audioTracks.FirstOrDefault(t => t.Index == _audioIndex) ?? _audioTracks.FirstOrDefault(t => t.IsDefault) ?? _audioTracks.FirstOrDefault())?.Language);
 
 	private Task CycleTo(IReadOnlyList<MpvTrackChoice> choices, Func<int, Task> pick)
 	{
@@ -2045,10 +2146,18 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		return pick(choices[(at + 1) % choices.Count].Index);
 	}
 
-	/// <summary>The audio menu's pick (a Jellyfin stream index). The one playing already: nothing is sent.</summary>
-	public Task SetAudio(int index)
+	/// <summary>
+	/// The audio menu's pick (a Jellyfin stream index). The one playing already: nothing is sent. A key's
+	/// (<paramref name="announce"/>): the track is named on screen, as <see cref="SetSpeed"/>.
+	/// </summary>
+	public Task SetAudio(int index, bool announce = false)
 	{
 		NotifyActivity();
+		if (announce && AudioChoices.FirstOrDefault(c => c.Index == index) is { } named)
+		{
+			ShowToast(AudioNotice(named.Label));
+		}
+
 		if (index == _audioIndex)
 		{
 			return Task.CompletedTask;
@@ -2074,14 +2183,27 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		return _send(Bridge.Commands.SetSubtitleSize, BridgeCommands.SubtitleSize(size));
 	}
 
-	/// <summary>The subtitles menu's pick: a Jellyfin stream index, or -1 for off.</summary>
-	public Task SetSubtitle(int index)
+	/// <summary>
+	/// The subtitles menu's pick: a Jellyfin stream index, or -1 for off. A key's (<paramref name="announce"/>): what shows
+	/// now is named on screen, as <see cref="SetSpeed"/>.
+	/// </summary>
+	public Task SetSubtitle(int index, bool announce = false)
 	{
 		NotifyActivity();
 		var current = _subtitleIndex ?? -1;
+		if (announce)
+		{
+			ShowToast(SubtitleNoticeFor(index, current));
+		}
+
 		if (index == current)
 		{
 			return Task.CompletedTask;
+		}
+
+		if (current >= 0)
+		{
+			_lastSubtitle = current; // 1.22: C goes back to what showed last, whoever turned it off (the menu's Off too)
 		}
 
 		_subtitleIndex = index;
@@ -2089,44 +2211,36 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		return _send(Bridge.Commands.SetSubtitle, BridgeCommands.Index(index));
 	}
 
-	/// <summary>
-	/// An audio track's name: the server's display title ("English - Dolby Digital - 5.1"), else the language, else the
-	/// stream's position; the stream's own title ("Commentary") added when the display title does not already say it.
-	/// </summary>
-	public static string AudioLabel(BridgeTrack track) => WithStreamTitle(BaseLabel(track), track);
-
-	/// <summary>A subtitle track's name, as <see cref="AudioLabel"/>, with Forced, SDH and External added when the name does not say so.</summary>
-	public static string SubtitleLabel(BridgeTrack track)
+	// what a key's subtitle change says: the track's label, or off (and, from a track marked forced, that the forced lines go too)
+	private string SubtitleNoticeFor(int index, int from)
 	{
-		var label = WithStreamTitle(BaseLabel(track), track);
-		var tags = new List<string>();
-		if (track.IsForced == true && !Says(label, "forced"))
+		if (index >= 0)
 		{
-			tags.Add("Forced");
+			return SubtitlesNotice(SubtitleChoices.FirstOrDefault(c => c.Index == index)?.Label ?? TrackLabels.Name(new TrackFacts(false)));
 		}
 
-		if (track.IsHearingImpaired == true && !Says(label, "sdh") && !Says(label, "hearing"))
-		{
-			tags.Add("SDH");
-		}
-
-		if (track.IsExternal && !Says(label, "external"))
-		{
-			tags.Add("External");
-		}
-
-		return tags.Count == 0 ? label : $"{label} · {string.Join(" · ", tags)}";
+		return _subtitleTracks.Any(t => t.Index == from && t.IsForced == true) ? SubtitlesOffForcedNotice : SubtitlesOffNotice;
 	}
 
-	private static string BaseLabel(BridgeTrack track) =>
-		!string.IsNullOrWhiteSpace(track.Title) ? track.Title.Trim()
-		: !string.IsNullOrWhiteSpace(track.Language) ? LanguageName(track.Language.Trim())
-		: string.Create(CultureInfo.InvariantCulture, $"Track {track.Index}");
+	/// <summary>
+	/// An audio track's name, as the title's own page names it (<see cref="TrackLabels"/>): "English", "Japanese (5.1)",
+	/// "English – Director's Commentary". Nixie 1.22: until 1.21 the player showed the server's display title, with the codec
+	/// ("English - Dolby Digital - 5.1 - Default"), so one track had two names in the app.
+	/// </summary>
+	public static string AudioLabel(BridgeTrack track) => TrackLabels.Name(Facts(track, audio: true));
 
-	private static string WithStreamTitle(string label, BridgeTrack track) =>
-		string.IsNullOrWhiteSpace(track.StreamTitle) || Says(label, track.StreamTitle.Trim()) ? label : $"{label} ({track.StreamTitle.Trim()})";
+	/// <summary>A subtitle track's name, as <see cref="AudioLabel"/>: "English", "English (CC)", "Spanish (Forced)", "English – Signs &amp; Songs".</summary>
+	public static string SubtitleLabel(BridgeTrack track) => TrackLabels.Name(Facts(track, audio: false));
 
-	private static bool Says(string label, string word) => label.Contains(word, StringComparison.OrdinalIgnoreCase);
+	/// <summary>A menu's labels, each different from the others (<see cref="TrackLabels.Labels(IReadOnlyList{TrackFacts})"/>).</summary>
+	public static IReadOnlyList<string> AudioLabels(IReadOnlyList<BridgeTrack> tracks) => TrackLabels.Labels([.. tracks.Select(t => Facts(t, audio: true))]);
+
+	/// <summary>The subtitle menu's labels, without its Off.</summary>
+	public static IReadOnlyList<string> SubtitleLabels(IReadOnlyList<BridgeTrack> tracks) => TrackLabels.Labels([.. tracks.Select(t => Facts(t, audio: false))]);
+
+	// the stream's own title ("Commentary", "Signs & Songs") is the one a person wrote; the server's display title is codec words
+	private static TrackFacts Facts(BridgeTrack track, bool audio) =>
+		new(audio, track.Language, null, track.StreamTitle, track.Channels, track.IsForced == true, track.IsHearingImpaired == true, External: track.IsExternal);
 
 	/// <summary>"eng" or "en" as the language's English name; the code itself when .NET does not know it.</summary>
 	public static string LanguageName(string code)
@@ -2389,6 +2503,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			case MpvControlsAction.SpeedNormal: return SetSpeed(PlaybackSpeeds.Normal, announce: true);
 			case MpvControlsAction.SubtitleEarlier: return StepSubtitleDelay(-1, announce: true);
 			case MpvControlsAction.SubtitleLater: return StepSubtitleDelay(1, announce: true);
+			case MpvControlsAction.SubtitleEarlierSecond: return StepSubtitleDelay(-SubtitleDelays.CoarseSteps, announce: true); // 1.22 (timing)
+			case MpvControlsAction.SubtitleLaterSecond: return StepSubtitleDelay(SubtitleDelays.CoarseSteps, announce: true);
 			case >= MpvControlsAction.Percent0 and <= MpvControlsAction.Percent9: return SeekToPercent(PercentOf(action));
 			case MpvControlsAction.MarkSkipPart: OpenSkipSheet(); return Task.CompletedTask; // 1.6 skip
 			case MpvControlsAction.TogglePlaybackStats: ToggleStats(); return Task.CompletedTask; // 1.6 player
@@ -2466,6 +2582,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			Keys.Back when !control && !shift => MpvControlsAction.SpeedNormal,
 			Keys.Z when !control && !shift => MpvControlsAction.SubtitleEarlier,
 			Keys.X when !control && !shift => MpvControlsAction.SubtitleLater,
+			// Nixie 1.22 (timing): with Shift, the same move a whole second (as Shift makes a seek bigger)
+			Keys.Z when shift && !control => MpvControlsAction.SubtitleEarlierSecond,
+			Keys.X when shift && !control => MpvControlsAction.SubtitleLaterSecond,
 			Keys.I when !control && !shift => MpvControlsAction.TogglePlaybackStats, // 1.6 player
 			Keys.W when !control && !shift => MpvControlsAction.WatchTogether, // 1.19 (social)
 			// Nixie 1.12.3 (the window hunt's W-M3): the D-pad moves on the bars now (PlayerKeyRouter.BarPad), so a gamepad seeks with
