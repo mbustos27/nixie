@@ -58,6 +58,9 @@ public sealed partial class WatchTogetherViewModel
 	[ObservableProperty]
 	public partial bool AdvancedOpen { get; set; }
 
+	/// <summary>"Connect another way" has something in it: not during a party that was started with a friend's name (its codes are nobody's to handle).</summary>
+	public bool ShowAdvanced => _flow is null || !_session.IsActive || !_session.IsOneClick;
+
 	public bool ShowInvite => _flow is { InboxOn: true } && CanStart && InviteFriends.Count > 0;
 
 	public bool ShowInboxOff => _flow is { InboxOn: false } && CanStart;
@@ -125,6 +128,7 @@ public sealed partial class WatchTogetherViewModel
 		OnPropertyChanged(nameof(InviteFriends)); // the picker needs the list before what is picked in it
 		InviteTo = same ?? (InviteTo is null && _pickedNobody ? null : friends.FirstOrDefault()); // removed meanwhile: never an invite to somebody who isn't listed
 		OnPropertyChanged(nameof(ShowInvite));
+		OnPropertyChanged(nameof(ShowAdvanced));
 		OnPropertyChanged(nameof(ShowInboxOff));
 		OnPropertyChanged(nameof(ShowNoFriends));
 		OnPropertyChanged(nameof(ShowRelayFacts));

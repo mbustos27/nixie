@@ -102,7 +102,7 @@ public sealed class WatchFlowTests : IDisposable
 
 	/// <param name="nat">The router this PC is behind, with Direct link on; null: Direct link is off, and no address of this PC is ever looked up.</param>
 	/// <param name="flow">False: a Nixie 1.22, which has the inbox and the codes and nothing of 1.23's.</param>
-	private Pc Make(string name, NatMode? nat = null, bool relay = true, bool flow = true)
+	private Pc Make(string name, NatMode? nat = null, bool relay = true, bool flow = true, RelayTiming? relayTiming = null)
 	{
 		var folder = Path.Combine(_dir, name);
 		var social = new SocialStore(Path.Combine(folder, "social.json"), b => b, b => b);
@@ -128,7 +128,7 @@ public sealed class WatchFlowTests : IDisposable
 		{
 			Inbox = inbox,
 			Social = social,
-			Session = new WatchTogetherSession(null, timer: false) { Punch = punch, Relay = relay ? _room.Relay() : null, RelayStandBy = TimeSpan.FromMilliseconds(50) },
+			Session = new WatchTogetherSession(null, timer: false) { Punch = punch, Relay = relay ? _room.Relay(timing: relayTiming) : null, RelayStandBy = TimeSpan.FromMilliseconds(50) },
 		};
 		pc.Session.Player = pc.Player;
 		pc.Session.Changed += () => pc.Lines.Enqueue(pc.Session.Status);
@@ -226,7 +226,26 @@ public sealed class WatchFlowTests : IDisposable
 		// Leave tells the other side why
 		bob.Session.Leave(null);
 		await Ticking(() => !sam.Session.IsActive, sam);
-		Assert.Equal("The watch party ended: Bob left or lost the connection.", sam.Session.Status);
+		Assert.Equal("The watch party ended: Bob left.", sam.Session.Status);
+	}
+
+	/// <summary>The room has no goodbye of its own (its "gone" is the relay's word, and ends nothing): the one who leaves says so under the party's keys.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Leaving_a_party_in_the_room_tells_the_friend_at_once_not_after_the_silence(bool hostLeaves)
+	{
+		var real = new RelayTiming(); // 45 s of silence before a friend counts as lost
+		var (sam, bob) = await Friends(Make("Sam", relayTiming: real), Make("Bob", relayTiming: real));
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
+		await Until(() => bob.Flow!.Pending is not null);
+		Assert.Null(await bob.Flow!.JoinAsync());
+		await Together(sam, bob);
+		var (leaves, stays) = hostLeaves ? (sam, bob) : (bob, sam);
+		leaves.Session.Leave(null);
+		await Ticking(() => !stays.Session.IsActive, stays);
+		Assert.Equal(("You left the watch party.", $"The watch party ended: {(hostLeaves ? "Sam" : "Bob")} left."), (leaves.Session.Status, stays.Session.Status));
+		Assert.DoesNotContain(_room.Seen, f => f.Contains("bye")); // sealed like every frame
 	}
 
 	[Fact]
@@ -301,7 +320,7 @@ public sealed class WatchFlowTests : IDisposable
 			Assert.DoesNotContain(sam.Said, s => s.Contains("answered your invite"));
 			if (open)
 			{
-				Assert.Equal((WatchFlow.DirectLine, true, false), (screen.Route, screen.IsActive, screen.AdvancedOpen));
+				Assert.Equal((WatchFlow.DirectLine, true, false, false), (screen.Route, screen.IsActive, screen.AdvancedOpen, screen.ShowAdvanced)); // nothing of a code is this party's to handle
 			}
 		}
 		finally
@@ -480,7 +499,7 @@ public sealed class WatchFlowTests : IDisposable
 
 		// a party made with codes is found where the codes are
 		using var reopened = new WatchTogetherViewModel(sam.Session, sam.Social, sam.Inbox, sam.Flow);
-		Assert.True(reopened.AdvancedOpen);
+		Assert.True(reopened.AdvancedOpen && reopened.ShowAdvanced);
 	}
 
 	[Fact]
@@ -604,7 +623,7 @@ public sealed class WatchFlowTests : IDisposable
 			await Ticking(() => !bob.Session.IsActive, bob);
 			await Until(() => host.Count == 3 && guest.Count == 3);
 			Assert.Equal(("", ""), (host.Last(), guest.Last()));
-			Assert.Equal(("You left the watch party.", "The watch party ended: Sam left or lost the connection."), (sam.Session.Status, bob.Session.Status));
+			Assert.Equal(("You left the watch party.", "The watch party ended: Sam left."), (sam.Session.Status, bob.Session.Status));
 		}
 
 		// a party joined before the player opened has its chip at once; leaving the player takes the chip, not the party

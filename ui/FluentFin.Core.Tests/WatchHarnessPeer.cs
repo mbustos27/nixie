@@ -1,3 +1,4 @@
+using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Settings;
 using FluentFin.Core.Social;
 using FluentFin.Core.Social.Inbox;

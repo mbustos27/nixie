@@ -9,6 +9,9 @@ public static class RelayText
 	public const string Failed = "Could not connect directly or through the relay. Both of you need the friend inbox turned on. Make a new invite and try again.";
 	public const string Lost = "The watch party ended: the relay lost your friend.";
 
+	/// <summary>1.23: the friend's Nixie said it leaves (Leave, or Nixie closed), so nobody waits out the silence.</summary>
+	public const string Left = "The watch party ended: your friend left.";
+
 	public const string Joining = "Connecting through the relay…";
 	public const string NeedsInboxToInvite = "Nixie's relay is only used while the friend inbox is on. Turn it on in Settings > Other devices, then invite again.";
 
@@ -80,6 +83,9 @@ internal sealed class RelayPeer : IDisposable
 			_ = Task.Run(RunAsync);
 		}
 	}
+
+	/// <summary>How long leaving may take to say so.</summary>
+	internal static readonly TimeSpan ByeWait = TimeSpan.FromMilliseconds(400);
 
 	private void Extend(TimeSpan by) => Volatile.Write(ref _deadline, Environment.TickCount64 + (long)by.TotalMilliseconds);
 
@@ -207,6 +213,9 @@ internal sealed class RelayPeer : IDisposable
 			case "state" when LinkWire.ReadState(m.Body) is { } state:
 				State?.Invoke(state);
 				break;
+			case "bye": // 1.23: under the party's keys, so only the friend can say it (the relay's own "gone" ends nothing)
+				End(RelayText.Left);
+				break;
 		}
 
 		return true;
@@ -256,7 +265,19 @@ internal sealed class RelayPeer : IDisposable
 
 	public void Dispose()
 	{
-		Interlocked.Exchange(ref _ended, 1);
+		if (Interlocked.Exchange(ref _ended, 1) == 0 && FriendName is not null && _socket is not null)
+		{
+			try
+			{
+				// 1.23: a party that is on is left with a word, so the friend is told at once and not after 45 s of silence. Brief: the room passes it on or it doesn't
+				SendAsync(LinkWire.Bye()).Wait(ByeWait);
+			}
+			catch (Exception)
+			{
+				// the socket went first: the friend's side waits out the silence, as before
+			}
+		}
+
 		_stop.Cancel();
 		_socket?.Dispose();
 	}

@@ -197,6 +197,9 @@ public static class LinkWire
 
 	public static string Ping(long atTicks) => Json(new { t = "ping", at = atTicks });
 
+	/// <summary>1.23, the relay's link only: this side leaves now. (A direct link closes its socket or sends its own goodbye; a room has neither: its "gone" is the relay's word.)</summary>
+	public static string Bye() => Json(new { t = "bye" });
+
 	public static string Pong(long pingAt, long nowTicks) => Json(new { t = "pong", at = pingAt, now = nowTicks });
 
 	public static string Ok(string hostName, byte[] hostProof) => Json(new { t = "ok", name = Friend.CleanName(hostName), proof = Convert.ToBase64String(hostProof) });

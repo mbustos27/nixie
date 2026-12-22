@@ -83,6 +83,12 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **Watch together:** **W**, the player's More menu, a title's menu or the Friends page starts a party or joins one from an
     invite. Pause, play and seek stay in step. An invite is signed, works once and runs out after 30 minutes. On Jellyfin a
     party can use the server's SyncPlay groups instead. With mpv's own controls, a party's commands aren't applied.
+  - **One-click invites** (1.23), with the friend inbox on: pick a friend and press **Invite**; each friend's row on the
+    Friends page has **Watch together** too. Your friend gets a card with **Join** and **Not now**, and nothing is joined before
+    Join. Nothing is copied or pasted, and Nixie picks the connection: directly between the two PCs when Direct link is on
+    and works, else through Nixie's relay, which can't read what is sent. An invite made from a title or the player opens
+    that title for your friend when their library has it. The player shows who you watch with, and **Leave**. The
+    address, port and pasted codes are under **Connect another way**. More: [WATCH-TOGETHER.md](WATCH-TOGETHER.md).
   - **Direct link** (1.20), in **Settings → Other devices**, off by default: you send an invite, your friend sends back an
     answer code, and the two PCs connect through both routers with no port to open. The link is encrypted, the invite lasts 10
     minutes, and both need Nixie 1.20. Some networks block it; **Test my connection** says what to expect. What it contacts:

@@ -107,12 +107,23 @@ public sealed class WatchRelayTests
 		Assert.Equal(RelayText.Failed, alone.EndReason);
 
 		using var host = room.Relay(timing: Quick with { Idle = TimeSpan.FromMilliseconds(300) }).Host(Secret, "Sam");
-		var guest = room.Relay().Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
+		// one whose end goes silent (it gave up by itself, and says nothing more): the host waits out the silence
+		using var guest = room.Relay(timing: Quick with { Idle = TimeSpan.FromMilliseconds(100) }).Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
 		guest.Start();
 		Assert.True(await host.AcceptAsync(CancellationToken.None));
-		guest.Dispose();
 		await Until(() => host.EndReason is not null);
 		Assert.Equal(RelayText.Lost, host.EndReason);
+
+		// 1.23: one who leaves says so, and the host is told at once (its own wait for silence is the real 45 s here)
+		var other = new Room();
+		using var patient = other.Relay(timing: Quick with { Idle = TimeSpan.FromSeconds(45) }).Host(Secret, "Sam");
+		var leaver = other.Relay().Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
+		leaver.Start();
+		Assert.True(await patient.AcceptAsync(CancellationToken.None));
+		leaver.Dispose();
+		await Until(() => patient.EndReason is not null);
+		Assert.Equal(RelayText.Left, patient.EndReason);
+		Assert.DoesNotContain(other.Seen, f => f.Contains("bye"));
 	}
 
 	[Fact]

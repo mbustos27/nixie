@@ -175,7 +175,8 @@
             HorizontalContentAlignment="Stretch"
             AutomationProperties.HelpText="{x:Bind ViewModel.AdvancedDetailText}"
             Header="Connect another way"
-            IsExpanded="{x:Bind ViewModel.AdvancedOpen, Mode=TwoWay}">
+            IsExpanded="{x:Bind ViewModel.AdvancedOpen, Mode=TwoWay}"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.ShowAdvanced), Mode=OneWay}">
         <StackPanel Spacing="14">
         <TextBlock
             x:Name="AdvancedDetailText"

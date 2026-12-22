@@ -27,6 +27,8 @@ public static class PartyText
 
 	public static string TookBack(string who) => $"{who} took the invite back.";
 
+	public static string Left(string who) => $"The watch party ended: {who} left.";
+
 	public static string Gone(string who) => $"The watch party ended: {who} left or lost the connection.";
 
 	/// <summary>Why a party ended, in the words of a one-click party when <paramref name="with"/> names the friend; else as it was.</summary>
@@ -34,6 +36,7 @@ public static class PartyText
 	{
 		PunchText.Failed or PunchText.GuestTimedOut or RelayText.Failed => CouldNotConnect(with),
 		InviteRanOut => RanOut(with),
+		RelayText.Left => Left(with),
 		RelayText.Lost or "The watch party ended: your friend's connection closed." or "The watch party ended: the host's connection closed." => Gone(with),
 		_ => why,
 	};

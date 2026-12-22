@@ -44,8 +44,15 @@ function Wf-Value([string]$Name) { $b = Find-Ui -Name $Name -Type 'Edit' -Offscr
 function Wf-Screen {
     Open-Nav 'Friends'
     [void](Wf-Press 'Watch together (Beta)' 15)
-    [void](Wf-Button 'Connect another way' 10)
+    [void](Wait-Until { (Find-Ui -Name 'Connect another way' -Type 'Button') -or (Find-Ui -Name 'Leave the watch party' -Type 'Button') } -Seconds 10 -PollMs 200)
     Start-Sleep -Milliseconds 600
+}
+# opens or folds 'Connect another way' (an Expander: its own pattern)
+function Wf-Fold($Expander, [bool]$Open) {
+    if (-not $Expander) { return }
+    $p = $Expander.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($Open) { $p.Expand() } else { $p.Collapse() }
+    Start-Sleep -Milliseconds 500
 }
 function Wf-Close { Key 0x1B; Start-Sleep -Milliseconds 800 }
 $wfOld = @('Your address for the friend', "Paste your friend's invite", "Paste your friend's answer")
@@ -59,11 +66,12 @@ Check "watch123 [$wfTag]: nothing to paste or type is on the screen: the older w
 Check "watch123 [$wfTag]: opening the screen made no key and asked the relay nothing" (-not (Test-Path -LiteralPath (Join-Path $DataDir 'inbox.json'))) ''
 Shot 'watch-inbox-off'
 $wfMore = Wf-Button 'Connect another way'
-if ($wfMore) { [void](Invoke-Element $wfMore) }
+Wf-Fold $wfMore $true
 Check "watch123 [$wfTag]: 'Connect another way' opens what the screen had: an address and a port, and an invite to paste" ([bool](Wait-Ui -Name 'Your address for the friend' -Type 'Edit' -Seconds 5) -and [bool](Find-Ui -Name 'Port' -Type 'Edit' -OffscreenToo) -and [bool](Find-Ui -Name "Paste your friend's invite" -Type 'Edit' -OffscreenToo) -and [bool](Wf-Button 'Make an invite')) ''
 Start-Sleep -Milliseconds 500
 Shot 'watch-another-way'
-if ($wfMore) { [void](Invoke-Element $wfMore) }
+Wf-Fold $wfMore $false
+Check "watch123 [$wfTag]: and folds again" ((Wf-OldShown) -eq 0) ''
 Check "watch123 [$wfTag]: 'Turn on the friend inbox' turns it on, and says nobody can be invited yet" ((Wf-Press 'Turn on the friend inbox') -and (Wf-Has 'Nobody to invite yet.' 20) -and (Test-Path -LiteralPath (Join-Path $DataDir 'inbox.json'))) ''
 Start-Sleep -Milliseconds 500
 Shot 'watch-nobody-yet'
@@ -91,7 +99,7 @@ Check "watch123 [$wfTag]: it says what the relay sees" (Wf-Has 'The position, pa
 Start-Sleep -Milliseconds 500
 Shot 'watch-invite'
 if ($wfInvite) { [void](Invoke-Element $wfInvite) }
-Check "watch123 [$wfTag]: Invite: 'Waiting for Sam to join', with Leave and nothing to copy" ((Wf-Has 'Waiting for Sam to join' 15) -and [bool](Wf-Button 'Leave the watch party') -and (Wf-OldShown) -eq 0 -and -not (Find-Ui -Name 'Invite for your friend' -Type 'Edit')) ''
+Check "watch123 [$wfTag]: Invite: 'Waiting for Sam to join', with Leave and nothing to copy or open" ((Wf-Has 'Waiting for Sam to join' 15) -and [bool](Wf-Button 'Leave the watch party') -and (Wf-OldShown) -eq 0 -and -not (Find-Ui -Name 'Invite for your friend' -Type 'Edit') -and -not (Find-Ui -Name 'Connect another way' -Type 'Button')) ''
 Start-Sleep -Milliseconds 400
 Shot 'watch-waiting'
 $wfDid = Wf-Sam 'join'
@@ -101,7 +109,7 @@ Start-Sleep -Milliseconds 400
 Shot 'watch-watching'
 Wf-Close
 $null = Wf-Sam 'leave'
-Check "watch123 [$wfTag]: Sam left: the window says why, with the screen closed" (Wf-Has 'The watch party ended: Sam left or lost the connection.' 30) ''
+Check "watch123 [$wfTag]: Sam left: the window says why, with the screen closed" (Wf-Has 'The watch party ended: Sam left.' 30) ''
 Start-Sleep -Milliseconds 400
 Shot 'watch-ended'
 
@@ -129,8 +137,8 @@ Shot 'watch-joined'
 Wf-Screen
 Check "watch123 [$wfTag]: the screen says whose party it is and how it travels, and has Leave" ((Wf-Has "Sam" 5) -and (Wf-Has "Connected through Nixie's relay" 10) -and [bool](Wf-Button 'Leave the watch party') -and (Wf-OldShown) -eq 0) ''
 Shot 'watch-guest-screen'
-$wfBefore = Wf-SamCount '*left or lost the connection*'
-Check "watch123 [$wfTag]: Leave: 'You left the watch party.', and Sam is told why" ((Wf-Press 'Leave the watch party') -and (Wf-Has 'You left the watch party.' 10) -and [bool](Wait-Until { (Wf-SamCount '*left or lost the connection*') -gt $wfBefore } -Seconds 30 -PollMs 300)) ''
+$wfBefore = Wf-SamCount '*ended: * left.'
+Check "watch123 [$wfTag]: Leave: 'You left the watch party.', and Sam is told why" ((Wf-Press 'Leave the watch party') -and (Wf-Has 'You left the watch party.' 10) -and [bool](Wait-Until { (Wf-SamCount '*ended: * left.') -gt $wfBefore } -Seconds 30 -PollMs 300)) ''
 Wf-Close
 
 # ---- 6. the player's chip
@@ -152,9 +160,9 @@ if ($wfLeave -and $wfChip) {
     Check "watch123 [$wfTag]: the chip is drawn whole, beside Leave, and the title doesn't run under it" ($wfA.Width -gt 60 -and $wfB.Width -gt 30 -and $wfA.Right -le $wfB.Left + 1 -and (-not $wfTitle -or $wfTitle.Right -le $wfA.Left)) "chip $([int]$wfA.Left)-$([int]$wfA.Right), Leave $([int]$wfB.Left)-$([int]$wfB.Right), title to $(if ($wfTitle) { [int]$wfTitle.Right })"
 }
 Shot 'watch-player-chip'
-$wfBefore = Wf-SamCount '*left or lost the connection*'
+$wfBefore = Wf-SamCount '*ended: * left.'
 if ($wfLeave) { [void](Invoke-Element $wfLeave) }
-Check "watch123 [$wfTag]: Leave on the chip: the chip goes, Sam is told, and the film stays" ((Wf-Gone 'Leave the watch party') -and [bool](Wait-Until { (Wf-SamCount '*left or lost the connection*') -gt $wfBefore } -Seconds 30 -PollMs 300) -and [bool](Find-Ui -Id 'PlayPauseButton')) ''
+Check "watch123 [$wfTag]: Leave on the chip: the chip goes, Sam is told, and the film stays" ((Wf-Gone 'Leave the watch party') -and [bool](Wait-Until { (Wf-SamCount '*ended: * left.') -gt $wfBefore } -Seconds 30 -PollMs 300) -and [bool](Find-Ui -Id 'PlayPauseButton')) ''
 Start-Sleep -Milliseconds 600
 Shot 'watch-player-left'
 Step-Leave
