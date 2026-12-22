@@ -184,9 +184,17 @@ public partial class DialogCommands(IContentDialogService dialogService)
 	[RelayCommand]
 	private async Task SuggestToFriend(BaseItemDto? dto)
 	{
+		var player = App.GetService<PlayerChrome>();
+		var wasOpen = player.IsPlayerOpen;
 		if (!await Core.Services.SharedIds.ReadAsync(dto, id => App.GetService<IJellyfinClient>().GetItem(id)))
 		{
 			Core.ItemUserData.Say(Core.Services.SharedIds.CouldNotRead);
+			return;
+		}
+
+		if (player.IsPlayerOpen && !wasOpen)
+		{
+			Core.ItemUserData.Say(Core.Services.SharedIds.VideoStarted);
 			return;
 		}
 

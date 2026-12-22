@@ -39,6 +39,15 @@ public static class ExtraText
 
 	/// <summary>1.21: the same on the card itself, where the key and the list are.</summary>
 	public const string MdbListNeedsKeyHere = "Add your list and your key here first.";
+
+	public const string MdbListForm = "Enter the list as user/list-name.";
+
+	/// <summary>"user/list-name" of what was entered, a pasted https://mdblist.com/lists/user/list-name too; null when it is neither.</summary>
+	public static string? MdbListOf(string entered)
+	{
+		var m = System.Text.RegularExpressions.Regex.Match(entered.Trim(), @"^(?:(?:https?://)?(?:www\.)?mdblist\.com/lists/)?([A-Za-z0-9_-]+/[A-Za-z0-9_-]+)/?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+		return m.Success ? m.Groups[1].Value : null;
+	}
 }
 
 /// <summary>The sites' answers, read into <see cref="ExtraTitle"/>s. Pure functions over the text; never throw on a bad answer.</summary>
@@ -343,9 +352,14 @@ public sealed class ExtraSources(Func<HttpClient> http, Func<ExtraSource, bool> 
 
 	private async Task<ExtraList> ReadMdbList(DateTimeOffset now, CancellationToken cancel)
 	{
-		if (mdbKey() is not { Length: > 0 } key || mdbList() is not { Length: > 0 } list || !list.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '/') )
+		if (mdbKey() is not { Length: > 0 } key || mdbList() is not { Length: > 0 } entered)
 		{
 			throw new ExtraRefused(ExtraText.MdbListNeedsKey);
+		}
+
+		if (ExtraText.MdbListOf(entered) is not { } list)
+		{
+			throw new ExtraRefused(ExtraText.MdbListForm);
 		}
 
 		var text = await GetAsync($"{MdbListBase}/{list}/items?limit=100&apikey={Uri.EscapeDataString(key)}", null, ExtraSource.MdbList, cancel);

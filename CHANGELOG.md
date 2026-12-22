@@ -26,6 +26,9 @@ engines with no screens yet and a site.
   - **Memory:** when Windows runs short, Nixie tidies up less and less often instead of every 30 seconds, and a lower memory
     limit counts at once instead of after up to 10 minutes.
   - **Small windows:** the Journal's sync line is no longer cut at its left.
+  - **Back returns to where you were:** to the line you opened on the Calendar, and to the card you pressed after Continue here. Shuffle, Use at home,
+    Use away and Save to Silo profile keep the keyboard. The speed check's result follows a quality you pick after it, and the Calendar's list starts under its title.
+  - **MDBList:** a list's pasted address works, and one in another form is told how to write it.
 - **Check your connection's speed in Settings (for 1.21; 2026-12-21, 6:44 PM PT).** Settings > Playback > Check speed measures the
   connection to the server for up to 12 seconds and suggests a quality. Nothing changes until you press Use at home or Use
   away. On Silo it reads pictures or seek-bar previews again, because Nixie knows of no speed test there, so a fast connection can read low.

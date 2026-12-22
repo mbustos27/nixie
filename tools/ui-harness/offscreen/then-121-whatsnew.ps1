@@ -79,6 +79,12 @@ $w121Line = Find-Ui -Name "$($w121New.season), S" -Contains -Type 'Button' -Offs
 Check "what's new ($w121Tag): a season out at once is one line that says it isn't in the library yet" ([bool]$w121Line -and $w121Line.Current.Name -like "*E1*$([char]0x2013)*E$($w121New.season_episodes), Not in the library yet") $(if ($w121Line) { $w121Line.Current.Name } else { 'no line' })
 Check "what's new ($w121Tag): the past days are under Recently released" ([bool](Find-Ui -Name 'Recently released' -OffscreenToo) -and [bool](Find-Ui -Name "$($w121New.films[0]), Film" -Contains -OffscreenToo)) ''
 Check "what's new ($w121Tag): arriving, the keyboard is on the first line" ((W121-FocusName) -like "$($w121New.films[1]), Film*") "focus: $(W121-FocusName)"
+$w121Title = Find-Ui -Name 'Calendar' -Type 'Text' -OffscreenToo
+$w121Row = Find-Ui -Name "$($w121New.films[1]), Film" -Contains -Type 'Button' -OffscreenToo
+if ($w121Title -and $w121Row) {
+    $w121Apart = [Math]::Abs($w121Title.Current.BoundingRectangle.Left - $w121Row.Current.BoundingRectangle.Left)
+    Check "what's new ($w121Tag): at 1920 the calendar's lines start under its title" ($w121Apart -le 12) "$([int]$w121Apart) px apart"
+}
 Shot "$w121Tag-calendar"
 $w121First = Find-Ui -Name "$($w121New.films[1]), Film" -Contains -Type 'Button' -OffscreenToo
 if ($w121First) {
@@ -104,6 +110,12 @@ if ($w121Line) {
         Check "what's new ($w121Tag): the show's Shuffle plays" ([bool](W121-Plays $w121Mark)) ''
         W121-LeavePlayer
     }
+    # Back from the show: the calendar as it was, the keyboard on the line opened (it went to the first)
+    if (-not (Find-Ui -Name 'Coming up' -OffscreenToo)) { Key 0xA6 }
+    [void](Wait-Ui -Name 'Coming up' -OffscreenToo -Seconds 15)
+    Start-Sleep -Milliseconds 1500
+    Check "what's new ($w121Tag): Back to the calendar puts the keyboard on the line opened" ((W121-FocusName) -like "$($w121New.season), S*") "focus: $(W121-FocusName)"
+    Shot "$w121Tag-calendar-back"
 }
 
 # ---- a library's Shuffle ---------------------------------------------------------------------------------------------------------
@@ -125,10 +137,33 @@ $w121Card = Wait-Ui -Name "Continue here: $w121Film, on Living room TV" -Contain
 Check "what's new ($w121Tag): the row is there again on Home" ([bool]$w121Card) ''
 if ($w121Card) {
     $w121Mark = Get-Mark
-    [void](Invoke-Element $w121Card)
+    # by keyboard: the row remembers the card that had it, and Back returns there
+    W121-Into $w121Card
+    [void][OffscreenUi]::SetFocus($w121Card)
+    Start-Sleep -Milliseconds 700
+    Key 0x0D
     [void](W121-Plays $w121Mark)
     $w121At = Wait-Until { @((Invoke-Server '/__harness/summary').reports) | Where-Object { $_ -and "$($_.item)" -eq "$($w121New.film_ids[0])" -and [double]$_.position -ge 1200000000 } | Select-Object -First 1 } -Seconds 30 -PollMs 1000
     Check "what's new ($w121Tag): Continue here starts at the other device's place (2:05)" ([bool]$w121At) $(if ($w121At) { "$([math]::Round([double]$w121At.position / 1e7, 1)) s" } else { 'no report at 2:00 or later' })
     Shot "$w121Tag-continued"
     W121-LeavePlayer
+    Start-Sleep -Milliseconds 2500
+    Check "what's new ($w121Tag): Back from the player puts the keyboard on the card pressed" ((W121-FocusName) -like "*$w121Film, on Living room TV*") "focus: $(W121-FocusName)"
+    Shot "$w121Tag-continued-back"
 }
+
+# ---- a button that turns itself off keeps the keyboard -----------------------------------------------------------------------------
+# every episode read fails: a show library's Shuffle has nothing to play
+W121-Rules @(, @('^/Shows/[^/]+/Episodes', 'status:500'))
+Open-Library 'Shows'
+$w121Shuffle = Wait-Ui -Id 'ShuffleButton' -Seconds 20 -OffscreenToo
+Start-Sleep -Milliseconds 2000
+if ($w121Shuffle) {
+    [void][OffscreenUi]::SetFocus($w121Shuffle)
+    Start-Sleep -Milliseconds 400
+    Key 0x0D
+    $w121Told = Wait-Ui -Name "Couldn't shuffle" -Contains -OffscreenToo -Seconds 20
+    Check "what's new ($w121Tag): a Shuffle that fails says so, with no word of a button it hasn't" ([bool]$w121Told -and $w121Told.Current.Name -notmatch 'select Try again') $(if ($w121Told) { $w121Told.Current.Name } else { 'nothing said' })
+    Check "what's new ($w121Tag): the keyboard is still on Shuffle" ((W121-FocusName) -eq 'Shuffle') "focus: $(W121-FocusName)"
+}
+W121-Rules @()

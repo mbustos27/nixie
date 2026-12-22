@@ -50,6 +50,21 @@ public sealed class ConnectionSpeedViewModelTests
 	}
 
 	[Fact]
+	public void AQualityPickedInItsOwnBox_AfterUseAway_ShowsTheSuggestionAgain_ToUseAgain()
+	{
+		var vm = new ConnectionSpeedViewModel(_quality, () => null);
+		vm.Show(Result(1_000_000_000));
+		var suggestion = vm.ResultDetail;
+		vm.UseAwayCommand.Execute(null);
+		Assert.Equal("Quality away from home is now Original.", vm.ResultDetail);
+		Assert.False(vm.UseAwayCommand.CanExecute(null));
+
+		_quality.SelectedAway = PlayerQualitySettings.Choices[^1];
+		Assert.Equal(suggestion, vm.ResultDetail);
+		Assert.True(vm.UseAwayCommand.CanExecute(null));
+	}
+
+	[Fact]
 	public void ARateThatCanReadLow_SaysSo_UnlessEveryQualityFitsAnyway()
 	{
 		var vm = new ConnectionSpeedViewModel(_quality, () => null);

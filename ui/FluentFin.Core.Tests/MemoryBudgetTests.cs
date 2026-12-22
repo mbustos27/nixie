@@ -103,6 +103,42 @@ public sealed class MemoryBudgetTests : IDisposable
 	}
 
 	[Fact]
+	public void WindowsShortAgainAMomentAfterEachTrim_StillWaitsLonger_AndFiveMinutesOfRoomStartOver()
+	{
+		var pace = new BudgetPace(30, 600);
+		var trims = 0;
+		var now = s_start;
+		for (var second = 0; second < 3600; second += 15) // each trim gives Windows room for one tick, then it is short again
+		{
+			now = s_start.AddSeconds(second);
+			var low = second % 30 == 0;
+			pace.Saw(now, low);
+			if (!pace.Due(now, 1024))
+			{
+				continue;
+			}
+
+			if (low)
+			{
+				pace.Trimmed(now, unsettled: false, low: true);
+				trims++;
+			}
+			else
+			{
+				pace.Fine();
+			}
+		}
+
+		Assert.InRange(trims, 5, 12); // it was 120
+		var last = now.AddSeconds(-15);
+		pace.Saw(last.AddMinutes(4), false);
+		pace.Fine();
+		Assert.Equal(600, pace.Spacing);
+		pace.Saw(last.AddMinutes(5), false);
+		Assert.Equal(30, pace.Spacing);
+	}
+
+	[Fact]
 	public void AChangedLimit_IsLookedAtAtOnce_NotAfterTheOldLimitsPause()
 	{
 		var pace = new BudgetPace(30, 600);
