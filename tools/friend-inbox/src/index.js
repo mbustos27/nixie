@@ -16,7 +16,7 @@ export class InboxBox extends DurableObject {
 
   takeWrite(now, request) { return this.box.takeWrite(now, request); }
   first(now, request) { return this.box.first(now, request); }
-  put(body, now, sender, address) { return this.box.put(body, now, sender, address, this.slots.letIn(sender)); }
+  put(body, now, sender, address) { return this.box.put(body, now, sender, address); }
   list(since, now) { return this.box.list(since, now); }
   nudge(what) { this.box.nudge(what); }
   remove(id) { this.box.remove(id); }

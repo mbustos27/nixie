@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { handle, tooMany, addressOf, keyHash, bytesToB64u, MAX_PACK, CLOCK_SKEW_MS } from '../src/worker.js';
-import { MAX_PER_BOX, KEPT_FOR_FRIENDS, MAX_PER_SENDER_DAY, MAX_PER_ADDRESS_DAY, MAX_WRITES_PER_HOUR, MAX_AGE_MS, MAX_SOCKETS, CLOSE_REPLACED, CLOSE_BAD_FRAME } from '../src/box.js';
+import { MAX_PER_BOX, MAX_PER_SENDER_DAY, MAX_PER_ADDRESS_DAY, MAX_WRITES_PER_HOUR, MAX_AGE_MS, MAX_SOCKETS, CLOSE_REPLACED, CLOSE_BAD_FRAME } from '../src/box.js';
 import { fakeBoxes, fakeSocket } from './fakes.js';
 
 const NOW = 1_800_000_000_000;
@@ -73,9 +73,9 @@ test('a sender is held to 120 writes an hour, told how long to wait, then free a
   assert.equal((await handle(await req(a, 'PUT', `/box/${b.hash}`, { body: 'x', ts: later }), e, later)).status, 201);
 });
 
-test('strangers get at most 160 of the 200 places in a box, however many write', async () => {
+test('a box holds at most 200 packs, however many senders write', async () => {
   const e = env(), b = await identity();
-  for (let i = 0; i < MAX_PER_BOX - KEPT_FOR_FRIENDS; i++) {
+  for (let i = 0; i < MAX_PER_BOX; i++) {
     const s = await identity();
     assert.equal((await handle(await req(s, 'PUT', `/box/${b.hash}`, { body: 'x' }), e, NOW)).status, 201);
   }
@@ -205,9 +205,9 @@ test('writes sent at the same moment pass neither limit', async () => {
   const same = await Promise.all(Array.from({ length: MAX_WRITES_PER_HOUR + 15 }, async () => req(a, 'PUT', `/box/${(await identity()).hash}`, { body: 'x' })));
   const got = await Promise.all(same.map((r) => handle(r, e, NOW)));
   assert.equal(got.filter((r) => r.status === 201).length, MAX_WRITES_PER_HOUR);
-  const others = await Promise.all(Array.from({ length: MAX_PER_BOX - KEPT_FOR_FRIENDS }, async () => req(await identity(), 'PUT', `/box/${b.hash}`, { body: 'x' })));
+  const others = await Promise.all(Array.from({ length: MAX_PER_BOX }, async () => req(await identity(), 'PUT', `/box/${b.hash}`, { body: 'x' })));
   await Promise.all(others.map((r) => handle(r, e, NOW)));
-  assert.equal(e.BOX.packs(b.hash).length, MAX_PER_BOX - KEPT_FOR_FRIENDS);
+  assert.equal(e.BOX.packs(b.hash).length, MAX_PER_BOX);
 });
 
 test('one sender, whatever it signs, takes at most 40 places a day in one box; others still get in', async () => {

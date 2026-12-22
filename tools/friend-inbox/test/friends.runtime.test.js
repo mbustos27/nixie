@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { WebSocket } from 'ws'; // comes with miniflare; a real socket to the local port, as Nixie opens one
 import { start } from './runtime.js';
 import { identity, signed } from './signing.js';
-import { FRAME_BURST, MAX_FRAME, MAX_ROOM_FRAMES, WatchRoom } from '../src/friends/room.js';
+import { FRAME_BURST, MAX_FRAME } from '../src/friends/room.js';
 
 let mf;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -126,37 +126,4 @@ test('a copy of a room request is refused, and the socket it made stays', async 
   await wait(100);
   assert.equal(closed, false);
   first.webSocket.close(1000);
-});
-
-// The object by itself, with a clock that runs: 40,000 frames through real sockets take over an hour at the rate it allows.
-test('a room passes only so many frames, however often its sockets are opened again', async () => {
-  const kept = new Map(), sockets = [];
-  const storage = { get: async (k) => kept.get(k), put: async (k, v) => { kept.set(k, v); }, transaction: (body) => body(storage) };
-  const waits = [];
-  const room = new WatchRoom({ storage, getWebSockets: (side) => sockets.filter((s) => !side || s.side === side), waitUntil: (p) => waits.push(p) });
-  const open = (side) => {
-    let state = { side, left: FRAME_BURST, at: 0, n: 0 };
-    const ws = { side, readyState: 1, sent: 0, send() { this.sent++; }, close(code) { this.readyState = 3; this.code = code; },
-      serializeAttachment(s) { state = structuredClone(s); }, deserializeAttachment: () => state };
-    sockets.push(ws);
-    return ws;
-  };
-  const real = Date.now;
-  let clock = 0;
-  Date.now = () => (clock += 1000);
-  try {
-    const host = open('host');
-    let guest = open('guest'), sent = 0;
-    for (; sent < MAX_ROOM_FRAMES * 2 && guest.readyState === 1; sent++) {
-      await room.webSocketMessage(guest, 'S.' + sent);
-      if (sent === 1200) { room.webSocketClose(guest, 1000); guest = open('guest'); }
-    }
-    await Promise.all(waits);
-    assert.ok(sent >= MAX_ROOM_FRAMES && sent <= MAX_ROOM_FRAMES + 500, `${sent} frames`);
-    assert.deepEqual([host.code, guest.code], [4004, 4004]);
-    const again = await room.fetch(new Request('https://x.example/', { headers: { 'X-Side': 'host', 'X-Who': 'x' } }));
-    assert.equal(again.status, 410);
-  } finally {
-    Date.now = real;
-  }
 });

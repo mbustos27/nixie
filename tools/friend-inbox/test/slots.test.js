@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { friendRoutes } from '../src/friends/index.js';
-import { MAX_PER_BOX, KEPT_FOR_FRIENDS } from '../src/box.js';
 import { MAX_GRANTS, MAX_SLOT, MAX_SLOTS_PER_WRITER, MAX_SLOT_WRITES_PER_HOUR, SLOT_PAGE } from '../src/friends/slots.js';
 import { fakeBoxes, fakeSocket } from './fakes.js';
 import { identity, signed } from './signing.js';
@@ -188,13 +187,4 @@ test('a copy of a signed change is refused: an old grant, value or removal does 
   await call(sam, 'DELETE', `/grant/${sam.hash}/${alex.hash}`);
   assert.equal(await send(grant), 401);
   assert.equal((await call(alex, 'PUT', `/slot/${sam.hash}/${tag(1)}/3600`, { body: 'again' })).status, 403);
-});
-
-test('a box strangers filled still takes a pack from a key its owner let in', async () => {
-  const { env, sam, alex, letIn } = await setup();
-  await letIn(sam, alex);
-  const box = env.BOX.at(sam.hash);
-  for (let i = 0; i < MAX_PER_BOX - KEPT_FOR_FRIENDS; i++) await box.put('x', NOW, 'stranger' + i, null);
-  assert.deepEqual(await box.put('x', NOW, 'one more', null), { full: true });
-  assert.ok((await box.put('y', NOW, alex.hash, null)).id > 0);
 });

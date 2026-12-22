@@ -9,8 +9,6 @@ import { bytesToB64u, keyHash } from './bytes.js';
 const enc = new TextEncoder();
 
 export const MAX_PER_BOX = 200;
-// The last places are for keys the owner let in (friend sync's list, friends/slots.js): strangers can't take those, however many addresses they have.
-export const KEPT_FOR_FRIENDS = 40;
 export const MAX_WRITES_PER_HOUR = 120;
 export const MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 export const LIST_LIMIT = 50;
@@ -75,14 +73,14 @@ export class Box {
   }
 
   // Keeps a pack and pushes it to every open socket. { id } or { full: true }: no place left, or none for this sender or address today.
-  async put(body, now, sender, address, letIn = false) {
+  async put(body, now, sender, address) {
     const day = Math.floor(now / DAY);
     const marks = await this.marks(day, sender, address); // the only wait: from here to the push nothing comes between
     for (const [mark, most] of marks) {
       if ((this.sql.exec('SELECT n FROM origin WHERE day = ? AND mark = ?', day, mark).toArray()[0]?.n ?? 0) >= most) return { full: true };
     }
     this.sql.exec('DELETE FROM pack WHERE created <= ?', now - MAX_AGE_MS);
-    if (this.sql.exec('SELECT COUNT(*) AS n FROM pack').one().n >= MAX_PER_BOX - (letIn ? 0 : KEPT_FOR_FRIENDS)) return { full: true };
+    if (this.sql.exec('SELECT COUNT(*) AS n FROM pack').one().n >= MAX_PER_BOX) return { full: true };
     for (const [mark] of marks) this.sql.exec('INSERT INTO origin (day, mark, n) VALUES (?, ?, 1) ON CONFLICT(day, mark) DO UPDATE SET n = n + 1', day, mark);
     const { id } = this.sql.exec('INSERT INTO pack (body, created) VALUES (?, ?) RETURNING id', body, now).one();
     for (const ws of this.ctx.getWebSockets()) this.push(ws, { t: 'pack', id, body });
