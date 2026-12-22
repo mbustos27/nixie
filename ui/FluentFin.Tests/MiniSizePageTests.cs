@@ -223,4 +223,13 @@ public sealed class MiniSizePageTests
 		var mini = File.ReadAllText(Find("Controls", "MpvPlayerControls.Mini.cs"));
 		Assert.Contains("e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control)", mini);
 	}
+
+	/// <summary>The mini player hides "Skip this every episode?", so Narrator hears it only once it shows: at once in full, or back from mini.</summary>
+	[Fact]
+	public void TheSkipQuestion_IsReadOnlyWhileItShows()
+	{
+		var changed = Body(File.ReadAllText(Find("Controls", "MpvPlayerControls.Skip.cs")).Replace("\r\n", "\n", StringComparison.Ordinal), "OnSkipPropertyChanged");
+		Assert.Contains("nameof(MpvControlsViewModel.IsMini)", changed);
+		Assert.Contains("IsSuggestionVisible: true, IsMini: false", changed);
+	}
 }
