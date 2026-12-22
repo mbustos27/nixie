@@ -295,6 +295,26 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => new FileStatusStore(file).Load() is { Shares.Count: 0 }); // written with the next step, once it can be
 	}
 
+	/// <summary>Remove marked the request as no longer due and Undo didn't say otherwise: a friend added while the relay was out of reach was never asked.</summary>
+	[Fact]
+	public async Task Undo_of_remove_keeps_the_request_that_had_not_gone_out_yet()
+	{
+		var (sam, bob) = (_w.Make("Sam"), _w.Make("Bob"));
+		await sam.Inbox.SetEnabledAsync(true);
+		await bob.Inbox.SetEnabledAsync(true);
+		_w.Relay.Hook = r => r.Method == HttpMethod.Put ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) : null; // the relay can't take anything now
+		Assert.True((await sam.Inbox.AcceptAsync(sam.Inbox.Ask(bob.Link))).Added);
+		await Task.Delay(200);
+		Assert.Single(sam.Inbox.Book!.Due());
+
+		var page = sam.Page();
+		await page.RemoveFriendCommand.ExecuteAsync(bob.Me.Id);
+		Assert.Empty(sam.Inbox.Book.Due()); // nobody who was removed is asked
+		await page.UndoDismissCommand.ExecuteAsync(null);
+		Assert.Equal(("Bob is back.", "Hasn't added you yet"), (page.Notice, page.Friends.Single().Line));
+		Assert.Single(sam.Inbox.Book.Due()); // due again: it goes out when the inbox next reaches the relay
+	}
+
 	[Fact]
 	public async Task The_inbox_switch_on_the_page_turns_it_on_and_the_add_panel_closes_on_leaving()
 	{
@@ -491,12 +511,27 @@ internal sealed class StatusRelay(Func<DateTimeOffset> now) : HttpMessageHandler
 
 	public IInboxSocket SocketFor(InboxAddress me) => new Socket(this, me);
 
+	/// <summary>Answers in the relay's place when it gives one: a relay that is out, busy, or has no such route.</summary>
+	public Func<HttpRequestMessage, HttpResponseMessage?>? Hook { get; set; }
+
+	/// <summary>Every request as it came, answered by <see cref="Hook"/> or not: who asked, what ("PUT slot"), and of which box.</summary>
+	public ConcurrentQueue<(string Who, string What, string Box)> Seen { get; } = new();
+
+	public int Count(string what, InboxAddress? by = null, InboxAddress? box = null) =>
+		Seen.Count(s => s.What == what && (by is null || s.Who == by.BoxHash) && (box is null || s.Box == box.BoxHash));
+
 	protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
 	{
 		var who = new InboxAddress("x", Base64Url.TryDecode(request.Headers.GetValues("X-Key").Single())!).BoxHash;
 		var part = request.RequestUri!.AbsolutePath.Split('/');
 		var body = request.Content is { } content ? await content.ReadAsStringAsync(ct) : "";
 		_calls.Enqueue((who, part[1] != "box"));
+		Seen.Enqueue((who, $"{request.Method.Method} {part[1]}", part.Length > 2 ? part[2] : ""));
+		if (Hook?.Invoke(request) is { } instead)
+		{
+			return instead;
+		}
+
 		lock (_lock)
 		{
 			switch (request.Method.Method, part[1])

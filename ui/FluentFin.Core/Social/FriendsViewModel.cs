@@ -721,9 +721,9 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 		var book = inbox?.Book;
 		var theirs = book?.Friends().FirstOrDefault(f => f.Id == friendId);
-		var was = theirs is null ? null : book!.LinkOf(theirs);
+		InboxContact? was = null; // the friend whole, as kept until now: an Undo puts back the request that hadn't gone out yet too
 		var name = Friends.FirstOrDefault(f => f.Id == friendId)?.Name ?? theirs?.Name; // before the list follows the removal
-		if (theirs is not null && !await Task.Run(() => book!.Remove(theirs))) // the disk and DPAPI
+		if (theirs is not null && !await Task.Run(() => book!.Remove(theirs, out was))) // the disk and DPAPI
 		{
 			Notice = FriendRequests.NotSavedText;
 			return;
@@ -735,7 +735,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		// taken back from the relay at once; the choice itself is kept for the Undo, and forgotten with it.
 		SetUndo("Undo remove", async () =>
 		{
-			if (theirs is not null && was is { } link && !await Task.Run(() => book!.PutBack(theirs, link)))
+			if (was is { } whole && !await Task.Run(() => book!.PutBack(whole)))
 			{
 				return FriendRequests.NotSavedText;
 			}

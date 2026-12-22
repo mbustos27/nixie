@@ -229,26 +229,32 @@ public sealed class FriendRequests
 	}
 
 	/// <summary>Removes a friend. They aren't told; what they send from then on is dropped, unless they ask to be added again.</summary>
-	public bool Remove(InboxAddress friend)
+	public bool Remove(InboxAddress friend) => Remove(friend, out _);
+
+	/// <summary>1.23: <see cref="Remove(InboxAddress)"/>, with the friend as they were kept until now in <paramref name="was"/>, for <see cref="PutBack"/>; null for someone unknown.</summary>
+	public bool Remove(InboxAddress friend, out InboxContact? was)
 	{
 		lock (_lock)
 		{
-			return Find(friend.PublicKey) is not { } known || Put(known with { Link = InboxLink.Removed, HelloDue = false });
+			was = Find(friend.PublicKey);
+			return was is null || Put(was with { Link = InboxLink.Removed, HelloDue = false });
 		}
 	}
 
-	/// <summary>1.23: Undo of <see cref="Remove"/>: the friend is back as they were (<paramref name="was"/>: waiting or mutual). They were never told, so nothing is sent. False when they aren't a removed one, or it couldn't be saved.</summary>
-	public bool PutBack(InboxAddress friend, InboxLink was)
+	/// <summary>
+	/// 1.23: Undo of <see cref="Remove(InboxAddress, out InboxContact?)"/>: the friend is back as they were, whole: waiting or mutual, and with the
+	/// request that hadn't reached the relay yet still to go out (they were never told of the removal, so nothing else is sent). A hello of
+	/// theirs that came meanwhile still counts as seen. False when they aren't a removed one, or it couldn't be saved.
+	/// </summary>
+	public bool PutBack(InboxContact was)
 	{
 		lock (_lock)
 		{
-			return was is InboxLink.Waiting or InboxLink.Mutual && Find(friend.PublicKey) is { Link: InboxLink.Removed } known
-				&& _saved.Contacts.Count(c => c.Link is InboxLink.Waiting or InboxLink.Mutual) < MaxFriends && Put(known with { Link = was });
+			return was.Link is InboxLink.Waiting or InboxLink.Mutual && Find(was.PublicKey) is { Link: InboxLink.Removed } known
+				&& _saved.Contacts.Count(c => c.Link is InboxLink.Waiting or InboxLink.Mutual) < MaxFriends
+				&& Put(was with { LastHello = known.LastHello > was.LastHello ? known.LastHello : was.LastHello });
 		}
 	}
-
-	/// <summary>1.23: where the add stands with <paramref name="who"/>; null for someone unknown.</summary>
-	public InboxLink? LinkOf(InboxAddress who) => Find(who.PublicKey)?.Link;
 
 	/// <summary>The hellos still to go out. They stay due across a restart until <see cref="HelloSent"/>.</summary>
 	public IReadOnlyList<(InboxAddress To, FriendHello Hello)> Due()
