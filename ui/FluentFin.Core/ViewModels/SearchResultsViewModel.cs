@@ -171,7 +171,7 @@ public partial class SearchResultsViewModel(IJellyfinClient jellyfinClient) : Ob
 		if (ranked.Count == 0)
 		{
 			Clear();
-			return LoadOutcome.Empty($"No results for “{Query}”", "Check the spelling, or try fewer words.");
+			return NoResults(ranked);
 		}
 
 		Kind = Kind is { } k && ranked.GroupOf(k) is not null ? Kind : null;
@@ -245,7 +245,8 @@ public partial class SearchResultsViewModel(IJellyfinClient jellyfinClient) : Ob
 		CollectionNames.NoteBoxSets(ranked.Top is { } best ? found.Prepend(best.Item) : found);
 		if (ranked.Count == 0)
 		{
-			return LoadOutcome.Empty($"No results for “{Query}”", "Check the spelling, or try fewer words.");
+			(SearchNote, SearchNoteHelp) = ("", ""); // said in the message below: the bar is above results, and there are none
+			return NoResults(ranked);
 		}
 
 		var (kind, expanded) = SearchPageMemory.Recall(Query);
@@ -253,6 +254,10 @@ public partial class SearchResultsViewModel(IJellyfinClient jellyfinClient) : Ob
 		Show(expanded);
 		return LoadOutcome.Loaded;
 	}
+
+	// 1.21.1 (R1): no title matched; a kind that isn't a title (people, collections) and couldn't be read is named beside it
+	private LoadOutcome NoResults(RankedResults ranked) =>
+		LoadOutcome.Empty($"No results for “{Query}”", ranked.FailedNote is { } note ? $"Check the spelling, or try fewer words. {note}." : "Check the spelling, or try fewer words.");
 
 	private void Clear()
 	{
