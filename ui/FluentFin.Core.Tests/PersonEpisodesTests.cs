@@ -11,6 +11,7 @@ namespace FluentFin.Core.Tests;
 /// read "in N+ episodes", even shows whose episodes had all come. Now the rest come a page at a time up to
 /// <see cref="PersonItemsViewModel.MaxEpisodes"/>, and only the shows at the cut say "or more".
 /// </summary>
+[Collection(SessionInfoCollection.Name)] // signs a client in, which sets the static SessionInfo
 public sealed class PersonEpisodesTests
 {
 	private static readonly BaseItemDto Person = new() { Id = Guid.Parse("cccccccc-0000-0000-0000-000000000175"), Name = "Sunny Holm", Type = BaseItemDto_Type.Person };

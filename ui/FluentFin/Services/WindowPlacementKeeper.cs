@@ -46,12 +46,41 @@ public static class WindowPlacementKeeper
 	/// Nixie 1.18: the window is the mini player (a small always-on-top Overlapped window): its place is not followed or kept, so a close
 	/// in the mini player keeps the place from before it, and the next start does not open at 480 x 270.
 	/// </summary>
-	public static bool MiniActive { get; set; }
+	public static bool MiniActive { get; private set; }
 
-	/// <summary>The mini player is left: the window's place is followed again (once the restored place has settled).</summary>
+	// the rectangle the window had when it became the mini player (null: it was maximised)
+	private static PixelRect? _beforeMini;
+
+	/// <summary>
+	/// The window is about to become the mini player: its rectangle taken as it is now, then no longer followed. A snapped window's
+	/// rectangle is not in its WINDOWPLACEMENT (that has the one from before the snap).
+	/// </summary>
+	public static void BeginMini()
+	{
+		_beforeMini = Track() && !_maximized ? _normal : null;
+		MiniActive = true;
+	}
+
+	/// <summary>
+	/// The mini player is left and the WINDOWPLACEMENT put back: a snapped window goes back where it was snapped (1.21; it came back at its
+	/// size from before the snap), now and once more after the presenter's own settling. Then the window's place is followed again.
+	/// </summary>
 	public static void EndMini()
 	{
 		MiniActive = false;
+		if (_beforeMini is { } before)
+		{
+			_beforeMini = null;
+			PutBack(before, "the mini player");
+			_window?.DispatcherQueue.TryEnqueue(() =>
+			{
+				if (!MiniActive)
+				{
+					PutBack(before, "the mini player");
+				}
+			});
+		}
+
 		QueueTrack();
 	}
 
@@ -159,8 +188,8 @@ public static class WindowPlacementKeeper
 			if (back && !_maximized && _normal is { } before)
 			{
 				// W-m1: the rectangle it had, now, and once more after the presenter's own settling
-				PutBack(before);
-				_window?.DispatcherQueue.TryEnqueue(() => PutBack(before));
+				PutBack(before, "full screen");
+				_window?.DispatcherQueue.TryEnqueue(() => PutBack(before, "full screen"));
 			}
 		}
 
@@ -219,7 +248,7 @@ public static class WindowPlacementKeeper
 		return true;
 	}
 
-	private static void PutBack(PixelRect before)
+	private static void PutBack(PixelRect before, string from)
 	{
 		if (_hwnd == 0 || App.IsClosing || Rect() is not { } now)
 		{
@@ -231,7 +260,7 @@ public static class WindowPlacementKeeper
 		if (WindowPlacementPolicy.AfterFullScreen(before, wasMaximized: false, now, normal, there) is { } to)
 		{
 			SetWindowPos(_hwnd, 0, to.X, to.Y, to.Width, to.Height, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-			_log?.LogInformation("[window] back from full screen at {Rect} (the presenter put it at {Now})", to, now);
+			_log?.LogInformation("[window] back from {From} at {Rect} (the presenter put it at {Now})", from, to, now);
 		}
 	}
 
@@ -322,6 +351,9 @@ public static class WindowPlacementKeeper
 	private static PixelRect? Rect() => _hwnd != 0 && GetWindowRect(_hwnd, out var r) ? ToRect(r) : null;
 
 	private static PixelRect ToRect(RECT r) => new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+
+	/// <summary>Nixie 1.21: the monitor (its device name) a window is mostly on now; the mini player keeps a size and a place for each.</summary>
+	public static string MonitorKeyOf(nint hwnd) => hwnd == 0 ? "" : Describe(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST))?.Device ?? "";
 
 	/// <summary>The PC's monitors now.</summary>
 	public static List<ScreenMonitor> Monitors()

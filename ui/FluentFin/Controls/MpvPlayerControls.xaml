@@ -297,6 +297,13 @@
             TargetType="FlyoutPresenter">
             <Setter Property="Padding" Value="12" />
         </Style>
+        <!--  1.21: Audio and subtitles is 524 wide with both columns; at the platform's 456 the delay's Reset was cut off  -->
+        <Style
+            x:Key="PlayerTracksFlyoutPresenter"
+            BasedOn="{StaticResource PlayerFlyoutPresenter}"
+            TargetType="FlyoutPresenter">
+            <Setter Property="MaxWidth" Value="552" />
+        </Style>
         </ResourceDictionary>
     </UserControl.Resources>
 
@@ -1197,7 +1204,7 @@
                             <Flyout
                                 x:Name="TracksMenu"
                                 Closed="OnMenuClosed"
-                                FlyoutPresenterStyle="{StaticResource PlayerFlyoutPresenter}"
+                                FlyoutPresenterStyle="{StaticResource PlayerTracksFlyoutPresenter}"
                                 Opened="OnTracksMenuOpened"
                                 Opening="OnTracksMenuOpening"
                                 Placement="TopEdgeAlignedRight">
@@ -1338,10 +1345,20 @@
                                                     AutomationProperties.HelpText="Subtitles back in time with the picture"
                                                     Click="OnSubtitleDelayReset"
                                                     Content="Reset delay"
-                                                    IsEnabled="{x:Bind NotZero(Controls.SubtitleDelay), Mode=OneWay}"
+                                                    IsEnabled="{x:Bind Controls.HasSubtitleTiming, Mode=OneWay}"
                                                     ToolTipService.ToolTip="No delay" />
                                             </Grid>
                                         </StackPanel>
+                                        <!--  Nixie 1.21: the panel that works the delay out, and finds other subtitles  -->
+                                        <Button
+                                            x:Name="SubtitleToolsButton"
+                                            MinHeight="32"
+                                            HorizontalAlignment="Stretch"
+                                            AutomationProperties.HelpText="Sync subtitles by ear, or find others"
+                                            AutomationProperties.Name="Subtitle tools"
+                                            Click="OnSubtitleToolsClick"
+                                            Content="Subtitle tools"
+                                            Visibility="{x:Bind VisibleIf(Controls.HasSubtitleTools), Mode=OneWay}" />
                                     </StackPanel>
                                 </Grid>
                             </Flyout>
@@ -1423,6 +1440,8 @@
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
             <Button
                 x:Name="MiniPlayPauseButton"
@@ -1445,9 +1464,32 @@
                 SmallChange="5"
                 StepFrequency="1"
                 ValueChanged="OnMiniSeekChanged" />
+            <!--  Nixie 1.21: the time beside the seek slider from 440 epx wide up (it never wraps or runs into the buttons: it is trimmed)  -->
+            <TextBlock
+                x:Name="MiniTime"
+                Grid.Column="2"
+                MaxWidth="112"
+                MaxLines="1"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource PlayerGlassForeground}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextTrimming="CharacterEllipsis"
+                Visibility="Collapsed" />
+            <!--  Nixie 1.21: the size: the next of Small, Medium, Large and the last size dragged to (T); the bar's four buttons always fit (240 epx is the least)  -->
+            <Button
+                x:Name="MiniSizeButton"
+                Grid.Column="3"
+                AllowFocusOnInteraction="False"
+                AutomationProperties.AcceleratorKey="T"
+                AutomationProperties.Name="Mini player size"
+                Click="OnMiniSizeClick"
+                Style="{StaticResource PlayerButton}"
+                ToolTipService.ToolTip="Mini player size (T)">
+                <FontIcon FontSize="18" Glyph="&#xE744;" />
+            </Button>
             <Button
                 x:Name="MiniRestoreButton"
-                Grid.Column="2"
+                Grid.Column="4"
                 AllowFocusOnInteraction="False"
                 AutomationProperties.AcceleratorKey="P"
                 AutomationProperties.Name="Back to full"
@@ -1458,7 +1500,7 @@
             </Button>
             <Button
                 x:Name="MiniCloseButton"
-                Grid.Column="3"
+                Grid.Column="5"
                 AllowFocusOnInteraction="False"
                 AutomationProperties.Name="Close and go back"
                 Click="OnMiniCloseClick"
@@ -1469,6 +1511,8 @@
         </Grid>
 
         <controls:PlaybackStatsPanel x:Name="StatsPanel" Controls="{x:Bind Controls, Mode=OneWay}" />
+        <!--  Nixie 1.21: Subtitle tools, in the same place (one of the two is open at a time)  -->
+        <controls:SubtitleToolsPanel x:Name="SubtitleTools" Controls="{x:Bind Controls, Mode=OneWay}" />
         <!--  end 1.6 player  -->
 
         <!--

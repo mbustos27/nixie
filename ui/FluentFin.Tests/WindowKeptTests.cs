@@ -44,8 +44,9 @@ public sealed class WindowKeptTests
 		Assert.Matches(new Regex(@"Helpers\.ScaleWatch\.Attach\(this, \(\) =>\s*\{\s*QueueRelayout\(\);\s*QueuePassthrough\(\);\s*\}\);"), bar);
 		var theatre = Read("Controls", "TrailerTheater.cs");
 		Assert.Contains("Helpers.ScaleWatch.Attach(this, KeepCaptionOff);", theatre);
-		// 1.18: the mini player's drag area is set again on a scale change
-		Assert.Matches(new Regex(@"Helpers\.ScaleWatch\.Attach\(this, \(\) =>\s*\{\s*if \(_miniOn\)\s*\{\s*SetMiniDragRegion\(\);"), Read("Views", "VideoPlayerPage.xaml.cs"));
+		// 1.18: the mini player's drag area is set again on a scale change (1.21: MiniScaleChanged does it, and re-fits the size from its width in epx)
+		Assert.Matches(new Regex(@"Helpers\.ScaleWatch\.Attach\(this, \(\) =>\s*\{\s*MiniScaleChanged\(\);"), Read("Views", "VideoPlayerPage.xaml.cs"));
+		Assert.Matches(new Regex(@"private void MiniScaleChanged\(\)\s*\{\s*if \(_miniOn\)\s*\{\s*SetMiniDragRegion\(\);"), Read("Views", "VideoPlayerPage.MiniPlayer.cs"));
 	}
 
 	/// <summary>W-M1: no maximise at every start; the saved place before the window first shows, followed once it does.</summary>

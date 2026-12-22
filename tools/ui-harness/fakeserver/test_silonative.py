@@ -969,7 +969,7 @@ class PlaybackTests(Native):
             b.update(playback_attempt_id=attempt, replan_request_id=str(uuid.uuid4()),
                      failed_plan_id=plan["plan_id"], plan_attempt_id=str(uuid.uuid4()), plan_attempt_key=plan["plan_attempt_key"],
                      attempted_plan_keys=[plan["plan_attempt_key"]], attempt_count=1, position_seconds=200.0,
-                     selected_tracks={"audio": {"id": "file:%s:audio:1" % self.fid, "index": 1}, "subtitle": {"id": "x", "index": 2}},
+                     selected_tracks={"audio": {"id": "file:%s:audio:1" % self.fid, "index": 1}, "subtitle": {"id": "x", "index": 0}},
                      operation="track_change")
             b.update(extra)
             return b
@@ -979,7 +979,7 @@ class PlaybackTests(Native):
         p2 = new["playback_plan"]
         self.assertEqual(sid, new["session_id"])
         self.assertNotEqual((plan["plan_id"], plan["stream"]["url"]), (p2["plan_id"], p2["stream"]["url"]))
-        self.assertEqual((1, 2, "sidecar"), (p2["selected_tracks"]["audio"]["index"], p2["selected_tracks"]["subtitle"]["index"], p2["subtitle"]["mode"]))
+        self.assertEqual((1, 0, "sidecar"), (p2["selected_tracks"]["audio"]["index"], p2["selected_tracks"]["subtitle"]["index"], p2["subtitle"]["mode"]))
         self.assertEqual(200.0, p2["timeline"]["player_start_seconds"])
         self.assertEqual(new, self.call("/api/v2/playback/%s/replan" % sid, "POST", first, token=self.tok, headers=MAIN)[1])   # replayed
         self.problem(self.call("/api/v2/playback/%s/replan" % sid, "POST", dict(first, position_seconds=1.0), token=self.tok, headers=MAIN),
@@ -1204,13 +1204,15 @@ class PlaybackTests(Native):
     def test_subtitles_by_the_plans_inventory(self):
         d = self.start()
         inv = d["playback_plan"]["subtitle"]["inventory"]
-        self.assertEqual(["embedded", "embedded", "external"], [x["source"] for x in inv])
-        status, vtt, hdrs = self.media(inv[0]["url"])
+        # Silo's combined order: the external file first (docs/SILO-PLAYBACK.md); each link gives its own track
+        self.assertEqual(["external", "embedded", "embedded"], [x["source"] for x in inv])
+        status, vtt, hdrs = self.media(inv[1]["url"])
         self.assertEqual((200, "text/vtt"), (status, hdrs["content-type"]))
         self.assertTrue(vtt.startswith(b"WEBVTT"))
-        ext = self.media(inv[2]["url"])[1]
+        self.assertIn(b"[English]", vtt)
+        ext = self.media(inv[0]["url"])[1]
         self.assertIn(b"Francais", ext)
-        srt = self.media(inv[2]["url"].replace("/2.vtt?", "/2.srt?"))
+        srt = self.media(inv[0]["url"].replace("/0.vtt?", "/0.srt?"))
         self.assertEqual("application/x-subrip", srt[2]["content-type"])
         self.problem(self.media(inv[0]["url"].replace("/0.vtt?", "/9.vtt?")), 404, "not_found")
         st = inv[0]["url"].split("st=")[1]

@@ -134,10 +134,10 @@ public sealed class OutsideCollectionsPageTests : IDisposable
 		Assert.DoesNotContain(vm.Rows, r => r.Kind == SmartCollectionKind.Award);
 
 		OutsideListsSnapshot.Shared = Awards();
-		Assert.True(await Eventually(() => vm.Rows.Any(r => r.Kind == SmartCollectionKind.Award)));
+		Assert.True(await Eventually(() => RowsNow(vm).Any(r => r.Kind == SmartCollectionKind.Award)));
 
 		OutsideListsSnapshot.Shared = OutsideListsSnapshot.Empty;
-		Assert.True(await Eventually(() => vm.Rows.All(r => r.Kind != SmartCollectionKind.Award)));
+		Assert.True(await Eventually(() => RowsNow(vm).All(r => r.Kind != SmartCollectionKind.Award)));
 
 		// left: the page no longer follows the lists
 		await vm.OnNavigatedFrom();
@@ -169,14 +169,36 @@ public sealed class OutsideCollectionsPageTests : IDisposable
 		first.PropertyChanged += (_, e) => told.Add(e.PropertyName);
 
 		OutsideListsSnapshot.Shared = Awards();
-		Assert.True(await Eventually(() => vm.Rows.Any(r => r.Kind == SmartCollectionKind.Award)));
+		Assert.True(await Eventually(() => RowsNow(vm).Any(r => r.Kind == SmartCollectionKind.Award)));
 
-		Assert.Same(first, vm.Rows.FirstOrDefault(r => r.HasHeading)); // the same row: the keyboard, the scroll and the offer stay
+		Assert.Same(first, RowsNow(vm).FirstOrDefault(r => r.HasHeading)); // the same row: the keyboard, the scroll and the offer stay
 		Assert.Contains("Wikidata's awards and genres", first.Source, StringComparison.Ordinal);
 		Assert.True(first.OffersTrending);
 		Assert.Contains(nameof(CollectionsRow.Source), told); // and the page's line follows (x:Bind OneWay)
 		Assert.Contains(nameof(CollectionsRow.HasSource), told);
 		await vm.OnNavigatedFrom();
+	}
+
+	/// <summary>The rows as they are now. The page fills them on another thread here (in the app, on the window's): a read cut into starts again.</summary>
+	private static List<CollectionsRow> RowsNow(CollectionsViewModel vm)
+	{
+		while (true)
+		{
+			var rows = new List<CollectionsRow>();
+			try
+			{
+				foreach (var row in vm.Rows)
+				{
+					rows.Add(row);
+				}
+
+				return rows;
+			}
+			catch (InvalidOperationException)
+			{
+				Thread.Yield(); // "Collection was modified"
+			}
+		}
 	}
 
 	private static async Task<bool> Eventually(Func<bool> condition)

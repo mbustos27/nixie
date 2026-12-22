@@ -111,6 +111,8 @@ internal static class SiloJson
 			: double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d is >= long.MinValue and <= long.MaxValue ? (long)d : null
 			: null;
 
+	public static string? Text(JsonNode? node) => node is JsonValue v && v.GetValueKind() == JsonValueKind.String ? v.GetValue<string>() : null;
+
 	public static int? Int(JsonNode? node) => Long(node) is { } n && n is >= int.MinValue and <= int.MaxValue ? (int)n : null;
 }
 
@@ -394,7 +396,7 @@ public static class SiloPlayPlans
 	private static readonly HashSet<string> s_bitmaps = new(["pgs", "pgssub", "hdmv_pgs_subtitle", "dvdsub", "dvd_subtitle", "dvbsub", "dvb_subtitle", "xsub", "vobsub"], StringComparer.OrdinalIgnoreCase);
 
 	/// <summary>A picture-based subtitle codec (no text to restyle).</summary>
-	private static bool IsBitmap(string? codec) => codec is not null && s_bitmaps.Contains(codec);
+	internal static bool IsBitmap(string? codec) => codec is not null && s_bitmaps.Contains(codec);
 
 	private static string? Str(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 

@@ -208,7 +208,17 @@ public static partial class BridgeCommands
 	public static JsonObject Speed(double speed) => new() { ["speed"] = PlaybackSpeeds.Clamp(speed) };
 
 	/// <summary>1.2.0: <c>set_subtitle_delay</c>, in tenths of a second within ±30 s (<see cref="SubtitleDelays"/>).</summary>
-	public static JsonObject SubtitleDelay(double seconds) => new() { ["seconds"] = SubtitleDelays.Clamp(seconds) };
+	/// <param name="scale">1.21: what the file's times are multiplied by first (a file made for another frame rate); left out when 1.</param>
+	public static JsonObject SubtitleDelay(double seconds, double scale = 1)
+	{
+		var args = new JsonObject { ["seconds"] = SubtitleDelays.Clamp(seconds) };
+		if (scale != 1)
+		{
+			args["scale"] = scale;
+		}
+
+		return args;
+	}
 
 	public static JsonObject Mute(bool muted) => new() { ["muted"] = muted };
 

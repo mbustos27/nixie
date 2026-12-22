@@ -165,6 +165,24 @@ public partial class JellyfinClient
 		}
 	}
 
+	public async Task<string?> GetSubtitleText(SubtitleTextAsk ask, CancellationToken cancellationToken = default)
+	{
+		var source = string.IsNullOrEmpty(ask.MediaSourceId) ? ask.ItemId.ToString("N") : ask.MediaSourceId;
+		using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		patience.CancelAfter(SubtitleText.Patience);
+		try
+		{
+			// always SubRip: the server converts what the file has (SubStation, WebVTT)
+			await using var stream = await _jellyfinApiClient.Videos[ask.ItemId][source].Subtitles[ask.Index].StreamWithRouteFormat("srt").GetAsync(cancellationToken: patience.Token);
+			return stream is null ? null : await SubtitleText.ReadAsync(stream, patience.Token);
+		}
+		catch (Exception ex)
+		{
+			logger.LogInformation("The text of subtitle {Index} of {ItemId} couldn't be read ({Error})", ask.Index, ask.ItemId, ex.GetType().Name);
+			return null;
+		}
+	}
+
 	// Nixie 1.2.0 (admin): the deletes say whether the server did it (the dialogs drop the row only then)
 	public async Task<bool> DeleteSubtitle(BaseItemDto dto, MediaStream stream)
 	{

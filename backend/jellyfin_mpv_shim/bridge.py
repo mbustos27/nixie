@@ -1172,6 +1172,8 @@ class Bridge:
         self.snapper = skip_snap.Snapper()
         #: fluentfin-mpv: who draws the player controls (``set_controls``).
         self.controls = bridge_controls.UiControls()
+        #: 1.21: mpv's ``sub-speed`` was set for a frame rate.
+        self._subtitle_scaled = False
         #: fluentfin-mpv: ``(mpv handle, skip text, next flag)`` last
         #: written to ``user-data/fluentfin/skip`` and ``/next`` for the
         #: bar's Skip and Next buttons (`_push_offer`).
@@ -3940,9 +3942,19 @@ class Bridge:
     def cmd_set_subtitle_delay(self, args):
         """1.2.0: mpv's ``sub-delay`` in seconds, written now and
         kept by mpv like the speed (the UI sends 0 for each new item).
-        Always succeeds once connected."""
+        Always succeeds once connected.
+
+        1.21: ``scale`` is mpv's ``sub-speed``: a line the file has at t is
+        shown at t * scale + seconds, so a file made for another frame rate
+        stays right to the end with no further command. Written only once
+        one was asked for, so a plain delay leaves the user's own mpv.conf
+        ``sub-speed`` alone."""
         self._require_player()
         seconds = proto.validate_subtitle_delay(args)
+        scale = proto.validate_subtitle_scale(args)
+        if scale != 1.0 or self._subtitle_scaled:
+            self._subtitle_scaled = scale != 1.0
+            self._mpv_write(lambda p: setattr(p, "sub_speed", scale))
         self._mpv_write(lambda p: setattr(p, "sub_delay", seconds))
         return {}
 

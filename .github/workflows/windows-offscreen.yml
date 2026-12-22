@@ -1,0 +1,111 @@
+# Runs the real app off-screen (tools/ui-harness, a private desktop) in the four themes against the fake server, on a GitHub
+# Windows runner: today the player's Subtitle tools. Its pictures are the workflow's artifact, and also in the log as base64
+# JPEGs, for a reader who can read logs but not download artifacts. The fake server's library is all they show.
+name: Windows off-screen
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["claude/**"]
+    paths:
+      - ui/FluentFin/Controls/SubtitleTools*
+      - ui/FluentFin.Core/Mpv/MpvControlsViewModel.SubtitleTools.cs
+      - tools/ui-harness/offscreen/then-121-subsync.ps1
+      - .github/workflows/windows-offscreen.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-offscreen-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  LIBMPV_FROM: "1.20.0"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  subtitle-tools:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: libmpv from the last release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $name = "Nixie-$env:LIBMPV_FROM-win-x64.zip"
+          $dir = "$env:RUNNER_TEMP\last"; New-Item -ItemType Directory $dir | Out-Null
+          gh release download "v$env:LIBMPV_FROM" -R $env:GITHUB_REPOSITORY -p $name -p "$name.sha256" -D $dir
+          if ($LASTEXITCODE) { throw 'no release zip' }
+          $want = ((Get-Content "$dir\$name.sha256") -split ' ')[0]
+          if ((Get-FileHash "$dir\$name").Hash -ne $want) { throw 'the release zip does not match its .sha256' }
+          Expand-Archive "$dir\$name" "$dir\x"
+          "LIBMPV_DIR=$dir\x\Nixie-$env:LIBMPV_FROM-win-x64\app\libmpv" >> $env:GITHUB_ENV
+      - name: mpv and the harness's Python
+        shell: pwsh
+        run: |
+          winget install --id mpv-player.mpv-CI.MSVC -e --accept-source-agreements --accept-package-agreements --disable-interactivity
+          py -3 -m venv "$env:RUNNER_TEMP\venv"
+          & "$env:RUNNER_TEMP\venv\Scripts\python.exe" -m pip install --quiet -e "backend[all]"
+      - name: Build the app
+        shell: pwsh
+        run: dotnet build ui\FluentFin.sln -c Debug -p:Platform=x64 "-p:LibmpvDir=$env:LIBMPV_DIR" -v:minimal -nologo
+      - name: Subtitle tools, in four themes and on Silo
+        shell: powershell
+        run: |
+          # the runner's own TEMP is a short 8.3 name (RUNNER~1), which the tools compare with the long one
+          $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
+          $exe = (Get-ChildItem ui\FluentFin\bin\x64\Debug -Recurse -Filter Nixie.exe | Select-Object -First 1).FullName
+          $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
+          $env:FAKESERVER_SUBTITLE_SEARCH = '1'
+          $bad = 0
+          foreach ($run in 'Classic', 'DriveIn', 'Cinematic', 'Editorial', 'Silo') {
+            $out = "$env:RUNNER_TEMP\runs\$run"
+            $env:NIXIE_LAYOUT = if ($run -eq 'Silo') { 'Classic' } else { $run }
+            $env:NIXIE_FAKE_PROFILE = if ($run -eq 'Silo') { 'silo-native' } else { $null }
+            $more = @{ Script = 'season,play' }
+            if ($run -eq 'Silo') { $more = @{ Script = 'wait:1'; Before = 'tools\gate\checks\2-silo111-add.ps1' } }
+            Write-Host "::group::$run"
+            $global:LASTEXITCODE = 0
+            try {
+              .\tools\ui-harness\run-offscreen.ps1 -Exe $exe -DataDir "$env:RUNNER_TEMP\data\$run" -Out $out -Python $py -NoA11y -Then tools\ui-harness\offscreen\then-121-subsync.ps1 @more
+              if ($LASTEXITCODE) { $bad++ }
+            }
+            catch { Write-Host "$_"; $bad++ }
+            Write-Host "::endgroup::"
+            if (Test-Path "$out\drive.log") { Get-Content "$out\drive.log" | Where-Object { $_ -match '121 |FAIL|error|threw' } }
+          }
+          "runs that failed: $bad"
+          exit $bad
+      - name: Pictures, in the log
+        if: ${{ !cancelled() }}
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $codec = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object MimeType -eq 'image/jpeg'
+          $q = New-Object Drawing.Imaging.EncoderParameters 1
+          $q.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), 72L
+          foreach ($f in Get-ChildItem "$env:RUNNER_TEMP\runs\*\shots\*121-*.png") {
+            $from = [Drawing.Image]::FromFile($f.FullName)
+            $w = [Math]::Min(1600, $from.Width); $h = [int]($from.Height * $w / $from.Width)
+            $to = New-Object Drawing.Bitmap $from, $w, $h
+            $m = New-Object IO.MemoryStream
+            $to.Save($m, $codec, $q)
+            "PICTURE $($f.BaseName)"
+            $text = [Convert]::ToBase64String($m.ToArray())
+            for ($i = 0; $i -lt $text.Length; $i += 4000) { "B64 " + $text.Substring($i, [Math]::Min(4000, $text.Length - $i)) }
+            "END $($f.BaseName)"
+          }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: offscreen
+          path: |
+            ${{ runner.temp }}/runs/**/*.png
+            ${{ runner.temp }}/runs/**/*.log
+            ${{ runner.temp }}/runs/**/result.json

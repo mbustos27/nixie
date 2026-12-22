@@ -101,6 +101,22 @@ public static class HarnessPointer
 		/// logs "[harness] preview: ..." (the time, the picture, its opacity, the corner radius, the box in the player). 15, after habits' 13.
 		/// </summary>
 		Preview = 15,
+
+		/// <summary>
+		/// Nixie 1.21: a scripted drag of the mini player's bottom-right corner (<see cref="HarnessMini"/>): the high word is how many
+		/// pixels wider (negative: narrower), it lasts 2 seconds. No point needed. Logs
+		/// "[harness] minidrag: ...". 16, after Preview's 15.
+		/// </summary>
+		MiniDrag = 16,
+
+		/// <summary>Nixie 1.21: Ctrl and the wheel over the mini player: the high word is the notches (signed, negative: smaller). No point needed.</summary>
+		MiniWheel = 17,
+
+		/// <summary>Nixie 1.21: the mini player moved sideways by the high word (signed pixels) and dropped (snap, place kept), as a caption drag ends. No point needed.</summary>
+		MiniNudge = 18,
+
+		/// <summary>Nixie 1.21: a video of another shape arrives: the high word is the aspect times 10000 (17778 is 16:9, 23900 is 2.39). No point needed.</summary>
+		MiniAspect = 19,
 	}
 
 	/// <summary>devlogs: the name <see cref="Kind.Block"/>'s work runs under (the <c>[freeze]</c> line's "UI work").</summary>
@@ -199,6 +215,31 @@ public static class HarnessPointer
 			{
 				Log().LogInformation("[harness] the UI thread kept busy for {Ms} ms", high);
 				UiDispatch.Run(BlockWork, () => Thread.Sleep(Math.Clamp(high, 0, 30_000)));
+				return;
+			}
+
+			// Nixie 1.21: the mini player's scripted drag (2 seconds) and wheel (no point)
+			if (kind is Kind.MiniDrag)
+			{
+				HarnessMini.Drag?.Invoke(high, 2000);
+				return;
+			}
+
+			if (kind is Kind.MiniWheel)
+			{
+				HarnessMini.Wheel?.Invoke(high);
+				return;
+			}
+
+			if (kind is Kind.MiniNudge)
+			{
+				HarnessMini.Nudge?.Invoke(high);
+				return;
+			}
+
+			if (kind is Kind.MiniAspect)
+			{
+				HarnessMini.Aspect?.Invoke(high / 10000.0);
 				return;
 			}
 

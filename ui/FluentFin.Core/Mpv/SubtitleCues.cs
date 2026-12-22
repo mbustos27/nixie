@@ -8,7 +8,7 @@ namespace FluentFin.Core.Mpv;
 public sealed record SubtitleCue(double Start, double End, string Text);
 
 /// <summary>
-/// Nixie 1.16.x (Silo, "subtitle tools"): the lines of a SubRip or WebVTT subtitle, so the viewer can pick the line they just heard
+/// Nixie 1.16.x (Silo, "subtitle tools"): the lines of a SubRip, WebVTT or (1.21) SubStation subtitle, so the viewer can pick the line they just heard
 /// (<see cref="SubtitleSync.FromLine"/>). Text in, lines out: no file and no server here. Anything that isn't a timed line is passed over.
 /// </summary>
 public static partial class SubtitleCues
@@ -22,6 +22,12 @@ public static partial class SubtitleCues
 		{
 			if (Timing().Match(lines[i]) is not { Success: true } timing)
 			{
+				// 1.21: SubStation Alpha, a line to a cue: "Dialogue: 0,0:01:02.34,0:01:04.00,Default,,0,0,0,,Hello\Nthere"
+				if (Dialogue().Match(lines[i]) is { Success: true } ass)
+				{
+					Add(Seconds(ass, 1), Seconds(ass, 5), ass.Groups[9].Value.Replace("\\N", " ").Replace("\\n", " ").Replace("\\h", " "));
+				}
+
 				continue;
 			}
 
@@ -42,16 +48,19 @@ public static partial class SubtitleCues
 				words.Add(lines[++i].Trim());
 			}
 
-			var start = Seconds(timing, 1);
-			var end = Seconds(timing, 5);
-			var said = WebUtility.HtmlDecode(Markup().Replace(string.Join(' ', words), "")).Trim();
+			Add(Seconds(timing, 1), Seconds(timing, 5), string.Join(' ', words));
+		}
+
+		return [.. cues.OrderBy(c => c.Start)];
+
+		void Add(double start, double end, string words)
+		{
+			var said = WebUtility.HtmlDecode(Markup().Replace(words, "")).Trim();
 			if (said.Length > 0 && end >= start)
 			{
 				cues.Add(new SubtitleCue(start, end, said));
 			}
 		}
-
-		return [.. cues.OrderBy(c => c.Start)];
 	}
 
 	/// <summary>
@@ -74,6 +83,10 @@ public static partial class SubtitleCues
 	// SubRip "00:01:02,345 --> 00:01:04,000"; WebVTT "01:02.345 --> 01:04.000 line:90%"
 	[GeneratedRegex(@"^\s*(?:([0-9]{1,3}):)?([0-9]{1,2}):([0-9]{2})[,.]([0-9]{1,3})\s*-->\s*(?:([0-9]{1,3}):)?([0-9]{1,2}):([0-9]{2})[,.]([0-9]{1,3})(?:\s|$)")]
 	private static partial Regex Timing();
+
+	// the first field is a layer (or "Marked=0"), then start and end, then six fields before the words, which may hold commas
+	[GeneratedRegex(@"^Dialogue:[^,]*,\s*([0-9]{1,3}):([0-9]{1,2}):([0-9]{2})\.([0-9]{1,3})\s*,\s*([0-9]{1,3}):([0-9]{1,2}):([0-9]{2})\.([0-9]{1,3})\s*,(?:[^,]*,){6}(.*)$")]
+	private static partial Regex Dialogue();
 
 	// <i>, </font>, <c.yellow>, <00:01:02.000>, and SubRip's borrowed {\an8}
 	[GeneratedRegex(@"<(?:/?[A-Za-z]|[0-9])[^<>]*>|\{\\[^{}]*\}")]

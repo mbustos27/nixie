@@ -1,5 +1,14 @@
 # Nixie roadmap
 
+Updated 2026-12-21, 7:34 PM PT: **Subtitle tools are in the player** (for 1.21; no release, no tag). The engine merged at 1:36 PM now has its screen.
+
+- **Sync by ear:** press "I hear it" and "I see it" on the same line, or pick the line just heard from the track's own text, on Silo and Jellyfin.
+- **Drift:** two lines at least 10 minutes apart tell a plain delay from a file made for another frame rate (23.976, 24, 25). The backend then sets mpv's `sub-speed` once, and the subtitles hold to the end.
+- **Search:** Jellyfin only, best match first. Silo shows "Not available on Silo".
+- **Checked on GitHub's Windows runner:** the Core, UI and backend bridge tests, and Nixie itself off-screen in the four themes and on the fake Silo server: sync by a picked line, Reset, search, Esc, the keyboard.
+- **Also fixed:** the Audio and subtitles menu cut off its size and delay Resets.
+- **Not checked:** a real server, a real file that drifts, the basics gate on a PC. **TV pair: not built.**
+
 Updated 2026-12-21, 6:44 PM PT: **Check speed and your Silo profile's settings are in Settings > Playback** (for 1.21; not released).
 
 - **Check speed:** up to 12 seconds, then a suggested quality. Nothing changes until you press Use at home or Use away. Nixie knows of no speed route on Silo, so it reads small pictures again; a fast connection can read low, and the card says so.

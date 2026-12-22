@@ -406,6 +406,9 @@ def validate_controls(args):
 # section 4 ``set_speed``, ``set_subtitle_delay``).
 SPEED_RANGE = (0.5, 2.0)
 SUBTITLE_DELAY_LIMIT = 30.0
+# 1.21: a subtitle file made for another frame rate (25 fps over 23.976 is
+# the widest pair, 1.043).
+SUBTITLE_SCALE_RANGE = (0.9, 1.1)
 
 
 def get_number_between(args, key, minimum, maximum):
@@ -426,6 +429,14 @@ def validate_subtitle_delay(args):
     """``set_subtitle_delay`` args -> mpv's ``sub-delay`` in seconds."""
     return get_number_between(args, "seconds", -SUBTITLE_DELAY_LIMIT,
                               SUBTITLE_DELAY_LIMIT)
+
+
+def validate_subtitle_scale(args):
+    """1.21: ``set_subtitle_delay``'s ``scale`` -> mpv's ``sub-speed``; 1.0
+    when left out or null."""
+    if args.get("scale") is None:
+        return 1.0
+    return get_number_between(args, "scale", *SUBTITLE_SCALE_RANGE)
 
 
 def validate_skip_options(args):

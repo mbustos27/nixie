@@ -113,7 +113,7 @@ public sealed class PlayerButtonReviewTests
 		Assert.Equal("Later", (string?)Button(doc, "SubtitleLaterButton").Attribute("Content"));
 		var reset = Button(doc, "SubtitleDelayReset");
 		Assert.Equal("Reset delay", (string?)reset.Attribute("Content"));
-		Assert.Equal("{x:Bind NotZero(Controls.SubtitleDelay), Mode=OneWay}", (string?)reset.Attribute("IsEnabled"));
+		Assert.Equal("{x:Bind Controls.HasSubtitleTiming, Mode=OneWay}", (string?)reset.Attribute("IsEnabled"));
 	}
 
 	private const string Item = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeee1";

@@ -253,6 +253,8 @@ public sealed class ServerClient : IJellyfinClient, IJournalServer
 
 	public Task DownloadSubtitle(BaseItemDto dto, RemoteSubtitleInfo info) => _active.DownloadSubtitle(dto, info);
 
+	public Task<string?> GetSubtitleText(SubtitleTextAsk ask, CancellationToken cancellationToken = default) => _active.GetSubtitleText(ask, cancellationToken);
+
 	public Task<bool> DeleteSubtitle(BaseItemDto dto, MediaStream stream) => _active.DeleteSubtitle(dto, stream);
 
 	public Task RefreshMetadata(Guid id, RefreshMetadataInfo info) => _active.RefreshMetadata(id, info);

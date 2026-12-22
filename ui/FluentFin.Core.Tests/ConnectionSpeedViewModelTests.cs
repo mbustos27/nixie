@@ -9,6 +9,7 @@ using Moq;
 namespace FluentFin.Core.Tests;
 
 /// <summary>Nixie 1.21: Settings &gt; Playback's connection-speed check: what it shows, that nothing changes by itself, and what it reads.</summary>
+[Collection(TimedAloneCollection.Name)] // a read over 250 ms counts as slow: not beside a hundred other classes
 public sealed class ConnectionSpeedViewModelTests
 {
 	private readonly Mock<ISettings> _settings = new();
@@ -116,7 +117,7 @@ public sealed class ConnectionSpeedViewModelTests
 		await ConnectionProbe.MeasureAsync(new Probe(async (bytes, came, ct) =>
 		{
 			asked.Add(bytes);
-			await Task.Delay(60, ct);
+			await Task.Delay(10, ct);
 			came((int)bytes);
 		}));
 		Assert.Equal([1L << 20, 4L << 20, 16L << 20, 32L << 20], asked); // 53 MB in all: what the card says

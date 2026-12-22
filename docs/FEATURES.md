@@ -58,8 +58,9 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **"Still watching?"** (1.15): after 3 episodes in a row, or 2.5 hours without a press, Nixie asks before the next
     episode. **Ask if I'm still watching** turns it off.
   - **Mini player** (1.18): **P**, or **Mini player** beside Full screen, makes the video a small window that stays on top of
-    your other apps. Drag it by its top edge; it keeps its 16:9 shape. Esc, B, P, F or **Back to full** bring the big window
-    back as it was.
+    your other apps. Drag it by its top edge, or drag any side to resize it (1.21); it keeps the video's shape. **T** goes through
+    Small, Medium, Large and your own size, and **Settings → Playback → Mini player size** picks the one it opens at. Esc, B, P, F
+    or **Back to full** bring the big window back as it was.
   - **Chapters** (1.18), from Jellyfin or Silo: Drive-in's seek bar has a bulb for each, lit once you pass it, and Editorial
     lists them while the video is paused (click or Enter to jump).
 - **What's new** (1.21).
@@ -189,6 +190,15 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   full screen, and auto-hide. This mode needs libmpv: the release includes it, and a source build needs it in
   `vendor\libmpv` (see `vendor/libmpv/VENDORED.md`). When libmpv cannot load, Nixie falls back to mpv's controls and
   says so.
+  - **Subtitle tools** (1.21): Audio and subtitles → Subtitle tools opens a panel over the video.
+    - **Sync:** press "I hear it" as a line is said and "I see it" as the same line shows, in either order; or press
+      "I hear it" and pick the line from the list. Reset timing takes it back.
+    - **A file that drifts:** sync two lines 10 minutes or more apart. When the file was made for another frame rate
+      (23.976, 24 or 25), the subtitles follow the video to the end.
+    - **Find other subtitles:** the server's own search, best match first. A Jellyfin account needs leave to manage
+      subtitles; on Silo it says "Not available on Silo". A subtitle found is there the next time you play the title.
+    - The timing lasts for the title and track playing. Picture subtitles (PGS, DVD) have no list of lines, but the two
+      buttons work.
   - **Settings → Playback → In the player** (1.13) has a switch for each thing these controls do by themselves, all on
     by default: a double click on the video for full screen (off, it counts as one click), a click on the video to
     pause or play (off, it only shows the controls), the mouse wheel for the volume (the one switch that also reaches

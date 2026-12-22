@@ -125,14 +125,18 @@
                         <ColumnDefinition Width="300" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel Spacing="6">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.RowSpan="2" Spacing="6">
                         <TextBlock Style="{StaticResource CinematicKickerTextBlockStyle}" Text="AUDIO" />
                         <StackPanel
                             x:Name="AudioList"
                             AutomationProperties.Name="Audio"
                             Spacing="2" />
                     </StackPanel>
-                    <StackPanel Grid.Column="1" Spacing="6">
+                    <StackPanel Grid.RowSpan="2" Grid.Column="1" Spacing="6">
                         <TextBlock
                             x:Name="TracksSubtitlesHeading"
                             Style="{StaticResource CinematicKickerTextBlockStyle}"
@@ -181,6 +185,17 @@
                                 ToolTipService.ToolTip="Show the subtitles later" />
                         </StackPanel>
                     </StackPanel>
+                    <!--  Nixie 1.21: the panel that works the timing out, and finds other subtitles; there with no track too, to find one  -->
+                    <Button
+                        x:Name="SubtitleToolsButton"
+                        Grid.Row="1"
+                        Grid.Column="2"
+                        Margin="0,14,0,0"
+                        AutomationProperties.HelpText="Sync subtitles by ear, or find others"
+                        AutomationProperties.Name="Subtitle tools"
+                        Click="SubtitleToolsButton_Click"
+                        Content="Subtitle tools"
+                        Style="{StaticResource NixieCompactButtonStyle}" />
                 </Grid>
 
                 <TextBlock

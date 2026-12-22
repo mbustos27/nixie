@@ -453,20 +453,19 @@ def _plan(outer, play, delivery, position, tracks, quality):
 
 
 def _inventory(outer, play, st, delivery):
-    """The plan's subtitle inventory: the file's two embedded tracks and its external one, each with a sidecar URL."""
+    """The plan's subtitle inventory in Silo's combined order (the external file first, then the embedded tracks:
+    docs/SILO-PLAYBACK.md, read on the QA server), each with a sidecar URL numbered by it."""
     m = outer.media
     fid, sid = play["file_id"], play["sid"]
-    out = []
+    ext = m["external_subtitle"]
+    out = [{"track_id": "file:%s:subtitle:0" % fid, "combined_index": 0, "source": "external", "codec": ext["codec"],
+            "language": ext["language"], "label": ext["title"], "forced": False, "default": False, "hearing_impaired": False,
+            "delivery": "sidecar", "url": "/api/v2/stream/%s/subtitles/0.vtt?file_id=%s&st=%s" % (sid, fid, st)}]
     for k, s in enumerate(m["subtitles"]):
-        out.append({"track_id": "file:%s:subtitle:%d" % (fid, k), "combined_index": k, "source": "embedded", "codec": s["codec"],
+        out.append({"track_id": "file:%s:subtitle:%d" % (fid, k + 1), "combined_index": k + 1, "source": "embedded", "codec": s["codec"],
                     "language": s["language"], "label": s["title"], "forced": False, "default": False, "hearing_impaired": False,
                     "delivery": "embedded" if delivery in ("original_http", "server_remux_progressive") else "sidecar", "stream_index": k,
-                    "url": "/api/v2/stream/%s/subtitles/%d.vtt?file_id=%s&embedded_stream_index=%d&st=%s" % (sid, k, fid, k, st)})
-    ext = m["external_subtitle"]
-    k = len(out)
-    out.append({"track_id": "file:%s:subtitle:%d" % (fid, k), "combined_index": k, "source": "external", "codec": ext["codec"],
-                "language": ext["language"], "label": ext["title"], "forced": False, "default": False, "hearing_impaired": False,
-                "delivery": "sidecar", "url": "/api/v2/stream/%s/subtitles/%d.vtt?file_id=%s&st=%s" % (sid, k, fid, st)})
+                    "url": "/api/v2/stream/%s/subtitles/%d.vtt?file_id=%s&embedded_stream_index=%d&st=%s" % (sid, k + 1, fid, k, st)})
     return out
 
 
@@ -974,7 +973,7 @@ def media(outer, h, method, path):
         if n > len(outer.media["subtitles"]):
             return sn.problem(h, 404, "not_found", "Subtitle track not found")
         fmt = "srt" if m.group(3) == "srt" else "vtt"
-        text = outer.subtitle_text(base + n, fmt)
+        text = outer.subtitle_text(base + (n - 1 if n else len(outer.media["subtitles"])), fmt)   # combined order: _inventory
         if text is None:
             return sn.problem(h, 404, "not_found", "Subtitle track not found")
         return h._send(200, text.encode("utf-8"), "text/vtt" if fmt == "vtt" else "application/x-subrip", {"Cache-Control": "private, max-age=60"})

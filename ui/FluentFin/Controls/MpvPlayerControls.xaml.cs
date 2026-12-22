@@ -907,6 +907,17 @@ public sealed partial class MpvPlayerControls : UserControl
 		}
 
 		e.Handled = true;
+		if (controls.IsMini && e.KeyModifiers.HasFlag(Windows.System.VirtualKeyModifiers.Control))
+		{
+			MiniWheel(controls, e.GetCurrentPoint(this).Properties.MouseWheelDelta); // Nixie 1.21: Ctrl and the wheel size the mini player
+			return;
+		}
+
+		if (e.OriginalSource is DependencyObject over && IsWithin(over, SubtitleTools))
+		{
+			return; // Nixie 1.21: its lists scroll; at their end the volume doesn't change instead
+		}
+
 		Wheel(controls, e.GetCurrentPoint(this).Properties.MouseWheelDelta);
 	}
 
@@ -950,8 +961,14 @@ public sealed partial class MpvPlayerControls : UserControl
 			return true;
 		}
 
+		// 1.21: the mini bar is a control too: a press on it never plays or pauses the picture under it
+		if (source is not null && IsWithin(source, MiniBar))
+		{
+			return true;
+		}
+
 		// 1.6 player: the Playback stats panel is a control: a click on it neither pauses nor goes full screen
-		if (source is not null && IsWithin(source, StatsPanel))
+		if (source is not null && (IsWithin(source, StatsPanel) || IsWithin(source, SubtitleTools)))
 		{
 			return true;
 		}
@@ -1973,8 +1990,24 @@ public sealed partial class MpvPlayerControls : UserControl
 	{
 		if (Controls is { } controls)
 		{
-			_ = controls.SetSubtitleDelay(0);
+			_ = controls.ResetSubtitleTiming(); // 1.21: and a frame rate worked out for the file
 			Announce(DelayName(controls.SubtitleDelay), "SubtitleDelay");
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.21: the menu closes, and then the Subtitle tools open over the video: not before, as a closing menu gives the keyboard back to
+	/// its button and would take it from the panel.
+	/// </summary>
+	private void OnSubtitleToolsClick(object sender, RoutedEventArgs e)
+	{
+		TracksMenu.Closed += Open;
+		TracksMenu.Hide();
+
+		void Open(object? menu, object args)
+		{
+			TracksMenu.Closed -= Open;
+			Controls?.SetSubtitleToolsOpen(true);
 		}
 	}
 
@@ -2078,8 +2111,6 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	/// <summary>The tracks button's tooltip (button review P12): why it does nothing when it is disabled.</summary>
 	public string TracksToolTip(bool hasChoice) => hasChoice ? "Audio and subtitles" : "No other audio or subtitles";
-
-	public bool NotZero(double value) => value != 0;
 
 	/// <summary>The speed button's name: "Playback speed", and the speed when it is not normal.</summary>
 	public string SpeedName(double speed) => PlaybackSpeeds.IsNormal(speed) ? "Playback speed" : $"Playback speed, {PlaybackSpeeds.Text(speed)}";

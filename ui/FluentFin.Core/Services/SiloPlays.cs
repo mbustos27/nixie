@@ -171,6 +171,24 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 	/// <summary>A live or ending session by its id; null when none.</summary>
 	public SiloPlaySession? Session(string? sessionId) => sessionId is not null && _sessions.TryGetValue(sessionId, out var s) ? s : null;
 
+	/// <summary>
+	/// Nixie 1.21 (subtitle tools): where the session's current plan serves the text subtitle at a Jellyfin index, an embedded one of the
+	/// original file too (Silo gives each a sidecar link). Null for no such session or track, a picture subtitle, or one with no link.
+	/// The link carries its own signed reference: never logged, and no token goes with it.
+	/// </summary>
+	internal Uri? SubtitleTextUrl(string? sessionId, int index)
+	{
+		if (Session(sessionId) is not { } session || session.Plan.Subtitle?["inventory"] is not JsonArray inventory)
+		{
+			return null;
+		}
+
+		var entry = inventory.OfType<JsonObject>().FirstOrDefault(e => SiloJson.Int(e["combined_index"]) is { } c and >= 0 && session.Tracks.SubtitleIndex(c) == index);
+		return entry is not null && !SiloPlayPlans.IsBitmap(SiloJson.Text(entry["codec"]))
+			&& Uri.TryCreate(SiloUrls.Resolve(playback.Transport.BaseAddress, SiloJson.Text(entry["url"])), UriKind.Absolute, out var url) && url.Scheme is "http" or "https"
+			? url : null;
+	}
+
 	/// <summary>The sessions not stopped yet.</summary>
 	public IReadOnlyList<SiloPlaySession> Open => [.. _sessions.Values];
 

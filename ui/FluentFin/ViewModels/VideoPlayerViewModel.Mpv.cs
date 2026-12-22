@@ -221,6 +221,9 @@ public partial class VideoPlayerViewModel
 	/// <summary>Nixie 1.18: set by the page: the mini player on or off (the window's presenter).</summary>
 	public Action<bool>? SetMini { get; set; }
 
+	/// <summary>Nixie 1.21: set by the page: the mini player's size changes (0: the next size; otherwise steps bigger or smaller).</summary>
+	public Action<int>? SetMiniSize { get; set; }
+
 	/// <summary>Nixie 1.18: set by the page: the window is the mini player now (the next episode's controls start in it).</summary>
 	public Func<bool>? IsMiniNow { get; set; }
 
@@ -1143,7 +1146,7 @@ public partial class VideoPlayerViewModel
 	/// fluentfin-mpv player controls: the controls for this page's playback. They send through the page's generation (a
 	/// newer page's backend is never driven by an old page's controls); full screen, Escape and back are the page's.
 	/// </summary>
-	private MpvControlsViewModel CreateMpvControls(long generation) => ApplyHabits(new((command, args) => SendMpv(generation, command, args))
+	private MpvControlsViewModel CreateMpvControls(long generation) => WithSubtitleTools(ApplyHabits(new((command, args) => SendMpv(generation, command, args))
 	{
 		// Settings > Playback: the same wheel, step and Skip button as FluentFin's own players
 		WheelChangesVolume = settings.MouseWheelVolume,
@@ -1194,6 +1197,7 @@ public partial class VideoPlayerViewModel
 			_ = OnFullScreenChanged(fullScreen);
 		},
 		SetMini = mini => SetMini?.Invoke(mini),
+		SetMiniSize = steps => SetMiniSize?.Invoke(steps), // Nixie 1.21
 		GoBack = () =>
 		{
 			if (!(GoBack?.Invoke() ?? navigationService.GoBack()))
@@ -1201,7 +1205,7 @@ public partial class VideoPlayerViewModel
 				logger.LogInformation("Back from the player controls: nothing to go back to");
 			}
 		},
-	});
+	}));
 
 	/// <summary>
 	/// Nixie 1.13 habits: Settings &gt; Playback's "In the player" switches on the new controls (each on when nothing is kept), and
