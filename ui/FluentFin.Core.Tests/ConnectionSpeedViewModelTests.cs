@@ -136,13 +136,49 @@ public sealed class ConnectionSpeedViewModelTests
 			reads++;
 			came(50_000);
 			await Task.Delay(Timeout.Infinite, ct);
-		}), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(0.5));
+		}), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(60));
 
 		var result = await check.WaitAsync(TimeSpan.FromSeconds(20));
 
 		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3.5), $"{clock.Elapsed}"); // a read alone may take 4 s
 		Assert.Equal(1, reads);
 		Assert.True(result.BitsPerSecond > 0); // what was found in time is read
+	}
+
+	/// <summary>1.21.1: a slow server that works: cut before it had found anything to read, the check failed.</summary>
+	[Theory]
+	[InlineData(0.8, true)]
+	[InlineData(60, false)] // it finds nothing at all: said, within the time
+	public async Task ASlowServer_WithNothingFoundYet_GetsLonger(double finds, bool measured)
+	{
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		var result = await ConnectionProbe.MeasureAsync(new FindsLate(TimeSpan.FromSeconds(finds)), TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(0.2), TimeSpan.FromSeconds(2))
+			.WaitAsync(TimeSpan.FromSeconds(30));
+		Assert.Equal(measured, result.BitsPerSecond > 0);
+		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), $"{clock.Elapsed}");
+	}
+
+	/// <summary>As Silo's: nothing to read until it is found, and reading then throws.</summary>
+	private sealed class FindsLate(TimeSpan after) : IConnectionProbe
+	{
+		public bool HasSomethingToRead { get; private set; }
+
+		public async Task PrepareForSpeedAsync(CancellationToken cancellationToken)
+		{
+			await Task.Delay(after, cancellationToken);
+			HasSomethingToRead = true;
+		}
+
+		public async Task ReadForSpeedAsync(long bytes, Action<int> came, CancellationToken cancellationToken)
+		{
+			if (!HasSomethingToRead)
+			{
+				throw new HttpRequestException("nothing to measure with");
+			}
+
+			await Task.Delay(60, cancellationToken);
+			came(500_000);
+		}
 	}
 
 	private sealed class SlowToPrepare(Func<long, Action<int>, CancellationToken, Task> read) : IConnectionProbe
