@@ -237,6 +237,10 @@ SILO_DEFAULTS = {
     "native_profiles": "one",
     # 1.22 (the PIN prompt's on-screen checks): the PIN profile's name ("" = "locked"), settable mid-run
     "native_pin_name": "",
+    # 1.22 (a video started under the PIN prompt): the test user's name on the Jellyfin layer is "<name>#<this>", as Silo names the
+    # layer user of a household profile ("" = the bare account name: the primary profile). With native_pin_name the same, "Sign in to
+    # Silo too" keeps a session of the PIN profile beside the Jellyfin sign-in.
+    "native_layer_profile": "",
     "native_password_login": False,
     # 1.12 (B6, age limits): native_profiles "kids" adds the profile "Kids" with a PG ceiling (every native list and page hides what's
     # above it); GET /api/v2/profiles answers this status instead (0 off: the profiles' limits can't be read); each profile's watchlist
@@ -622,7 +626,11 @@ class Server:
     def user_dto(self, uid):
         u = self.users[uid]
         now = library.iso(datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None))
-        return {"Name": u["name"], "ServerId": self.server_id, "ServerName": "Harness Jellyfin (fake)", "Id": uid,
+        name = u["name"]
+        layer = str((self.silo or {}).get("native_layer_profile") or "")
+        if layer and name.lower() == str(self.creds["username"]).lower():
+            name = "%s#%s" % (name, layer)   # 1.22: the layer user of a household profile
+        return {"Name": name, "ServerId": self.server_id, "ServerName": "Harness Jellyfin (fake)", "Id": uid,
                 "HasPassword": True, "HasConfiguredPassword": True, "HasConfiguredEasyPassword": False,
                 "EnableAutoLogin": False, "LastLoginDate": now, "LastActivityDate": now,
                 "Configuration": {"AudioLanguagePreference": "", "PlayDefaultAudioTrack": True,
@@ -831,6 +839,17 @@ class Server:
         for ws in list(self.sockets):
             if ws.user_id == uid:
                 ws.send_json(msg)
+
+    def push_play(self, ids):
+        """1.22: another device's "Play on" this client, as Jellyfin sends it over the client's socket (PlayNow, from the start).
+        How many sockets took it."""
+        msg = {"MessageType": "Play", "MessageId": uuid.uuid4().hex,
+               "Data": {"ItemIds": list(ids), "PlayCommand": "PlayNow", "StartPositionTicks": 0}}
+        sent = 0
+        for ws in list(self.sockets):
+            ws.send_json(msg)
+            sent += 1
+        return sent
 
     # ------------------------------------------------------------------ HTTP
     def _handler(self):
@@ -1752,6 +1771,12 @@ class Server:
                     # played), for a run's check that a taste cluster is named only by them; and the recommendations' rows' sizes
                     names = sorted({outer.lib.items[i]["Name"] for i in silonative._played(outer) if i in outer.lib.items})
                     return self._json(200, {"names": names, "count": len(names)})
+                if low == "/__harness/remote-play" and method == "POST":
+                    # Nixie 1.22: {"id": item id}: another device tells every connected client to play it now
+                    item = str(self._body().get("id") or "")
+                    if item not in outer.lib.items:
+                        return self._json(400, {"error": "id is an item's id"})
+                    return self._json(200, {"sockets": outer.push_play([item])})
                 if low == "/__harness/shutdown" and method == "POST":
                     self._json(200, {"ok": True})
                     outer.stop()

@@ -562,8 +562,11 @@ def handle(outer, h, method, path):
     m = re.fullmatch(r"/markers/files/([^/]+)", route)
     if outer.silo_native and m and method in ("GET", "PUT"):   # 1.10 (silo, B3): getFileMarkers, setFileMarkers
         h.route = "native-markers" if method == "GET" else "native-markers-put"
-        if not h.headers.get("X-Profile-Id"):   # profile_scoped (the OpenAPI): 422 without the profile
-            return invalid(h, "header.x-profile-id", "required", "The X-Profile-Id header is required.")
+        # profile_scoped (the OpenAPI): 422 without the profile. 1.22: through the viewer gate like the other profile routes, so a PIN
+        # profile without its proof is 403 here too (it answered 200, and the app took that as "Silo takes the proof again": a
+        # video's own markers read ended the asking for the PIN). No real Silo has been seen answering this route without a proof.
+        if viewer(outer, h, sid) is None:
+            return
         if _unknown_params(h, set()):
             return
         return _markers(outer, h, method, urllib.parse.unquote(m.group(1)), uid)
