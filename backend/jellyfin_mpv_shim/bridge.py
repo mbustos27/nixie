@@ -415,7 +415,50 @@ def playback_error_words(code):
     return PLAYBACK_ERROR_WORDS.get(code)
 
 
+#: 1.21.1: a start that failed, as the viewer reads it (the UI shows the
+#: ``error`` event's message as it is): what couldn't be done and what they
+#: can do on this PC, by `failure_cause`. No class name, no status line, no
+#: request name: those are `describe_exception`'s, for the log. The viewer
+#: is not the server's admin: its owner is named only when the fault is the
+#: server's.
+START_FAILED_WORDS = {
+    "the server refused the request":
+        "The server refused to play this for this account. If the sign-in "
+        "has ended, sign in again, then press Play.",
+    "the server answered with an error":
+        "The server answered with an error, so this couldn't be played. "
+        "Try again in a moment. If it keeps happening, the server's owner "
+        "needs to look at it.",
+    "the server's answer could not be used":
+        "The server's answer couldn't be used, so this couldn't be played. "
+        "Try again in a moment.",
+    "the server could not be reached":
+        "The server couldn't be reached, so this couldn't be played. Check "
+        "this PC's connection, then try again.",
+    None:
+        "Something went wrong in the player, so this couldn't be played. "
+        "Try again; if it keeps happening, close Nixie and open it again.",
+}
+
+
+def start_failed_words(code, error):
+    """1.21.1: the ``error`` message of a start that raised, for the viewer
+    (`START_FAILED_WORDS`). The words a refusal already carries in plain
+    language come first, as in `describe_exception`: PlaybackInfo naming
+    why nothing can play (1.9.1), and Silo's own (BRIDGE.md section 7)."""
+    words = playback_error_words(getattr(error, "bridge_error_code", None))
+    if words is not None:
+        return words
+    words = getattr(error, "bridge_words", None)
+    if isinstance(words, str) and words:
+        return words
+    return START_FAILED_WORDS.get(failure_cause(code, error),
+                                  START_FAILED_WORDS[None])
+
+
 def describe_exception(error):
+    """What ``error`` was, for the log and for a command's own failure
+    answer. Never the words of a failed start (`start_failed_words`)."""
     words = playback_error_words(getattr(error, "bridge_error_code", None))
     if words is not None:
         return words
@@ -1894,7 +1937,13 @@ class Bridge:
                     # player page on that -- before the "error".
                     if raised is not None:
                         code = classify_exception(raised)
-                        message = describe_exception(raised)
+                        # 1.21.1: plain words for the viewer; what it was
+                        # goes to the log ("ServerUnreachable: the server
+                        # answered PlaybackInfo with HTTP 500" was shown)
+                        message = start_failed_words(code, raised)
+                        log.warning("The start of %s failed: %s",
+                                    getattr(video, "item_id", "an item"),
+                                    describe_exception(raised))
                         raised._bridge_reported = True
                     else:
                         code = MPV_FAILED
@@ -3175,9 +3224,11 @@ class Bridge:
                 log.warning("Could not start %s", item_id, exc_info=True)
                 if (not self._job_superseded()
                         and not getattr(error, "_bridge_reported", False)):
-                    self.tracker.report_error(classify_exception(error),
-                                              describe_exception(error),
-                                              item_id=item_id)
+                    # 1.21.1: plain words (the warning above has the rest)
+                    code = classify_exception(error)
+                    self.tracker.report_error(
+                        code, start_failed_words(code, error),
+                        item_id=item_id)
             finally:
                 # Never left set: an item fetch that failed before play(),
                 # or no video at all, would hand it to whatever this thread
