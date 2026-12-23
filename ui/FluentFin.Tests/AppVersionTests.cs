@@ -10,7 +10,7 @@ namespace FluentFin.Tests;
 /// </summary>
 public sealed class AppVersionTests
 {
-	private const string Release = "1.23.1";
+	private const string Release = "1.23.2";
 
 	private static readonly Assembly App = typeof(FluentFin.App).Assembly;
 
