@@ -1,6 +1,6 @@
 # Nixie's privacy policy
 
-*Last updated for Nixie 1.20 (December 2026).*
+*Last updated for Nixie 1.23 (December 2026).*
 
 Nixie is a free, open-source (GPL-3.0) Windows app for watching films and shows from a Jellyfin or Silo server. It has no account of its own, no
 analytics, no telemetry and no crash reporting. **Nixie collects nothing about you.** What it keeps, it keeps on your PC,
@@ -30,7 +30,9 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the server you use.
   everyone, and Home says so once with Turn off; Trakt and TMDb trending off until you turn them on, in Settings or on
   the Collections page's offer): see below.
 - **Friend inbox** (from 1.21, off until you turn it on, in **Settings → Other devices** or when you say yes to a friend's
-  link): lets friends send you suggestions and watch invites while you are offline. See "Friend inbox" below.
+  link): lets friends send you suggestions and watch invites while you are offline. From 1.23 the same small server also
+  carries friend status, if you turn that on, and a watch party that can't connect directly. See "Friend inbox, friend
+  status and the relay room" below.
 - **Jellyseerr**, only if you set up your own Jellyseerr server in **Settings → Integrations**, and only when you open its
   page there. Nixie then talks to that address only: it signs in there with your Jellyfin user name and password (saved
   on this PC, encrypted for your Windows account), reads and approves or declines the requests on it, and reads the
@@ -49,18 +51,30 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the server you use.
 - **Friends** (1.19). With the friend inbox off, Nixie sends nothing: a friend code or a suggestion is text that you copy and give to your friend
   yourself. A friend code holds the name you chose and a public key. A suggestion holds the titles you picked, their public
   ids and your note. Friends, suggestions and your key are kept on this PC, the key encrypted for your Windows account.
+- **Friend status** (1.23; off until you turn it on, on the Friends page under **More options**; it needs the friend
+  inbox). It shows friends you pick that you are online, or what you're watching. Each friend gets **Nothing** until you
+  choose otherwise for them. See "Friend status" below.
 - **Watch together** (1.19, beta), only when you start or join a party. While it runs, your friend's PC gets the name on
   your Friends page, the position, whether the video is paused, the speed and the title's public id.
+  - **With one click, through the friend inbox** (1.23). You pick a friend and press Invite; they press Join. The invite is
+    a deliberate act: it carries the public ids of the title you picked (no name, no server) to that one friend, sealed so
+    that only their Nixie can read it. The two PCs then connect directly if both have Direct link on and it works, and
+    otherwise meet in a **relay room** on the friend inbox's server, where everything sent is encrypted between the two
+    PCs. The screen says which of the two it is. See "The relay room" below.
   - **Through the Jellyfin server's SyncPlay,** these go through that server, under your account name there.
-  - **With an invite and an address you type,** the two PCs talk directly, so each sees the other's IP address. This link is
-    signed but not encrypted: someone on the network path could read what is sent.
+  - **With an invite and an address you type** (under **Connect another way**), the two PCs talk directly, not through the
+    relay, so each sees the other's IP address. This link is signed but not encrypted: someone on the network path could
+    read what is sent. When an invite of this kind is in the box, also one a friend sent you, Nixie shows where it connects
+    and that your friend will see your IP address, before you press Join. It never joins one by itself.
   - **Open a router port for Watch together** (off by default) asks only your own router.
 - **Direct link** (1.20; off until you turn it on, in **Settings → Other devices**). To find out how your friend can reach
   this PC, Nixie asks public STUN servers what address they see. They are Google's (`stun.l.google.com`) and Cloudflare's
-  (`stun.cloudflare.com`) unless you edit the list. Nixie asks when you make or answer a direct invite, every 15 seconds
-  while an invite waits, and when you press **Test my connection**. They see your IP address and port, and are sent nothing
-  about you, the server or what you watch.
-  - **The codes you exchange** list this PC's network addresses, home network and VPN included, so give them only to your friend.
+  (`stun.cloudflare.com`) unless you edit the list. Nixie asks when you make or answer a direct invite (from 1.23 also
+  when you invite a friend with one click, or join theirs, while the switch is on), every 15 seconds while an invite
+  waits, and when you press **Test my connection**. They see your IP address and port, and are sent nothing about you,
+  the server or what you watch.
+  - **The codes you exchange** list this PC's network addresses, home network and VPN included, so give them only to your
+    friend. With a one-click invite Nixie sends them for you, sealed, to that friend only.
   - **The link itself** goes straight between the two PCs and is encrypted. While the switch is off, nothing is contacted.
 
 Every service you reach sees your PC's IP address. That can't be avoided, and services keep it in their logs by their own
@@ -101,27 +115,76 @@ Settings' "What is sent" card for each source says the same. Nixie never shows a
   Detailed logs** keeps a fuller log, on this PC too: each request to the server by its path only, never its query,
   headers or body (README, "Detailed logs").
 
-## Friend inbox
+## Friend inbox, friend status and the relay room
 
-*From 1.21. No earlier Nixie contacts this server.*
+*The friend inbox is from 1.21; friend status and the relay room are from 1.23. No Nixie before 1.21 contacts this server.*
 
 **Off until you turn it on.** Friend inbox lets friends send you suggestions and watch invites while you are offline. While it is on, Nixie keeps
 a connection open to a small server run for Nixie (a Cloudflare Worker), and when that fails it asks every 30 seconds whether
-anything arrived. While it is off, Nixie never contacts that server.
+anything arrived. While it is off, Nixie never contacts that server: no status is shared and no relay room is used.
 
-- **What is sent:** suggestions, watch invites and "I added you" notes, each encrypted on your PC so that only that friend's
-  Nixie can read it; your inbox's public key, the time and a signature on every request; and your IP address, which
-  Cloudflare sees.
+- **What is sent:**
+  - Suggestions, watch invites and "I added you" notes, each encrypted on your PC so that only that friend's Nixie can read it.
+  - Invite notes (1.23), encrypted the same way: a short word to the friend about one watch invite. It says that you can't
+    join right now, that you took your invite back, or that you'll meet them in the relay room.
+  - Permission grants and sealed statuses, only with Friend status on (below).
+  - Room traffic, only during a watch party that goes through the relay (below).
+  - Your inbox's public key, the time and a signature on every request; and your IP address, which Cloudflare sees.
 - **What the server can see:** which key wrote to which key, when, about how long the message is, and
-  when your Nixie is connected. It can't see
-  names, titles or notes. To stop floods, each inbox counts the day's messages by sender and by network address. It keeps
-  the counts under scrambled marks, not the key or address, and deletes them when the day is over. Nixie never sends it the media server's address, your account or what you watch.
-- **How long it stays:** a message is deleted when your Nixie has read it and saved it, or after 30 days.
-- **What stays on your PC:** your inbox's private key (encrypted for your Windows account) and the names and public keys
-  of the people you added, removed, turned down or haven't answered.
+  when your Nixie is connected. It can't see names, titles or notes. Nixie never sends it the media server's address or
+  your account. What you watch passes through it only when you choose to send it (a suggestion, a watch invite, or
+  "What I'm watching" for a friend you picked), and always sealed, so the server can't read it.
+- **What it keeps about keys:** to stop floods, each inbox counts the day's messages by sender and by network address. It
+  keeps those counts under scrambled marks, not the key or address, and deletes them when the day is over. Friend status
+  and relay rooms are kept differently: there the server stores key ids as they are (a key id is the fingerprint of a
+  public key, the same id an inbox is addressed by). It stores which keys you let in, which key left each sealed status
+  and how many it wrote this hour, and which two keys took the two sides of a room. It stores no name, title, account or IP
+  address that it can read.
+- **How long it stays:**
+  - A message is deleted when your Nixie has read it and saved it, or after 30 days.
+  - A sealed status is handed out for 15 minutes at most (an "offline" for 1 minute), and the server deletes it within
+    about a day after that.
+  - The keys you let in stay until you take them back: by removing that friend, or by turning Friend status or the friend
+    inbox off. Taking a key back also deletes what it left for you.
+  - A relay room, with the two key ids it remembers, is deleted 12 hours after it was opened. It stores nothing of what
+    passes through it.
+- **What stays on your PC:** your inbox's private key (encrypted for your Windows account), the names and public keys
+  of the people you added, removed, turned down or haven't answered, and what you chose to share with each friend.
 - **Your friend link** holds the name you chose and your public key. Whoever has the link can ask to be added, so send
   it only to friends. Nobody is added until you say yes. In a web link, that part comes after the `#`, which browsers
   don't send to the site.
+
+### Friend status
+
+*From 1.23.* Friend status is off until you turn it on (Friends, **More options**), and it works only while the friend inbox is on.
+
+- **Turned on,** Nixie lets each friend's key (16 at most) leave a sealed status for you on the friend inbox's server,
+  and the server sees that: these are the permission grants.
+- **A friend sees your status only if you choose it** in their menu: **Nothing** (the default), **Online status**, or
+  **What I'm watching**. Nobody sees anything until you pick it for them.
+- **Online status** says online or away. **What I'm watching** adds the title that plays, by its public ids. It is
+  sealed for that one friend, so it passes through the server unreadable. Nixie sends no playback position and no watch history.
+- **What the server sees:** which keys share and when, and about how long each sealed status is. So it can tell when your
+  Nixie is open. It can't read the status, a name or a title.
+- **A profile with an age limit never sends a title** in friend status: friends see "Watching", without the title. If
+  Nixie can't tell whether a profile has an age limit, it sends no title until it can. This rule is about friend status
+  only: a Watch together invite is something you send yourself, and it does carry the title's public ids to the friend you invite.
+- **Taking it back:** choosing Nothing, removing a friend or turning Friend status off tells your friend's Nixie that you
+  are offline. The server stops handing that out within a minute and deletes it within about a day. If you turn the
+  friend inbox off while this PC is offline, Nixie can't take it back then; it does the next time the inbox is on.
+
+### The relay room
+
+*From 1.23, for Watch together.* When a party you started or joined with one click can't connect directly, or one of you
+has Direct link off, the two PCs meet in a room on the friend inbox's server. It is used only while the friend inbox is on.
+
+- **What the relay sees:** the room's id (a fingerprint of the invite's secret, which only the two of you hold), the two
+  key ids, when messages pass, how big each one is, and both IP addresses.
+- **What it can't read or change:** the title, the position, whether the video is paused, the speed and both names.
+  They are encrypted between the two PCs with AES-256-GCM, under keys made from the invite's secret, which the relay
+  never gets.
+- **A typed-address invite never uses the room.** It connects the two PCs directly, as said under Watch together above,
+  and shows your IP address to that friend.
 
 ## How to stop
 
@@ -129,7 +192,10 @@ Turn the source off in **Settings → Look up lists online**. Nixie stops asking
 turning Trakt or TMDb trending off also deletes the lists Nixie saved from it. **Remove** next to the TMDb token forgets
 your token, and **Remove** next to the MDBList key forgets that key. The other switches above (updates, intros, trailers
 from TMDb, the friend inbox, the router port and Direct link) work the same way. Turning the friend inbox off keeps your key and
-your friends on this PC, and what friends sent you waits on its server until you turn it on again, or 30 days; turning Direct link off leaves a link that is already
+your friends on this PC, and what friends sent you waits on its server until you turn it on again, or 30 days; it also takes back
+your friend status and the keys you let in, takes back a watch invite that is still out, and ends a watch party that was started
+with one click. **Friend status** has its own switch on the Friends page (under **More options**), and **Nothing** in a friend's menu
+stops sharing with that one friend. **Leave** ends a watch party. Turning Direct link off leaves a link that is already
 connected, which ends when you leave the party. Nixie talks to your Jellyseerr only while you
 use its page.
 

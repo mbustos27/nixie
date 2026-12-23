@@ -135,7 +135,7 @@ there is still no database to set up, and each write also nudges the owner's ope
 | `PUT /slot/<box>/<tag>/<ttl>` | the writer | stores a sealed value for `ttl` seconds (60 s to 30 days), at most 16 KB, 32 slots and 240 writes an hour per writer |
 | `DELETE /slot/<box>/<tag>` | the writer | takes one back |
 | `GET /slot/<box>?since=<id>` | the owner | what changed after `id` (50 a page), with the relay's clock |
-| `DELETE /me/<box>` | the owner | turning it off: this box's grants, slots and waiting packs. Nixie first takes back what it wrote in other boxes, which it keeps track of |
+| `DELETE /me/<box>` | the owner | deletes this box's grants, slots and waiting packs. The Worker has it; Nixie 1.23 never calls it: turning Friend status or the inbox off takes back what this PC wrote in other boxes and revokes each grant (which deletes what that key left here), and waiting packs stay their 30 days |
 
 - **Grants:** the inbox lets any key write and Nixie drops strangers on opening. State is written far more often, so here the relay refuses a key
   the owner hasn't let in (403) and a stranger can't fill a box.
@@ -155,8 +155,9 @@ title back. An edit is always stamped later than everything it has seen, so a sl
 the person who signed the copy it is in. At most 100 titles. A list from a friend waits as an invitation until it is accepted.
 
 ## Watch together fallback (Durable Object, `src/friends/room.js`)
-- **When:** only for a direct (punched) invite that ended in "couldn't connect", and only when both people turned the relay on. Both already hold the
-  invite's 16-byte secret, so nothing new is exchanged.
+- **When (1.23):** for a one-click invite only. At once when either person has Direct link off (the invite then names the room and no address), or after
+  a one-click direct invite ended in "couldn't connect". Never for an invite made by hand under "Connect another way". Only while the friend inbox is
+  on (the setting `WatchRelay`, on by default, has no screen). Both already hold the invite's 16-byte secret, so nothing new is exchanged.
 - **The room:** `GET /room/<id>/host` or `/guest`, a WebSocket with the usual signed headers. The id is SHA-256 over a label and the secret, so only the two can name it.
   The first key to take a side keeps it (another gets 409); two sockets, no more.
 - **End to end:** a hello each way (sealed with a key from the secret, carrying a fresh nonce and the name), then a key per direction from the secret
@@ -221,7 +222,7 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
 - **Pace:** with the socket up and nobody shared with, the box is read on a nudge and every 15 minutes; sharing renews every 2 minutes in front.
 - **Not checked against the deployed Worker:** the slot routes are in `tools/friend-inbox` and tested on this PC. A relay without them answers
   404 and status stays empty; the inbox itself is not affected.
-- **Privacy text** to add to PRIVACY.md with the release: the line on the Friends page (`FriendsViewModel.SharingText`).
+- **Privacy text:** PRIVACY.md, "Friend status" and "The relay room" (1.23), and the line on the Friends page (`FriendsViewModel.SharingText`).
 
 ## Budget (free plan, checked 2026-12-21)
 Limits: Workers 100,000 requests a day; Durable Objects 100,000 requests and 13,000 GB-s a day, incoming socket messages counted 20 to 1, SQLite-backed objects only

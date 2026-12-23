@@ -58,6 +58,59 @@ public sealed class PrivacyPolicyTests
 		Assert.Contains("Header=\"Check for updates\"", updates, StringComparison.Ordinal);
 	}
 
+	/// <summary>
+	/// 1.23: the policy was three releases behind ("Last updated for Nixie 1.20") while friend status and the relay room shipped. Its
+	/// version is the app's (major and minor), it names both, and the numbers it gives are the relay's own (tools\friend-inbox) and Nixie's.
+	/// </summary>
+	[Fact]
+	public void ThePolicy_IsOfThisVersion_AndNamesFriendStatusAndTheRelayRoom_WithTheRelaysOwnNumbers()
+	{
+		var policy = Policy;
+		var repo = Path.GetDirectoryName(HomeAndLibraryXamlTests.RepoRoot)!;
+		var app = System.Text.RegularExpressions.Regex.Match(File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "FluentFin.csproj")), @"<Version Condition="" '\$\(BuildVersion\)' == '' "">(\d+\.\d+)\.\d+</Version>");
+		Assert.True(app.Success, "the app's version is not where it was in FluentFin.csproj");
+		var said = System.Text.RegularExpressions.Regex.Match(policy, @"^\*Last updated for Nixie (\d+\.\d+) \(", System.Text.RegularExpressions.RegexOptions.Multiline);
+		Assert.True(said.Success, "PRIVACY.md has no 'Last updated for Nixie' line");
+		Assert.Equal(app.Groups[1].Value, said.Groups[1].Value);
+
+		// friend status: off by default, per friend, what the server sees, the age limit, and that an invite is another matter
+		Assert.Contains("### Friend status", policy, StringComparison.Ordinal);
+		Assert.Contains("Friend status is off until you turn it on", policy, StringComparison.Ordinal);
+		Assert.Contains("**Nothing** (the default), **Online status**, or\n  **What I'm watching**", policy, StringComparison.Ordinal);
+		Assert.Contains("A profile with an age limit never sends a title", policy, StringComparison.Ordinal);
+		Assert.Contains("it sends no title until it can", policy, StringComparison.Ordinal);
+		Assert.Contains("a Watch together invite is something you send yourself, and it does carry the title's public ids", policy, StringComparison.Ordinal);
+
+		// the relay room: what it sees, what it can't read, and how
+		Assert.Contains("### The relay room", policy, StringComparison.Ordinal);
+		Assert.Contains("the room's id", policy, StringComparison.Ordinal);
+		Assert.Contains("both IP addresses", policy, StringComparison.Ordinal);
+		Assert.Contains("AES-256-GCM", policy, StringComparison.Ordinal);
+		Assert.Contains("**A typed-address invite never uses the room.**", policy, StringComparison.Ordinal);
+		Assert.Contains("that your friend will see your IP address, before you press Join", policy, StringComparison.Ordinal);
+
+		// what was wrong in 1.22's text, gone
+		Assert.DoesNotContain("your account or what you watch", policy, StringComparison.Ordinal);
+		Assert.DoesNotContain("the counts under scrambled marks, not the key or address", policy, StringComparison.Ordinal);
+		Assert.Contains("there the server stores key ids as they are", policy, StringComparison.Ordinal);
+
+		// the numbers, from the relay's source and Nixie's
+		var slots = File.ReadAllText(Path.Combine(repo, "tools", "friend-inbox", "src", "friends", "slots.js"));
+		var room = File.ReadAllText(Path.Combine(repo, "tools", "friend-inbox", "src", "friends", "room.js"));
+		var box = File.ReadAllText(Path.Combine(repo, "tools", "friend-inbox", "src", "box.js"));
+		Assert.Contains("export const MAX_GRANTS = 16;", slots, StringComparison.Ordinal);
+		Assert.Contains("lets each friend's key (16 at most)", policy, StringComparison.Ordinal);
+		Assert.Contains("export const ROOM_LIFE_MS = 12 * 3600 * 1000;", room, StringComparison.Ordinal);
+		Assert.Contains("is deleted 12 hours after it was opened", policy, StringComparison.Ordinal);
+		Assert.Contains("export const MAX_AGE_MS = 30 * 24 * 3600 * 1000;", box, StringComparison.Ordinal);
+		Assert.Contains("or after 30 days", policy, StringComparison.Ordinal);
+		Assert.Contains("await this.box.wakeBy(now + 24 * HOUR);", slots, StringComparison.Ordinal); // the sweep that deletes a status that ran out
+		Assert.Contains("handed out for 15 minutes at most (an \"offline\" for 1 minute), and the server deletes it within\n    about a day after that", policy, StringComparison.Ordinal);
+		Assert.Equal(TimeSpan.FromMinutes(1), FluentFin.Core.Social.Sync.FriendSync.GoodbyeKeep);
+		var sync = File.ReadAllText(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin.Core", "Social", "Sync", "FriendSync.cs"));
+		Assert.Contains("? GoodbyeKeep : InFront ? TimeSpan.FromMinutes(4) : TimeSpan.FromMinutes(15);", sync, StringComparison.Ordinal);
+	}
+
 	[Fact]
 	public void Jellyseerr_IsNamed_OnlyWhenTheUserSetsItUp()
 	{
