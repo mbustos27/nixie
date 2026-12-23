@@ -115,11 +115,69 @@ public sealed class TrimRulesTests
 	}
 
 	[Fact]
-	public void TheLightKind_ComesBackAtOnce()
+	public void OverTheLimitAllNight_NobodyThere_TheFullTidyUpsGrowApart_NotOneAMinute()
 	{
-		// a background collection asked for, not waited on (measured here only as "not a blocking one": well under the 250 ms a
-		// person notices, on a test process's small heap)
-		var result = MemoryTrim.Run(TrimKind.Light);
-		Assert.InRange(result.Milliseconds, 0, 250);
+		// review M1: the wait was set before the collection too, so it started over at 30 s each time and never passed 60 s:
+		// about sixty full blocking collections an hour, all night. The timer's own order of calls, for an hour on a clock of ours
+		var trims = new BudgetTrims(30, 600);
+		var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		var fulls = new List<int>();
+		var waits = new List<int>();
+		for (var second = 0; second < 3600; second += 15) // the app's tick
+		{
+			var now = start.AddSeconds(second);
+			var kind = trims.Look(now, budgetMb: 512, systemLow: false, playerOpen: false, busy: false, used: () => 700L << 20,
+				kindFor: emptyToo => TrimRules.Choose(TrimReason.Budget, false, false, Long, Long, Idle, emptyToo));
+			if (kind is null)
+			{
+				continue;
+			}
+
+			Assert.Equal(TrimKind.Full, kind);
+			fulls.Add(second);
+			trims.Done(now.AddSeconds(1), usedAfter: 690L << 20, budgetMb: 512, systemLowAfter: false); // libmpv and the shell: still over
+			waits.Add(trims.Spacing);
+		}
+
+		Assert.InRange(fulls.Count, 5, 12);
+		Assert.Equal([60, 120, 240, 480, 600], waits.Take(5));
+		Assert.All(waits.Skip(5), wait => Assert.Equal(600, wait));
 	}
+
+	[Fact]
+	public void WhileAFullTidyUpRuns_NoSecondOneStarts_AndUnderTheLimitAgain_TheWaitStartsOver()
+	{
+		var trims = new BudgetTrims(30, 600);
+		var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+		TrimKind? Look(bool busy, long usedMb) => trims.Look(now, 512, false, false, busy, () => usedMb << 20,
+			emptyToo => TrimRules.Choose(TrimReason.Budget, false, false, Long, Long, Idle, emptyToo));
+
+		Assert.Equal(TrimKind.Full, Look(busy: false, usedMb: 700));
+		now = now.AddSeconds(15);
+		Assert.Null(Look(busy: true, usedMb: 700)); // the collection is still going
+		trims.Done(now, 400L << 20, 512, false); // under the limit now
+		Assert.Equal(30, trims.Spacing);
+		now = now.AddSeconds(15);
+		Assert.Null(Look(busy: false, usedMb: 700)); // 15 s since it was done: not yet
+		now = now.AddSeconds(15);
+		Assert.Equal(TrimKind.Full, Look(busy: false, usedMb: 700));
+	}
+
+	[Fact]
+	public void BehindAGameOrABrowser_TheirKeysAndMouseAreNotNixiesUse_SoTheLimitIsKept()
+	{
+		// review m4: any input on the PC counted as using Nixie, so the full tidy-up never ran behind another program
+		var typingElsewhere = TimeSpan.FromSeconds(1);
+		Assert.Equal(TrimKind.Full, TrimRules.Choose(TrimReason.Budget, false, false, sinceAppInput: Long, sincePcInput: typingElsewhere, Idle, foreground: false));
+		Assert.Equal(TrimKind.Full, TrimRules.Choose(TrimReason.Budget, false, false, sinceAppInput: null, sincePcInput: typingElsewhere, Idle, foreground: false));
+		// Nixie in front: the keys are its own
+		Assert.Equal(TrimKind.Light, TrimRules.Choose(TrimReason.Budget, false, false, Long, typingElsewhere, Idle, foreground: true));
+		// behind, but used a moment ago (a click on it, a gamepad): still in use
+		Assert.Equal(TrimKind.Light, TrimRules.Choose(TrimReason.Budget, false, false, TimeSpan.FromSeconds(20), typingElsewhere, Idle, foreground: false));
+		// the idle tidy-up is a courtesy, not the limit: someone at the PC puts it off wherever they are
+		Assert.Null(TrimRules.Choose(TrimReason.Idle, false, false, Long, typingElsewhere, Idle, foreground: false));
+	}
+
+	// No test here runs a real collection: MemoryStage0Tests measures, in this same process, what a full tidy-up hands back, and
+	// a collection asked for beside it can only disturb that. The light kind's real run is the gate's trim-window row.
 }

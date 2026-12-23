@@ -11,6 +11,7 @@
 #   cold  Home arrives and Play is pressed by the keyboard a few seconds later, nothing before it: the measurement that is the
 #         same steps on a build before the fix (in "full" the minute's wait before the cold Play lets the harness's HTTP
 #         connection to "localhost" lapse, and the next read takes 2 s to connect: not the app's time)
+#   now   Play pressed the moment Home shows it (libmpv may still be being probed): the film starts, no [freeze] line
 #   back  a cold Play and the Back key 300 ms later (the start under way): Home again, the window answering, starts and stops
 #         even; then Play again plays, and Back leaves with one stop.
 # The numbers (press to backend started to playing, the longest gap) are in each check's detail.
@@ -159,6 +160,24 @@ S111-Check $psCase "Home shows its Play control" ([bool]$psPlay) $(if ($psPlay) 
 Shot "ps124-$psCase-home"
 if (-not $psPlay) { return }
 
+if ($psCase -eq 'now') {
+    # review m1: Play pressed the moment Home shows it, while libmpv may still be being probed on the thread pool (the player page
+    # asked the same question on the UI thread and waited there for the rest of the probe). The press comes 0.4 to 0.7 s after
+    # Play is seen (this script's own steps); whether the probe was still running then is in the detail, read from the log
+    $psP = Ps-Play $psPlay
+    $psWaited = @(Ps-Since $psP.From | Where-Object { $_ -match "the player page waited (\d+) ms for Home's probe of libmpv" } | ForEach-Object { [int]$Matches[1] }) | Select-Object -First 1
+    $psWaitSaid = if ($null -ne $psWaited) { "the page waited $psWaited ms for the probe, off the UI thread" } else { 'the probe was done before the press (nothing to wait for)' }
+    S111-Check $psCase 'Play the moment Home shows it starts the film' ([bool]$psP.Start) "$psWaitSaid; $($psP.Said)"
+    S111-Check $psCase 'and no [freeze] line (1 s or more), no answer lost' ($psP.Lost -eq 0 -and @($psP.Freezes | Where-Object { $_ -ge 1000 }).Count -eq 0) "$psWaitSaid; $($psP.Said)"
+    S111-Check $psCase "and the window answers all the way: no answer slower than $psGapMs ms" `
+        ($psP.Lost -eq 0 -and $psP.Worst -le $psGapMs -and @($psP.Freezes | Where-Object { $_ -gt $psGapMs }).Count -eq 0) "$psWaitSaid; $($psP.Said)"
+    $psL = Ps-Leave $psP.At
+    S111-Check $psCase 'Back leaves the player: one start, one stop, Home again' ($psL.Starts -eq 1 -and $psL.Stops -eq 1 -and $psL.Home) "$($psL.Starts) start(s), $($psL.Stops) stop(s)"
+    $psAllFreezes = @(Ps-Lines | Where-Object { $_ -match "\[freeze\] the window (didn't answer|hasn't answered)" })
+    S111-Check $psCase 'no freeze (1 s or more) in the whole run' ($psAllFreezes.Count -eq 0) "$($psAllFreezes.Count) line(s)"
+    return
+}
+
 Start-Sleep -Seconds 4
 $psArrived = @(Ps-Lines | Where-Object { $_.Contains('Starting the mpv backend (') -or $_.Contains('Pre-warming the mpv backend') })
 S111-Check $psCase 'Home arrived, and the focus it gives itself: no backend started (Home idle carries none)' ($psArrived.Count -eq 0 -and @(Ps-Backends).Count -eq 0) `
@@ -264,7 +283,7 @@ elseif ($psCase -eq 'back') {
     $psStops = @(S111-Reports 'NativeStop' $psAt).Count
     $psFreezes = @(Ps-Since $psFrom | Where-Object { $_ -match "\[freeze\] the window (didn't answer|hasn't answered)" })
     S111-Check $psCase 'Back 300 ms after a cold Play: Home again, the window answering, every start Silo heard stopped' `
-        ([bool]$psAgain -and $psAnswer -ge 0 -and $psAnswer -le 1000 -and $psStarts -eq $psStops -and $psFreezes.Count -eq 0 -and @(Ps-Backends).Count -le 2) `
+        ([bool]$psAgain -and $psAnswer -ge 0 -and $psAnswer -le 1000 -and $psStarts -eq $psStops -and $psFreezes.Count -eq 0 -and @(Ps-Backends).Count -le 1) `
         ("Home's Play in view {0}; the window answered in {1} ms; {2} start(s), {3} stop(s); {4} freeze line(s); {5} backend process(es)" -f [bool]$psAgain, [int]$psAnswer, $psStarts, $psStops, $psFreezes.Count, @(Ps-Backends).Count)
     Shot "ps124-$psCase-home-again"
     if ($psAgain) {
@@ -273,6 +292,10 @@ elseif ($psCase -eq 'back') {
         $psL = Ps-Leave $psP.At
         S111-Check $psCase 'and Back leaves with one stop' ($psL.Starts -eq 1 -and $psL.Stops -eq 1 -and $psL.Home) "$($psL.Starts) start(s), $($psL.Stops) stop(s)"
     }
+    # review m7: and the backend ends: nothing played for 90 s (or, with no play, unused for 60 s), no process of it left
+    $psGoneSw = [Diagnostics.Stopwatch]::StartNew()
+    $psGone = Wait-Until { if (@(Ps-Backends).Count -eq 0) { $true } } -Seconds 150 -PollMs 2000
+    S111-Check $psCase 'then, with nothing played, the backend is ended: no process of it left' ([bool]$psGone) "$(@(Ps-Backends).Count) backend process(es) $([int]$psGoneSw.Elapsed.TotalSeconds) s after the last Back"
 }
 
 $psAllFreezes = @(Ps-Lines | Where-Object { $_ -match "\[freeze\] the window (didn't answer|hasn't answered)" })

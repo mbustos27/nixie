@@ -47,6 +47,23 @@ public static class PlayIntent
 			// no app (a unit test), or it is closing
 		}
 	}
+
+	/// <summary>
+	/// Home's probe of libmpv (<see cref="MpvPrewarm.Probe"/>): done already, never begun, or under way on the thread pool. A
+	/// player page waits for it before it asks whether Nixie's controls can be had (the same answer, a blocking one: asked on the
+	/// UI thread while the probe ran, the window waited for the rest of it). Never faults, never throws.
+	/// </summary>
+	public static Task Probe()
+	{
+		try
+		{
+			return App.GetService<MpvPrewarm>().Probe;
+		}
+		catch (Exception)
+		{
+			return Task.CompletedTask; // no app (a unit test), or it is closing
+		}
+	}
 }
 
 /// <summary>

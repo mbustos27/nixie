@@ -122,7 +122,10 @@ public static class TrimRules
 	/// <param name="idleNeeded">The PC idle time the idle tidy-up asks for (60 s; the harness sets its own).</param>
 	/// <param name="emptyToo">A full tidy-up for the memory limit also empties the working set (Windows is short of memory).</param>
 	/// <returns>The kind to run, or null: not now.</returns>
-	public static TrimKind? Choose(TrimReason reason, bool playerOpen, bool away, TimeSpan? sinceAppInput, TimeSpan sincePcInput, TimeSpan idleNeeded, bool emptyToo = false)
+	/// <param name="foreground">Nixie's window is the one in front. Behind a game or a browser the keys and the mouse are theirs:
+	/// for the memory limit they do not count as using Nixie (review m4: the full tidy-up never ran there, so the limit was
+	/// not kept exactly where another program needs the memory).</param>
+	public static TrimKind? Choose(TrimReason reason, bool playerOpen, bool away, TimeSpan? sinceAppInput, TimeSpan sincePcInput, TimeSpan idleNeeded, bool emptyToo = false, bool foreground = true)
 	{
 		if (playerOpen)
 		{
@@ -134,13 +137,82 @@ public static class TrimRules
 			return away ? TrimKind.FullAndEmpty : null; // back already: the person is there again
 		}
 
-		var inUse = !away && (sinceAppInput is { } app && app < TimeSpan.FromSeconds(ActiveSeconds) || sincePcInput < idleNeeded);
+		var inNixie = sinceAppInput is { } app && app < TimeSpan.FromSeconds(ActiveSeconds);
+		var onThisPc = sincePcInput < idleNeeded && (foreground || reason == TrimReason.Idle); // the idle tidy-up is a courtesy: any use of the PC puts it off
+		var inUse = !away && (inNixie || onThisPc);
 		return reason switch
 		{
 			TrimReason.Idle => inUse ? null : TrimKind.Full,
 			_ => inUse ? TrimKind.Light : emptyToo ? TrimKind.FullAndEmpty : TrimKind.Full,
 		};
 	}
+}
+
+/// <summary>
+/// 124: the memory limit's tidy-ups in order, with no clock, thread or Windows call of its own (the app's timer feeds it): when
+/// one is due (<see cref="BudgetPace"/>), which kind (<see cref="TrimRules"/>), the full one owed after a light one, and the
+/// wait that grows while a tidy-up leaves Nixie over the limit (30 s, then 60, 120, 240, 480, 600). The wait is set from a full
+/// tidy-up's result only, in <see cref="Done"/>: set before it ran as well (review M1), it started over at 30 s each time and
+/// never passed 60, so a PC left over the limit ran a full blocking collection every minute all night.
+/// </summary>
+public sealed class BudgetTrims(int baseSeconds, int maxSeconds)
+{
+	private readonly BudgetPace _pace = new(baseSeconds, maxSeconds);
+	private bool _owedFull; // a light one ran while the app was in use: the full one once it is not
+	private bool _lowAtStart;
+
+	/// <summary>When any tidy-up last started (the idle and background ones too: the app sets it for those).</summary>
+	public DateTime LastRun { get; set; } = DateTime.MinValue;
+
+	/// <summary>Seconds until the limit is looked at again.</summary>
+	public int Spacing => _pace.Spacing;
+
+	/// <summary>One look. The kind to start now, or null. A full kind's result is then given to <see cref="Done"/>.</summary>
+	/// <param name="used">Nixie's private working set in bytes (asked only when a tidy-up is due).</param>
+	/// <param name="busy">A tidy-up is under way.</param>
+	/// <param name="kindFor">TrimRules' answer now for the memory limit; its argument: the working set is to be emptied too.</param>
+	public TrimKind? Look(DateTime now, int? budgetMb, bool systemLow, bool playerOpen, bool busy, Func<long> used, Func<bool, TrimKind?> kindFor)
+	{
+		_pace.Saw(now, systemLow);
+		var due = _pace.Due(now, budgetMb); // 1.21: a changed limit is due at once
+		// a light one ran while the app was in use, and now nobody is there: the full one, without the light one's longer wait
+		var owed = _owedFull && budgetMb is not null && now - LastRun >= TimeSpan.FromSeconds(baseSeconds) && kindFor(false) is TrimKind.Full or TrimKind.FullAndEmpty;
+		if ((!due && !owed) || busy)
+		{
+			return null;
+		}
+
+		var action = MemoryBudget.Decide(used(), budgetMb, playerOpen, systemLow);
+		if (action == TrimAction.None)
+		{
+			_pace.Fine();
+			_owedFull = false;
+			return null;
+		}
+
+		if (kindFor(action == TrimAction.CollectAndEmpty) is not { } kind)
+		{
+			return null;
+		}
+
+		LastRun = now;
+		_lowAtStart = systemLow;
+		if (kind == TrimKind.Light)
+		{
+			// in use: a background collection, asked for and not waited on. What it frees is not known here, so the next one waits
+			// twice as long (up to the longest): never one every half minute under the person's hands
+			_owedFull = true;
+			_pace.Trimmed(now, unsettled: true, systemLow);
+			return kind;
+		}
+
+		_owedFull = false;
+		return kind; // the wait is set when it is done, from what it left; until then the caller says "busy"
+	}
+
+	/// <summary>A full tidy-up <see cref="Look"/> started is done: the next wait, from what it left.</summary>
+	public void Done(DateTime now, long usedAfter, int? budgetMb, bool systemLowAfter) =>
+		_pace.Trimmed(now, MemoryBudget.Unsettled(usedAfter, budgetMb, systemLowAfter), _lowAtStart); // 1.21: Windows still short counts too
 }
 
 /// <summary>

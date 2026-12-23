@@ -158,14 +158,18 @@ public sealed class MpvPrewarmTests
 	}
 
 	[Fact]
-	public async Task SignedOut_WithNoBackendRunning_ShutsNothingDown()
+	public async Task SignedOut_WithNoBackendRunning_SaysNoShutdown_AndStillAsksTheHostForOne()
 	{
 		var prewarm = Make();
 
 		prewarm.SignedOut();
 		await Done(prewarm);
 
-		Assert.Equal(0, _backend.Shutdowns);
+		// play start (124, review m3; before: 0 shutdowns). The host is asked whatever its status says: the backend may be being
+		// found or made this moment, off the caller's thread, with the status not yet telling. With nothing started the host's
+		// shutdown does nothing (MpvPlayStartTests.ASignOut_WhileTheBackendIsStillBeingFound_LeavesNoBackendBehind is the case)
+		Assert.Equal(1, _backend.Shutdowns);
+		Assert.DoesNotContain(_log.Messages, x => x.Contains("shutting the mpv backend down", StringComparison.Ordinal));
 	}
 
 	[Fact]

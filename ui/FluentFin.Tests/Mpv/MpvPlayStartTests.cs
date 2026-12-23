@@ -47,6 +47,9 @@ public sealed class MpvPlayStartTests
 
 		public ManualResetEventSlim Entered { get; } = new(false);
 
+		/// <summary>The process a start makes (null: one that says hello).</summary>
+		public Func<FakeBackendProcess>? Make { get; set; }
+
 		public List<FakeBackendProcess> Started { get; } = [];
 
 		public int ResolveThread { get; private set; }
@@ -67,7 +70,7 @@ public sealed class MpvPlayStartTests
 			Entered.Set();
 			Thread.Sleep(StartTakes);
 			Assert.True(Gate.Wait(TimeSpan.FromSeconds(20)));
-			var process = new FakeBackendProcess();
+			var process = Make?.Invoke() ?? new FakeBackendProcess();
 			lock (_sync)
 			{
 				Started.Add(process);
@@ -209,7 +212,10 @@ public sealed class MpvPlayStartTests
 		await prewarm.Current.WaitAsync(TimeSpan.FromSeconds(5));
 
 		Assert.Equal(1, _backend.Starts);
-		Assert.Equal([Alice], _backend.Prewarmed);
+		// review m5: the process only. No connect from Home: the login's token is not sent to the backend, and the backend does
+		// not ask the server who it is, because a pointer rested on a card (with mpv's own controls a pre-warm connects)
+		Assert.Empty(_backend.Prewarmed);
+		Assert.Empty(_backend.Identities);
 		Assert.Contains(_log.Messages, x => x.Contains("a Play control of Home is under the pointer or the keyboard", StringComparison.Ordinal));
 		Assert.Equal(0, _backend.Shutdowns);
 	}
@@ -249,8 +255,102 @@ public sealed class MpvPlayStartTests
 		Assert.Equal(1, _backend.Starts);
 
 		prewarm.PlayIntended(); // armed again
-		await Until(() => _backend.Prewarmed.Count == 2);
-		Assert.Equal(2, _backend.Prewarmed.Count);
+		await Until(() => _backend.Starts == 2);
+		Assert.Equal(2, _backend.Starts);
+	}
+
+	[Fact]
+	public async Task AnItemPage_WhileTheStartFromHomeIsStillUnderWay_KeepsTheBackend()
+	{
+		// review m2 (A): the wait for a Play is begun only when the start is done, so an item page shown during the start found
+		// no wait to cancel, and a minute later the backend was ended under a person sitting on the item page
+		var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_backend.StartGate = gate.Task;
+		var prewarm = Make(unused: TimeSpan.FromMilliseconds(300));
+		prewarm.SignedIn();
+		prewarm.PlayIntended();
+		await Until(() => _backend.Starts == 1);
+		Assert.Equal(1, _backend.Starts);
+
+		prewarm.ItemPageOpened(); // the start still under way
+		gate.SetResult();
+		await prewarm.Current.WaitAsync(TimeSpan.FromSeconds(5));
+		await Task.Delay(900);
+
+		Assert.Equal(0, _backend.Shutdowns);
+		Assert.Equal(1, _backend.Starts);
+	}
+
+	[Fact]
+	public async Task AnItemPage_WhileTheUnusedBackendIsBeingShutDown_IsStartedAheadForAgain()
+	{
+		// review m2 (B): the item page cancelled the wait as its shutdown ran, so nothing was armed again and no page or Play
+		// control started the backend ahead until the next sign-in
+		var prewarm = Make(unused: TimeSpan.FromMilliseconds(300));
+		prewarm.Delay = TimeSpan.Zero;
+		prewarm.SignedIn();
+		prewarm.PlayIntended();
+		await prewarm.Current.WaitAsync(TimeSpan.FromSeconds(5));
+		var ending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_backend.ShutdownGate = ending.Task;
+		await Until(() => _backend.Shutdowns == 1);
+		Assert.Equal(1, _backend.Shutdowns);
+
+		prewarm.ItemPageOpened(); // the shutdown still under way
+		ending.SetResult();
+		await Until(() => _backend.Starts == 2);
+
+		Assert.Equal(2, _backend.Starts); // that page's pre-warm
+		Assert.Equal(1, _backend.Shutdowns);
+		await Until(() => _backend.Prewarmed.Count == 1);
+		Assert.Equal([Alice], _backend.Prewarmed); // an item page's connects, as before
+	}
+
+	[Fact]
+	public async Task ASignOut_WhileTheBackendIsStillBeingFound_LeavesNoBackendBehind()
+	{
+		// review m3: a cold Play, Back, sign-out, all while the backend is being looked for (off the caller's thread since 124, the
+		// status not yet "starting"): the sign-out saw nothing to shut down and the start went on to a backend with no session
+		var launcher = new SlowLauncher { ResolveTakes = TimeSpan.FromMilliseconds(600) };
+		using var host = Host(launcher);
+		_settings.SetupGet(x => x.MediaPlayer).Returns(MediaPlayerType.Mpv);
+		var prewarm = new MpvPrewarm(host, _settings.Object, _log) { Identity = () => Alice };
+		prewarm.SignedIn();
+
+		var start = host.StartAsync(); // the Play's
+		await Task.Delay(100); // the search is under way
+		Assert.Equal(MpvBackendState.Starting, host.Status.State);
+		prewarm.SignedOut();
+		await prewarm.Current.WaitAsync(TimeSpan.FromSeconds(10));
+
+		await Assert.ThrowsAnyAsync<Exception>(() => start.WaitAsync(TimeSpan.FromSeconds(10)));
+		Assert.All(launcher.Started, made => Assert.True(made.Killed || made.HasExited));
+		Assert.NotEqual(MpvBackendState.Running, host.Status.State);
+	}
+
+	[Fact]
+	public async Task ABackendThatHangsAtStart_IsReportedOnce_ToThePlayThatWaitedBehindTheStartAhead()
+	{
+		// review m6: the start ahead waited for hello (30 s in the app), failed, and the Play queued behind it started the backend
+		// again and waited as long again. The Play takes the result of the start it waited behind
+		var launcher = new SlowLauncher { Make = () => new FakeBackendProcess(sayHello: false) };
+		using var host = new MpvBackendHost(launcher, new FakeSurface(), _hostLog) { HelloTimeout = TimeSpan.FromMilliseconds(600), ShutdownTimeout = TimeSpan.FromSeconds(2) };
+
+		var clock = Stopwatch.StartNew();
+		var ahead = host.StartAsync(); // from Home, or as the player page opens
+		Assert.True(launcher.Entered.Wait(TimeSpan.FromSeconds(5)));
+		var play = host.StartAsync(); // the Play's own, queued behind it
+		var first = await Assert.ThrowsAsync<BridgeException>(() => ahead.WaitAsync(TimeSpan.FromSeconds(10)));
+		var second = await Assert.ThrowsAsync<BridgeException>(() => play.WaitAsync(TimeSpan.FromSeconds(10)));
+
+		Assert.Contains("did not say hello", first.Message, StringComparison.Ordinal);
+		Assert.Equal(first.Message, second.Message);
+		Assert.Single(launcher.Started); // not started a second time
+		Assert.True(clock.ElapsedMilliseconds < 1100, $"reported after {clock.ElapsedMilliseconds} ms: two hello waits");
+
+		launcher.Make = null; // the next Play asked for starts afresh
+		await host.StartAsync().WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal(MpvBackendState.Running, host.Status.State);
 	}
 
 	[Fact]

@@ -357,22 +357,44 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		return StartCoreAsync(dev, cancellationToken);
 	}
 
+	// play start (124, review m6): starts that failed (not those given up), and the last one's failure
+	private long _startsFailed;
+	private Exception? _lastStartFailure;
+
 	private async Task StartCoreAsync(bool dev, CancellationToken cancellationToken)
 	{
+		var failedBefore = Interlocked.Read(ref _startsFailed);
 		await _lifecycle.WaitAsync(cancellationToken);
 		try
 		{
+			if (_session is { } alive && !alive.Process.Exited.IsCompleted && (alive.Dev || !dev))
+			{
+				return;
+			}
+
+			if (Interlocked.Read(ref _startsFailed) != failedBefore && _lastStartFailure is { } failure)
+			{
+				// a start was under way when this one was asked for (the one a Play control of Home, or the opening player page,
+				// began), and it failed while this one waited its turn: its result is this one's too. Starting again here made a
+				// backend that hangs at start take two hello waits (about 60 s) to say so; the next Play asked for starts afresh
+				throw new BridgeException(failure.Message, failure);
+			}
+
 			if (_session is { } running)
 			{
-				if (!running.Process.Exited.IsCompleted && (running.Dev || !dev))
-				{
-					return;
-				}
-
 				await StopSessionAsync(running, "restarting with --dev");
 			}
 
-			await StartSessionAsync(dev, cancellationToken);
+			try
+			{
+				await StartSessionAsync(dev, cancellationToken);
+			}
+			catch (Exception ex) when (Status.State == MpvBackendState.Failed)
+			{
+				_lastStartFailure = ex;
+				Interlocked.Increment(ref _startsFailed);
+				throw;
+			}
 		}
 		finally
 		{
@@ -387,6 +409,9 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		// from the UI thread, and the window did not answer for 1.5 to 2.3 s there. The lifecycle lock is held throughout, as before;
 		// the awaits come back to the caller's context, so the status is still set where it was
 		var stops = Interlocked.Read(ref _stopsAsked);
+		// review m3: "starting" from before the search, which no longer runs on the caller's thread: a sign-out in that moment saw
+		// "not started" and left the start to finish, a backend with no session behind it
+		SetStatus(new MpvBackendStatus(MpvBackendState.Starting));
 		var (command, searched) = await Task.Run(() =>
 		{
 			var found = launcher.Resolve(dev, out var looked);

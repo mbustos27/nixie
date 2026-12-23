@@ -65,8 +65,13 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 		lock (_lock)
 		{
 			_armed = true;
+			_signedIn = true;
+			_itemPageSince = false;
 		}
 	}
+
+	private bool _signedIn; // between SignedIn and SignedOut
+	private bool _itemPageSince; // an item page was shown since the pre-warm was last armed: a backend started from Home stays
 
 	/// <summary>
 	/// An item, season or episode page was shown (the shell reports it): if armed, pre-warm the backend as the signed-in login, if the
@@ -77,6 +82,9 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 	{
 		lock (_lock)
 		{
+			// review m2: also when the start from Home is still under way (no wait to cancel yet: the wait is not begun then), and
+			// when the unused backend is being shut down this moment (it is armed again after, and started for this page)
+			_itemPageSince = true;
 			_unused?.Cancel();
 			_unused = null;
 		}
@@ -255,6 +263,7 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 			_unused = null;
 			_played = false;
 			_armed = false;
+			_signedIn = false;
 			_cts?.Cancel();
 			_cts = null;
 			if (!_closed)
@@ -396,7 +405,18 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 			var watch = System.Diagnostics.Stopwatch.StartNew();
 			logger.LogInformation("Pre-warming the mpv backend for {Identity} (backend {Status}){Why}", identity, backend.Status.State,
 				fromHome ? ": a Play control of Home is under the pointer or the keyboard, or a player page is opening" : "");
-			await backend.PrewarmAsync(identity, cancellationToken);
+			if (fromHome)
+			{
+				// review m5: from Home only the process is started. With mpv's own controls a pre-warm also connects: the login's
+				// token goes to the backend and the backend asks the server who it is, which resting the pointer on a card for
+				// 150 ms must not do. The connect is the Play's (or an item page's pre-warm's), as before this change
+				await backend.StartAsync(false, cancellationToken);
+			}
+			else
+			{
+				await backend.PrewarmAsync(identity, cancellationToken);
+			}
+
 			logger.LogInformation("[perf] the mpv backend is pre-warmed ({Ms} ms): Play skips its start{Connect}", watch.ElapsedMilliseconds,
 				backend.Status.MpvVersion is null ? "" : " and connect");
 			if (fromHome)
@@ -421,9 +441,9 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 	{
 		lock (_lock)
 		{
-			if (_closed || _played || UnusedRelease <= TimeSpan.Zero)
+			if (_closed || _played || _itemPageSince || UnusedRelease <= TimeSpan.Zero)
 			{
-				return;
+				return; // an item page shown while it started: Play is one click away there, it stays
 			}
 
 			_unused?.Cancel();
@@ -476,9 +496,23 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 			logger.LogInformation("[memory] the mpv backend was started ahead from Home and no Play followed for {Seconds} s: ending it; the next Play control under the pointer or the keyboard, or the next Play, starts it again",
 				(int)UnusedRelease.TotalSeconds);
 			await backend.ShutdownAsync();
-			if (!cancellationToken.IsCancellationRequested)
+			bool itemPage;
+			lock (_lock)
 			{
-				SignedIn(); // armed again
+				if (_closed || !_signedIn)
+				{
+					return; // a sign-out or the close meanwhile: nothing to arm
+				}
+
+				itemPage = _itemPageSince;
+			}
+
+			// armed again, whatever cancelled the wait during the shutdown (review m2: an item page shown in that moment cancelled
+			// it, and nothing was ever started ahead again until the next sign-in)
+			SignedIn();
+			if (itemPage)
+			{
+				ItemPageOpened(); // that page's pre-warm, which found nothing armed while the backend was ending
 			}
 		}
 		catch (OperationCanceledException)
@@ -499,8 +533,11 @@ public sealed class MpvPrewarm(IMpvBackend backend, ISettings settings, ILogger<
 			if (backend.Status.State is MpvBackendState.Running or MpvBackendState.Starting)
 			{
 				logger.LogInformation("Signing out: shutting the mpv backend down (the login it holds is about to be revoked)");
-				await backend.ShutdownAsync();
 			}
+
+			// review m3: always asked for, whatever the status says: a start whose process is being found or made this moment (off
+			// the caller's thread since 124) ends that process when a shutdown was asked for meanwhile. With nothing started it does nothing
+			await backend.ShutdownAsync();
 		}
 		catch (Exception ex)
 		{

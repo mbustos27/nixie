@@ -133,12 +133,15 @@ internal sealed class RecordingBackend : IMpvBackend
 		}
 	}
 
+	/// <summary>A shutdown takes until this completes.</summary>
+	public Task ShutdownGate { get; set; } = Task.CompletedTask;
+
 	public Task ShutdownAsync()
 	{
 		Shutdowns++;
 		Timeline.Enqueue("shutdown");
 		Status = new MpvBackendStatus(MpvBackendState.Stopped);
-		return Task.CompletedTask;
+		return ShutdownGate;
 	}
 
 	public void Kill(string reason)

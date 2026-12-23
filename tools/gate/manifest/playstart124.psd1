@@ -39,6 +39,24 @@
         Fails173 = 'the same job on the build before the fix fails the window-answers check (1.3 to 1.6 s)'
     }
     @{
+        Id       = 'play-start-now'
+        Class    = 6
+        Owner    = 'playstart124'
+        What     = 'Play pressed the moment Home shows it, while libmpv may still be being probed: the film starts, no [freeze] line; the player page waits for the probe off the UI thread (the detail says whether it had to)'
+        Kind     = 'then'
+        Before   = 'tools\gate\checks\2-silo111-add.ps1'
+        Then     = 'tools\gate\checks\6-play-start.ps1'
+        Steps    = 'wait:1'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; NIXIE_LOG_LEVEL = 'debug'; PS124_CASE = 'now' }
+        Themes   = 'all'
+        Sizes    = 'none'
+        Dev      = $true
+        Minutes  = 6
+        Fails173 = 'not revert-run in the harness (the press lands in the probe only on a cold disk); the unit test is the revert check'
+    }
+    @{
         Id       = 'play-start-back'
         Class    = 6
         Owner    = 'playstart124'
