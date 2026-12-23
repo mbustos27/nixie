@@ -661,6 +661,39 @@ class StoreFile(Base):
             self.assertEqual(sr.listing(a, ACCOUNT), {"shows": []},
                              "the other store re-reads the file")
 
+    def test_the_file_keeps_the_shape_the_uis_find_reads(self):
+        # docs/BRIDGE.md skip_rules, 1.23: Settings' Find a setting reads the
+        # shows' names from this file itself, read-only (the UI's
+        # SkipRulesFile), so a word typed there starts no backend. What it
+        # reads is held here: the key, and per show the name, the rules'
+        # ids and anchors, the intros' spots, the seasons' "moves", "refused".
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, sr.RULES_FILE)
+            store = sr.SkipStore(path)
+            user = "0123456789ABCDEF0123456789abcdef"
+            account = sr.account_key(
+                "5F0C1D2E-3A4B-4C5D-8E9F-0A1B2C3D4E5F", user)
+            key = account + ":" + SERIES
+            store.add_rule(key, "start", 0, 40, name="Shadows")
+            store.learn_intro(key, 2, 60, 150)
+            with open(path, "r", encoding="utf-8") as handle:
+                data = json.load(handle)
+            self.assertEqual(
+                list(data["shows"]),
+                ["5f0c1d2e3a4b4c5d8e9f0a1b2c3d4e5f:%s:%s"
+                 % (user.lower(), SERIES)],
+                "ids without dashes, in lower case, then the series")
+            show = data["shows"][key]
+            self.assertEqual(show["name"], "Shadows")
+            self.assertEqual(
+                [(isinstance(r["id"], str), r["anchor"])
+                 for r in show["rules"]], [(True, "start")])
+            self.assertEqual(sorted(show["intros"]), ["2"])
+            self.assertLess(show["intros"]["2"]["start"],
+                            show["intros"]["2"]["end"])
+            self.assertIs(show["seasons"]["2"]["moves"], False)
+            self.assertIs(show["refused"], False)
+
     def test_forget_a_show_and_all(self):
         self.store.add_rule(self.key, "start", 0, 40)
         other = ACCOUNT + ":" + "cd" * 16

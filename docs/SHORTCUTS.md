@@ -41,8 +41,8 @@ key, global or a page's own (Ctrl+F, /, R, F1, Alt+Home, Ctrl+, N, C, Ctrl+Z), d
 its top band included, closes it.
 
 Home page only: N goes to the Next Up row, C to the Continue Watching row (they ignore typing too). Since 1.1.4 they no
-longer play anything: a single letter must never start a video (Enter on the focused card does). 1.5: Settings > About >
-"Letter keys on Home" turns N and C off (WCAG 2.1.4), and Ctrl+Z (undo the last removal from Continue Watching, while its
+longer play anything: a single letter must never start a video (Enter on the focused card does). 1.5: Settings > Home >
+"Letter keys on Home" (under About before 1.23) turns N and C off (WCAG 2.1.4), and Ctrl+Z (undo the last removal from Continue Watching, while its
 notice shows) is on the "?" sheet. 1.12: Ctrl+Z is every notice's (see the global keys), and the gamepad's Y with it (X since 1.12.2).
 
 **Continue watching plays on a press (1.12.2, F1).** A Continue watching card plays its title from the saved spot, as Play on

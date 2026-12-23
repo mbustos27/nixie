@@ -34,5 +34,7 @@ public sealed class DataDirLauncherTests : IDisposable
 		Assert.Equal(["-I", "-m", "jellyfin_mpv_shim.bridge", "--config-dir", Path.Combine(dataDir, "mpv-backend"), "--log-file", Path.Combine(dataDir, "Logs", "mpv-backend.log")], command.Arguments);
 		Assert.True(Directory.Exists(Path.Combine(dataDir, "mpv-backend")));
 		Assert.False(Directory.Exists(defaultRoot));
+		// 1.23: where Find a setting reads the skip rules' shows from is the file the backend keeps in that folder (SkipRulesFile)
+		Assert.Equal(Path.Combine(launcher.ConfigDirectory, "skip-rules.json"), FluentFin.Core.Mpv.SkipRulesFile.PathIn(folders.ApplicationData));
 	}
 }

@@ -34,9 +34,40 @@ public sealed partial class SettingsPage : Page
 		}
 	}
 
+	// Nixie 1.23 (the settings pass's review, M1): the skip rules are read from the mpv player only when their list opens, so the
+	// find had none to look in and a rule's show said "No settings match". The first words typed read the shows (once a page, and
+	// only where the page shows the list: not with Windows Media Player).
+	// The second review's Major: from the backend's own file, read-only (SkipRulesList.ShowFromFile), never by asking the backend:
+	// that started it at the first word typed, and it then ran until sign-out or exit (1.16: an idle Home carries no backend).
+	// The backend is asked when the person opens the list themselves (OnSkipRulesExpanded) or forgets a row, as before.
+	private bool _findReadSkipRules;
+
+	private void ReadSkipRulesForFind()
+	{
+		if (_findReadSkipRules || !Controls.SettingsFindFilter.ShownByPage(SkipRulesExpander))
+		{
+			return;
+		}
+
+		_findReadSkipRules = true;
+		if (!SkipRulesExpander.IsExpanded) // open, it has the backend's own list already
+		{
+			ViewModel.SkipRules.ShowFromFile();
+		}
+	}
+
+	// the skip rules' rows came or went (read for the find, or the backend's answer after the list was opened): the words narrow
+	// again. The second review's Major: a named handler, given while the page is shown and taken back when it leaves
+	// (HookViewModel): as a lambda added at the first word typed and never removed, it kept every Settings page typed in alive
+	private void OnSkipRulesRowsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => _find.Changed();
+
 	private void ShowFound(bool announce)
 	{
 		var query = FindBox.Text;
+		if (SettingsFind.Words(query).Count > 0)
+		{
+			ReadSkipRulesForFind();
+		}
 		var count = _find.Apply(query);
 		var nothing = count == 0 && SettingsFind.Words(query).Count > 0;
 		FindNothing.Text = nothing ? SettingsFind.NothingFound(query) : "";
@@ -128,15 +159,6 @@ public sealed partial class SettingsPage : Page
 		// leaving the page: every setting shows again next time (a word left in the box would hide most of them, unseen)
 		Unloaded += (_, _) => FindBox.Text = "";
 
-		// 1.22 (accessibility, SE-1): "Test my connection" writes its result into the card's description, which is no line of its own
-		DirectLink.PropertyChanged += (_, e) =>
-		{
-			if (e.PropertyName == nameof(DirectLink.Result))
-			{
-				FluentFin.UI.Core.Live.Say(TestConnectionCard, DirectLink.Result, "NixieDirectLinkTest");
-			}
-		};
-
 		// 1.13: the accent picker follows the accent (a theme switch shows that theme's choice) while the page is shown
 		Loaded += (_, _) => AccentPicker.Attach();
 		Unloaded += (_, _) => AccentPicker.Detach();
@@ -207,6 +229,14 @@ public sealed partial class SettingsPage : Page
 		ThemePicker.PropertyChanged -= OnThemePickerChanged;
 		ThemePicker.PropertyChanged += OnThemePickerChanged;
 		ThemePicker.Attach();
+		// 1.22 (accessibility, SE-1): "Test my connection" writes its result into the card's description, which is no line of its own.
+		// 1.22.1: hooked here, not in the constructor: XAML holds this view model too (its commands), and a handler holding the page
+		// kept every Settings page left alive (1.22.0: 4 pages after 4 visits, 24 to 37 MB a visit).
+		DirectLink.PropertyChanged -= OnDirectLinkChanged;
+		DirectLink.PropertyChanged += OnDirectLinkChanged;
+		// 1.23: the skip rules' rows, for Find a setting (OnSkipRulesRowsChanged)
+		ViewModel.SkipRules.Rows.CollectionChanged -= OnSkipRulesRowsChanged;
+		ViewModel.SkipRules.Rows.CollectionChanged += OnSkipRulesRowsChanged;
 	}
 
 	// the page left: the view model holds nothing of it (Confirm and OpenSiloSignIn unset do nothing: SettingsViewModel.Asked, SignInToSilo),
@@ -219,6 +249,16 @@ public sealed partial class SettingsPage : Page
 		ViewModel.OpenSiloSignIn = null;
 		ThemePicker.PropertyChanged -= OnThemePickerChanged;
 		ThemePicker.Detach();
+		DirectLink.PropertyChanged -= OnDirectLinkChanged;
+		ViewModel.SkipRules.Rows.CollectionChanged -= OnSkipRulesRowsChanged;
+	}
+
+	private void OnDirectLinkChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName == nameof(DirectLink.Result))
+		{
+			FluentFin.UI.Core.Live.Say(TestConnectionCard, DirectLink.Result, "NixieDirectLinkTest");
+		}
 	}
 
 	private Task<bool> ConfirmAsync(ConfirmPrompt prompt) => ConfirmDialog.AskAsync(XamlRoot, prompt);
@@ -440,7 +480,17 @@ public sealed partial class SettingsPage : Page
 
 	// ---- 1.6 skip: Settings > Playback > Skip rules, read from the backend when the list opens
 
-	private void OnSkipRulesExpanded(object sender, EventArgs e) => _ = ViewModel.LoadSkipRulesCommand.ExecuteAsync(null);
+	// 1.23 (the second review's Major): by the person's hand only. Opened by Find a setting (a show's name typed), the list shows
+	// the shows read from the backend's file, and the backend is not started for it
+	private void OnSkipRulesExpanded(object sender, EventArgs e)
+	{
+		if (_find?.IsSetting == true)
+		{
+			return;
+		}
+
+		_ = ViewModel.LoadSkipRulesCommand.ExecuteAsync(null);
+	}
 
 	private async void OnForgetSkipRuleClick(object sender, RoutedEventArgs e)
 	{

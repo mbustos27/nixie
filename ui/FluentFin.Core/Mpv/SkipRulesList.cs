@@ -24,8 +24,38 @@ public enum SkipRuleRowKind
 /// writer), so this asks it (docs/BRIDGE.md §4 <c>skip_rules</c>, <c>forget_skip_rules</c>): the backend is started if it
 /// is not running (no mpv, no sign-in of its own: the account is named by the server's and the user's ids, no token).
 /// </summary>
-public sealed partial class SkipRulesList(IMpvBackend backend, Func<(string? ServerId, string? UserId)> account) : ObservableObject
+public sealed partial class SkipRulesList(IMpvBackend backend, Func<(string? ServerId, string? UserId)> account, Func<string?>? file = null) : ObservableObject
 {
+	/// <summary>The backend was asked for the list (the person opened it, or forgot something): its answer is what shows from then on.</summary>
+	private bool _asked;
+
+	/// <summary>
+	/// Nixie 1.23 (the settings pass's second review): the shows with skip rules for Find a setting, read from the backend's file
+	/// (<see cref="SkipRulesFile"/>) and never from the backend, which this does not start: a word typed into the find started it,
+	/// and it then ran until sign-out or exit. One row per show, with its Forget (a press of that, or opening the list by hand,
+	/// asks the backend as before). Does nothing once the backend was asked, while it is being asked, with no file given, signed
+	/// out, or when the file can't be read (missing is "none yet"; held, not JSON or of another shape is nothing known, and no
+	/// error: the list says its own words once opened by hand).
+	/// </summary>
+	/// <returns>Whether rows were shown.</returns>
+	public bool ShowFromFile()
+	{
+		if (_asked || IsBusy || file is null)
+		{
+			return false;
+		}
+
+		var (serverId, userId) = account();
+		if (string.IsNullOrEmpty(serverId) || string.IsNullOrEmpty(userId) || SkipRulesFile.ShowsOf(file(), serverId, userId) is not { } rows)
+		{
+			return false;
+		}
+
+		// (none: the find may still open the list, by its Forget all; it then says there are none, as it does opened by hand)
+		Show(rows, rows.Count == 0 ? Empty : "");
+		return rows.Count > 0;
+	}
+
 	/// <summary>How long one question to the backend may take (a cold start of the backend included).</summary>
 	public static readonly TimeSpan AskFor = TimeSpan.FromSeconds(20);
 
@@ -62,6 +92,7 @@ public sealed partial class SkipRulesList(IMpvBackend backend, Func<(string? Ser
 			return;
 		}
 
+		_asked = true;
 		IsBusy = true;
 		Status = "Loading…";
 		try
@@ -137,8 +168,7 @@ public sealed partial class SkipRulesList(IMpvBackend backend, Func<(string? Ser
 			var name = string.IsNullOrWhiteSpace(show.Name) ? "A show" : show.Name.Trim();
 			var rules = show.Rules ?? [];
 			var intros = show.LearnedIntros ?? [];
-			rows.Add(new SkipRuleRow(SkipRuleRowKind.Show, show.SeriesId, null, name, ShowDetail(rules.Count, intros, show.Refused),
-				$"Forget everything for {name}"));
+			rows.Add(ShowRow(show.SeriesId, show.Name, rules.Count, intros.Count, show.Refused));
 			foreach (var rule in rules)
 			{
 				var where = SkipRuleText.Where(rule.Anchor, rule.StartS, rule.EndS);
@@ -159,7 +189,14 @@ public sealed partial class SkipRulesList(IMpvBackend backend, Func<(string? Ser
 		return rows;
 	}
 
-	private static string ShowDetail(int rules, IReadOnlyList<BridgeLearnedIntro> intros, bool refused)
+	/// <summary>A show's own row: its name ("A show" for none), what is kept for it, and its Forget's name.</summary>
+	internal static SkipRuleRow ShowRow(string seriesId, string? showName, int rules, int intros, bool refused)
+	{
+		var name = string.IsNullOrWhiteSpace(showName) ? "A show" : showName.Trim();
+		return new SkipRuleRow(SkipRuleRowKind.Show, seriesId, null, name, ShowDetail(rules, intros, refused), $"Forget everything for {name}");
+	}
+
+	private static string ShowDetail(int rules, int intros, bool refused)
 	{
 		var parts = new List<string>();
 		if (rules > 0)
@@ -167,9 +204,9 @@ public sealed partial class SkipRulesList(IMpvBackend backend, Func<(string? Ser
 			parts.Add(rules == 1 ? "1 rule" : $"{rules} rules");
 		}
 
-		if (intros.Count > 0)
+		if (intros > 0)
 		{
-			parts.Add(intros.Count == 1 ? "1 learned intro" : $"{intros.Count} learned intros");
+			parts.Add(intros == 1 ? "1 learned intro" : $"{intros} learned intros");
 		}
 
 		if (refused)

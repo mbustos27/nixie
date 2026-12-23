@@ -41,7 +41,7 @@ public sealed partial class PlayerHabitsSettings(ISettings settings) : Observabl
 
 	public const string HideAfterHeader = "Hide them after";
 
-	public const string HideAfterDescription = "How long the controls stay after you last move the mouse or press a key.";
+	public const string HideAfterDescription = "How long the controls stay after you last move the mouse or press a key. Default: 3 seconds.";
 
 	public const string CursorHeader = "Hide the mouse pointer with the controls";
 

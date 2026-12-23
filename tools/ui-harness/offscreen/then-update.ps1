@@ -28,10 +28,12 @@ $upNarrow = $env:UP_NARROW -ne '0'
 
 $script:upOnSettings = $false
 
-# Settings > Updates in view: the group sits above About, near the end of the page; its last switch scrolled into view
-# shows the whole group (the heading, Check for updates, the status and Install when I close Nixie)
+# Settings > Updates in view: the group is near the end of the page, with Advanced and then About after it (1.23 moved
+# Advanced down, between the two); its last switch scrolled into view shows the whole group (the heading, Check for
+# updates, the status and Install when I close Nixie)
 function UP-ScrollUpdates {
-    # the heading after the group (About) brought to the bottom edge: the whole group above it in view
+    # About's heading, two groups down, brought to the bottom edge; Check now is looked for after, and the page's end is
+    # scrolled to if it isn't in view
     $last = Wait-Ui -Name 'About' -Type 'Text' -OffscreenToo -Seconds 10
     if (-not $last) { $last = Find-Ui -Name 'Install when I close Nixie' -OffscreenToo }
     if ($last) {
