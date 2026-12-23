@@ -36,6 +36,8 @@ really next, and the player no longer passes your sign-in on when a server redir
     travels in the video's own address, as it already did for a converted video. A server, or a login page in front of it, that copies
     that whole address into its redirect still passes it on, and no player can prevent that.
   - Nixie's own seek-bar previews open the address the player opens, so they keep working with this change.
+  - The play's own id, which the video's address now carries, is kept off mpv's own pages as the sign-in is. A Silo server
+    can take it alone for that play's video.
 - **Fixes**
   - After pressing R on Home, the Continue watching row starts at its first card, with the newest titles leading. It could be drawn
     several cards along, in 1.22.0 too.
@@ -49,13 +51,14 @@ really next, and the player no longer passes your sign-in on when a server redir
   - Back pressed in the first moment of a Play puts the keyboard back on Play, or on the card that was played. It could be left
     in the Search box, where letters started a search, or on a row's See all. By our reading of the code, Up and Down could
     then pass over Home's rows too.
+  - R pressed twice in a row on a page whose rows are all at their start loads it once. The second R could load it again.
 
-**Checked:** 11,584 Core tests and 2,888 app tests passed, 0 failed. 961 of the player's bridge, window, token and sign-in tests passed.
+**Checked:** 11,586 Core tests and 2,890 app tests passed, 0 failed. 961 of the player's bridge, window, token and sign-in tests passed.
 Off-screen against test servers and a copy of the relay on the build PC: Up next in Classic and Drive-in, on a test Jellyfin and a
 test Silo; Play's start, and Back during a start, in all four themes;
 the player's controls and the countdown in Classic and Drive-in; R on Home in all four
-themes; memory after six visits, six plays and six countdowns (Classic, Editorial, Drive-in) and six library rounds (all four
-themes); seek-bar previews; Friends, Watch together, the friend inbox and Settings.
+themes; memory after six visits (Classic, Editorial, Drive-in), and after six plays, six countdowns and six library rounds (all
+four themes); seek-bar previews; Friends, Watch together, the friend inbox and Settings.
 
 **Not checked:** real servers, a real gamepad, how long Play takes in a release build, and what a real Silo names as next when an episode
 was left behind. The redirect change was not run against a real Silo server: there, a direct play through Silo's Jellyfin-compatible
@@ -67,7 +70,8 @@ and 150% scaling, as in 1.23.0. The full basics gate was not run.
 window for about a quarter of a second.
 An episode resumed or moved more than ten seconds into its marked credits moves on to the next
 episode at once; found in this release's tests, and there before it. On Silo, a subtitle's signed address can still show on mpv's
-own stats page. The known issues of 1.22.0 still stand, except the token on mpv's pages and the sign-in sent along with a
+own stats page. A play's own id is still in Nixie's log, so a log you send to someone holds the ids of the plays in it; each
+is of use only while that play lasts. The known issues of 1.22.0 still stand, except the token on mpv's pages and the sign-in sent along with a
 redirect. There is no matching TV release yet.
 
 ## 1.23.0 - 2026-12-23
