@@ -205,10 +205,10 @@ public static class PlayAhead
 			s_dwell = queue.CreateTimer();
 			s_dwell.IsRepeating = false;
 			s_dwell.Interval = TimeSpan.FromMilliseconds(DwellMs);
-			s_dwell.Tick += static (timer, _) =>
+			s_dwell.Tick += (timer, _) =>
 			{
 				timer.Stop();
-				if (s_over is { } over && over.TryGetTarget(out DependencyObject? _))
+				if (!App.IsClosing && s_over is { } over && over.TryGetTarget(out DependencyObject? _)) // nothing is started once the window is closing
 				{
 					Say();
 				}
