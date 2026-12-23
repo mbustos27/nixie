@@ -154,7 +154,7 @@ public sealed class SessionEndTests
 		rig.Window.OnMessage(SessionEndWatch.WM_ENDSESSION, Ending, 0);
 
 		VerifyOneStopAtThePausedSpot(rig);
-		Assert.Contains(rig.Log.Entries, x => x.Level == LogLevel.Information && x.Message.StartsWith("Windows ended the mpv backend as the session ended (exit code 0x40010004); its play session ps-1", StringComparison.Ordinal));
+		Assert.Contains(rig.Log.Entries, x => x.Level == LogLevel.Information && x.Message.StartsWith("Windows ended the mpv backend as the session ended (exit code 0x40010004); its play session " + FluentFin.Core.Mpv.BridgeRedaction.PlayForLog("ps-1"), StringComparison.Ordinal)); // 1.23.2: by its short name
 		Assert.DoesNotContain(rig.Log.Messages, x => x.Contains("stopped unexpectedly"));
 		Assert.Equal(MpvBackendState.Stopped, rig.Host.Status.State);
 	}

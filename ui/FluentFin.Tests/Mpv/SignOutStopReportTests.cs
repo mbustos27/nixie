@@ -143,7 +143,7 @@ public sealed class SignOutStopReportTests : IDisposable
 		Assert.False(await _host.WaitForStopReportsAsync(TimeSpan.FromMilliseconds(500)).WaitAsync(TimeSpan.FromSeconds(5)));
 
 		Assert.InRange(watch.Elapsed.TotalSeconds, 0.45, 3);
-		Assert.Contains(_log.Entries, x => x.Level == LogLevel.Warning && x.Message.Contains("ps-1"));
+		Assert.Contains(_log.Entries, x => x.Level == LogLevel.Warning && x.Message.Contains(FluentFin.Core.Mpv.BridgeRedaction.PlayForLog("ps-1"))); // 1.23.2: by its short name
 	}
 
 	[Fact]

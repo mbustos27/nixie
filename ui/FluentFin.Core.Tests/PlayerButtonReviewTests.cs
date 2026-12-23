@@ -157,7 +157,9 @@ public sealed class PlayerButtonReviewTests
 	{
 		var vm = Episode(1232, credits: true);
 		Assert.StartsWith(vm.NextPromptText, vm.NextPromptName);
-		Assert.Equal("Next episode in 8", vm.NextPromptName);
+		// 1.23.2: the first position is two seconds inside the credits, so the count is a full one from there (it was 8, counted from
+		// the credits' start)
+		Assert.Equal("Next episode in 10", vm.NextPromptName);
 	}
 
 	[Fact]
