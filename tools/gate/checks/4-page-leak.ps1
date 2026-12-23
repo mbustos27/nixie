@@ -178,6 +178,23 @@ if ($plParts -contains 'player') {
             $script:page = "library:$($fixture.series.library)"
         }
         Step-Season $false
+        # One play that is not counted, from before every credits mark, so the app has read Silo's markers of the file and keeps
+        # them. Until they are in, the player goes by the fake's "Credits" chapter (100 s before the end), and a play resumed
+        # after that chapter's own countdown moves on to the next episode at once: the first counted round did, in 1 run of 3.
+        [void](Invoke-Server '/__harness/position' 'POST' @{ id = $plEpisode.id; seconds = [math]::Round([double]$plEpisode.runtime - 110, 1) })
+        Key 0x52
+        Start-Sleep -Milliseconds 2000
+        $plRow = Wait-Until { Find-EpisodeRow } -Seconds 20 -PollMs 250
+        if (-not $plRow) { throw "the countdown's first play: no row for the episode on the season's page" }
+        [void](Invoke-Element $plRow)
+        $plRow = $null
+        $script:page = 'player'
+        if (-not (Wait-Ui -Id 'PlayPauseButton' -OffscreenToo -Seconds 30)) { throw "the countdown's first play: the player did not show" }
+        Start-Sleep -Seconds 4
+        Key 0xA6   # the Back key
+        if (-not (Wait-Until { if (-not (Find-Ui -Id 'PlayPauseButton' -OffscreenToo) -and (Find-EpisodeRow)) { $true } } -Seconds 25 -PollMs 300)) { throw "the countdown's first play: Back did not show the season's page" }
+        $script:page = 'season'
+        Start-Sleep -Milliseconds 1500
         $plC0 = Pl-Proc
         for ($i = 1; $i -le $plCount; $i++) {
             # the episode not watched, left 10 s before its credits a moment ago; the season's page asked again (R) so its row has it
