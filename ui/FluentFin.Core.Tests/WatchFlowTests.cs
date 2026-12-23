@@ -211,6 +211,7 @@ public sealed partial class WatchFlowTests : IDisposable
 		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
 		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend, Film));
 		Assert.StartsWith("Waiting for Bob to join…", sam.Session.Status);
+		var code = sam.Session.InviteCode!;
 		await Until(() => bob.Flow!.Pending is not null);
 		var card = bob.Flow!.Pending!;
 		Assert.Equal(("Sam invites you to watch together.", "", "Join Sam's watch party"), (card.Text, card.Detail, card.JoinName));
@@ -232,8 +233,11 @@ public sealed partial class WatchFlowTests : IDisposable
 
 		// what the relay carried: nothing it can read (the room's frames, and the boxes' packs)
 		Assert.Equal(0, _net.OpenPorts); // no address of either PC was ever looked up
-		Assert.DoesNotContain(_room.Seen, f => f.Contains("603") || f.Contains("Sam") || f.Contains("Bob") || f.Contains("paused"));
-		Assert.DoesNotContain(_relay.Taken, p => p.Body.Contains("603") || p.Body.Contains(WatchInvite.Prefix) || p.Body.Contains("Sam"));
+		// looked for as they would stand in plain text, with their quotes and colons: three letters alone turn up in random base64 once in a few runs
+		Assert.NotEmpty(_room.Seen);
+		Assert.DoesNotContain(_room.Seen, f => f.Contains("tmdb:") || f.Contains("tt0133093") || f.Contains("\"Sam\"") || f.Contains("\"Bob\"") || f.Contains("paused"));
+		Assert.All(_room.Seen, f => Assert.Matches(@"^(H\.|S\.\d+\.)[A-Za-z0-9_-]+$", f)); // every frame is a sealed one: a hello, or a counted frame
+		Assert.DoesNotContain(_relay.Taken, p => p.Body.Contains("tmdb:") || p.Body.Contains("tt0133093") || p.Body.Contains(WatchInvite.Prefix) || p.Body.Contains(code[WatchInvite.Prefix.Length..][..40]) || p.Body.Contains("\"Sam\""));
 		NoRouterWords(sam, bob);
 
 		// Leave tells the other side why
@@ -258,7 +262,7 @@ public sealed partial class WatchFlowTests : IDisposable
 		leaves.Session.Leave(null);
 		await Ticking(() => !stays.Session.IsActive, stays);
 		Assert.Equal(("You left the watch party.", $"The watch party ended: {(hostLeaves ? "Sam" : "Bob")} left."), (leaves.Session.Status, stays.Session.Status));
-		Assert.DoesNotContain(_room.Seen, f => f.Contains("bye")); // sealed like every frame
+		Assert.DoesNotContain(_room.Seen, f => f.Contains("\"bye\"") || f.Contains('{')); // sealed like every frame (the word in quotes: three letters alone turn up in base64 by chance)
 	}
 
 	[Fact]

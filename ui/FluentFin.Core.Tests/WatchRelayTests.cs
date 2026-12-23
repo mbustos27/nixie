@@ -95,7 +95,7 @@ public sealed class WatchRelayTests
 		}
 
 		Assert.False(states.IsEmpty);
-		Assert.DoesNotContain(room.Seen, f => f.Contains("603") || f.Contains("Sam") || f.Contains("Alex"));
+		Assert.DoesNotContain(room.Seen, f => f.Contains("tmdb:") || f.Contains("\"Sam\"") || f.Contains("\"Alex\"") || f.Contains('{')); // as plain text would have them: three letters alone turn up in base64 by chance
 	}
 
 	[Fact]
@@ -129,7 +129,7 @@ public sealed class WatchRelayTests
 		leaver.Dispose();
 		await Until(() => patient.EndReason is not null);
 		Assert.Equal(RelayText.Left, patient.EndReason);
-		Assert.DoesNotContain(other.Seen, f => f.Contains("bye"));
+		Assert.DoesNotContain(other.Seen, f => f.Contains("\"bye\"") || f.Contains('{'));
 	}
 
 	[Fact]
