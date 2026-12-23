@@ -50,13 +50,23 @@ public class MemoryStage0Tests
 			keep[i][0] = 1;
 		}
 
+		// 1.23.1: GC.GetGCMemoryInfo() is what the LAST COLLECTION saw, not what is committed now. The test read it right after the
+		// buffers were made and compared the tidy-up's own "before" (the same reading) with its "after": when no collection had run
+		// late in the 20 allocations, both readings were from before most of the buffers existed (76 MB with 160 MB of them alive,
+		// measured), and the tidy-up "handed back" less than 100 MB of a figure that never held them. Which collections run during
+		// the allocations depends on what ran in the process before, so the test failed with some filters and not with the whole
+		// project. A collection of the test's own, the buffers still alive, makes the reading hold them; the tidy-up is then judged
+		// against that, not against its own "before" (another collection between the drop and the run would make that one stale too).
+		GC.Collect();
 		var before = GC.GetGCMemoryInfo().TotalCommittedBytes;
+		GC.KeepAlive(keep);
+		Assert.True(before > 150L * 1024 * 1024, $"committed with the buffers alive: {before >> 20} MB");
 		keep.Clear();
 		keep = null!;
 
 		var result = MemoryTrim.Run(workingSet: false);
 
-		Assert.True(result.CommittedAfter < result.CommittedBefore - 100L * 1024 * 1024,
-			$"committed {result.CommittedBefore >> 20} -> {result.CommittedAfter >> 20} MB (before the buffers were dropped: {before >> 20} MB)");
+		Assert.True(result.CommittedAfter < before - 100L * 1024 * 1024,
+			$"committed {before >> 20} MB with the buffers alive -> {result.CommittedAfter >> 20} MB after the tidy-up (its own reading before it ran: {result.CommittedBefore >> 20} MB)");
 	}
 }
