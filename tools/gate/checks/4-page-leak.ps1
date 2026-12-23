@@ -7,6 +7,9 @@
 #   clicks    PL_ROUNDS times (6) Movies then Home on the top bar, by the pointer hook (a click as the user gives it; no UI
 #             Automation reads in the rounds): Home pages alive at most 2 (the one shown, and one not yet collected)
 #   settings  PL_ROUNDS times Settings (the Account menu's) then Home: Settings pages alive at most 1, Home pages at most 2
+#   find      (1.22.1) the same rounds with a word (PL_WORD, "glass") typed into Find a setting on each visit: the same bounds.
+#             1.22.0 shipped keeping every Settings page (4 after 4 visits, 313 to 462 MB): this job covered it and was not run,
+#             a release built on GitHub leaves the gate out (-NoGate). Run this job on the build PC for every release.
 # The app's private bytes before and after each part are in the details (not bounded: the pages are).
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\4-page-leak.ps1 (NIXIE_LAYOUT the theme)
 # Dot-sourced by drive.ps1: every name here starts with pl / Pl. ASCII only.
@@ -14,6 +17,7 @@
 $plId = if ($env:GATE_ID) { $env:GATE_ID } else { 'page-leak' }
 $plTheme = G2-Theme
 $plRounds = if ($env:PL_ROUNDS) { [int]$env:PL_ROUNDS } else { 6 }
+$plWord = if ($env:PL_WORD) { $env:PL_WORD } else { 'glass' }   # the word typed into Find a setting (the find part)
 
 # the app's last "[leak] live pages" line ("DriveInHomePage 1, SettingsPage 1, ShellPage 1"), or '' when there is none
 function Pl-Live {
@@ -86,3 +90,36 @@ $plMb3 = Pl-PrivateMb
 $plOk = [bool]($plDone -eq $plRounds -and $plLine -and $plSettings -le 1 -and $plHomes -le 2)
 Check "${plId} [$plTheme, settings]: after $plRounds rounds of Settings and Home, the Settings pages left are let go" $plOk (
     "{0} of {1} rounds{2}; Settings pages alive {3} (at most 1), Home pages {4} (at most 2); private bytes {5} MB before, {6} MB after; the app's line: {7}" -f $plDone, $plRounds, $plWhy, $plSettings, $plHomes, $plMb2, $plMb3, $plLine)
+
+# --- find: the same rounds, a word typed into Find a setting on each visit (1.22.1) --------------------------------------
+# 1.22.0 kept every Settings page (a handler on a view model XAML holds too), and what a page hooks only once words are typed
+# is a second way to keep it: the word is typed, the list narrows, the box is emptied, then Home.
+$plDone = 0
+$plWhy = ''
+$plTyped = 0
+$plMb4 = Pl-PrivateMb
+try {
+    for ($i = 1; $i -le $plRounds; $i++) {
+        Open-Nav 'Settings'; $script:page = 'nav:Settings'
+        $plBox = Wait-Ui -Id 'FindBox' -Seconds 15
+        if (-not $plBox) { throw "round ${i}: Settings did not show" }
+        Start-Sleep -Seconds 1
+        $plValue = $plBox.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+        $plValue.SetValue($plWord); Start-Sleep -Seconds 3
+        if ("$($plValue.Current.Value)" -eq $plWord) { $plTyped++ }
+        $plValue.SetValue(''); Start-Sleep -Seconds 1
+        $plValue = $null; $plBox = $null
+        Open-Nav 'Home'; $script:page = 'home'
+        if (-not (Wait-Until { if (-not (Find-Ui -Id 'FindBox')) { $true } } -Seconds 15 -PollMs 250)) { throw "round ${i}: Home did not show" }
+        Start-Sleep -Seconds 1
+        $plDone = $i
+    }
+} catch { $plWhy = " (stopped: $($_.Exception.Message))" }
+Start-Sleep -Seconds 1
+$plLine = Pl-Live
+$plSettings = Pl-Count $plLine 'SettingsPage'
+$plHomes = Pl-Count $plLine 'HomePage' -Suffix
+$plMb5 = Pl-PrivateMb
+$plOk = [bool]($plDone -eq $plRounds -and $plTyped -eq $plRounds -and $plLine -and $plSettings -le 1 -and $plHomes -le 2)
+Check "${plId} [$plTheme, find]: after $plRounds rounds of Settings with ""$plWord"" typed into Find a setting, then Home, the Settings pages left are let go" $plOk (
+    "{0} of {1} rounds{2}; the word was in the box in {3}; Settings pages alive {4} (at most 1), Home pages {5} (at most 2); private bytes {6} MB before, {7} MB after; the app's line: {8}" -f $plDone, $plRounds, $plWhy, $plTyped, $plSettings, $plHomes, $plMb4, $plMb5, $plLine)

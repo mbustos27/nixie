@@ -152,15 +152,6 @@ public sealed partial class SettingsPage : Page
 		// leaving the page: every setting shows again next time (a word left in the box would hide most of them, unseen)
 		Unloaded += (_, _) => FindBox.Text = "";
 
-		// 1.22 (accessibility, SE-1): "Test my connection" writes its result into the card's description, which is no line of its own
-		DirectLink.PropertyChanged += (_, e) =>
-		{
-			if (e.PropertyName == nameof(DirectLink.Result))
-			{
-				FluentFin.UI.Core.Live.Say(TestConnectionCard, DirectLink.Result, "NixieDirectLinkTest");
-			}
-		};
-
 		// 1.13: the accent picker follows the accent (a theme switch shows that theme's choice) while the page is shown
 		Loaded += (_, _) => AccentPicker.Attach();
 		Unloaded += (_, _) => AccentPicker.Detach();
@@ -231,6 +222,11 @@ public sealed partial class SettingsPage : Page
 		ThemePicker.PropertyChanged -= OnThemePickerChanged;
 		ThemePicker.PropertyChanged += OnThemePickerChanged;
 		ThemePicker.Attach();
+		// 1.22 (accessibility, SE-1): "Test my connection" writes its result into the card's description, which is no line of its own.
+		// 1.22.1: hooked here, not in the constructor: XAML holds this view model too (its commands), and a handler holding the page
+		// kept every Settings page left alive (1.22.0: 4 pages after 4 visits, 24 to 37 MB a visit).
+		DirectLink.PropertyChanged -= OnDirectLinkChanged;
+		DirectLink.PropertyChanged += OnDirectLinkChanged;
 	}
 
 	// the page left: the view model holds nothing of it (Confirm and OpenSiloSignIn unset do nothing: SettingsViewModel.Asked, SignInToSilo),
@@ -243,6 +239,15 @@ public sealed partial class SettingsPage : Page
 		ViewModel.OpenSiloSignIn = null;
 		ThemePicker.PropertyChanged -= OnThemePickerChanged;
 		ThemePicker.Detach();
+		DirectLink.PropertyChanged -= OnDirectLinkChanged;
+	}
+
+	private void OnDirectLinkChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName == nameof(DirectLink.Result))
+		{
+			FluentFin.UI.Core.Live.Say(TestConnectionCard, DirectLink.Result, "NixieDirectLinkTest");
+		}
 	}
 
 	private Task<bool> ConfirmAsync(ConfirmPrompt prompt) => ConfirmDialog.AskAsync(XamlRoot, prompt);
