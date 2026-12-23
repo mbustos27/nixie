@@ -76,6 +76,29 @@ public partial class PlaylistViewModel : ObservableObject
 	}
 
 
+	/// <summary>
+	/// Nixie 1.24: the ids a group (Watch together, SyncPlay) or another device gets for <paramref name="picked"/>, from where it
+	/// starts to the list's end. An episode starts at itself: the person pressed Play on that one, and the series' own rule
+	/// (<see cref="AutoSelect"/>: the episode under way) put the group on another episode. A series or a season starts where
+	/// its Play does. Empty when the list is.
+	/// </summary>
+	public List<Guid?> IdsFrom(BaseItemDto picked)
+	{
+		if (picked.Type == BaseItemDto_Type.Episode && picked.Id is { } id && Items.FirstOrDefault(x => x.Dto.Id == id) is { } chosen)
+		{
+			SelectedItem = chosen;
+		}
+
+		AutoSelect();
+		if (SelectedItem is null)
+		{
+			return [];
+		}
+
+		var index = Items.IndexOf(SelectedItem);
+		return [.. Items.Skip(index).Select(x => x.Dto.Id)];
+	}
+
 	[RelayCommand(CanExecute = nameof(CanSelectNext))]
 	public void SelectNext()
 	{

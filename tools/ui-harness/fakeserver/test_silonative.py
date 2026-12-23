@@ -726,6 +726,27 @@ class HomeAndUserDataTests(Native):
         self.assertEqual(("next_up", scid), (nxt["item_source"], nxt["series_id"]))
         self.assertEqual(silonative_items.cid_of(self.srv, eps[1]), self.get("/api/v2/catalog/items/" + scid, self.tok)[1]["play_content_id"])
 
+    def test_of_two_episodes_in_progress_the_series_plays_the_one_played_last(self):
+        # Nixie 1.24: the episode rows carry no dates, so only play_content_id says which (it was the first in order)
+        series, scid = self.fresh(8, "series")
+        eps = self.srv.lib.episodes_of(series["Id"])
+        named = lambda: self.get("/api/v2/catalog/items/" + scid, self.tok)[1]["play_content_id"]
+        try:
+            for e in (eps[1], eps[3]):
+                self.srv.lib.report(e["Id"], 600_000_000)
+                time.sleep(0.02)
+            self.assertEqual(silonative_items.cid_of(self.srv, eps[3]), named())
+            time.sleep(0.02)
+            self.srv.lib.report(eps[1]["Id"], 700_000_000)
+            self.assertEqual(silonative_items.cid_of(self.srv, eps[1]), named())
+            first = self.get("/api/v2/catalog/series/%s/seasons" % scid, self.tok)[1]["items"][0]
+            rows = self.get("/api/v2/catalog/items/%s/episodes" % first["content_id"], self.tok)[1]["items"]
+            self.assertTrue([r for r in rows if (r.get("user_data") or {}).get("is_in_progress")])
+            self.assertFalse([r for r in rows if "progress_updated_at" in (r.get("user_data") or {}) or "progress_updated_at" in r])
+        finally:
+            for e in (eps[1], eps[3]):
+                self.srv.lib.report(e["Id"], 0)
+
     def test_dismissals_hide_until_played_again(self):
         film, cid = self.fresh(11)
         self.sync(cid, 60000)

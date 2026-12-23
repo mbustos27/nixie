@@ -20,7 +20,8 @@ public sealed class MpvQueueTests
 			Id = Guid.NewGuid(),
 			Type = BaseItemDto_Type.Episode,
 			SeriesId = _seriesId,
-			UserData = new UserItemDataDto { Played = n < 2, PlaybackPositionTicks = (n + 1) * 1000 },
+			// Nixie 1.24: each has a resume point (an episode's own start reads it), and the third was played last, so a series starts there
+			UserData = new UserItemDataDto { Played = n < 2, PlaybackPositionTicks = (n + 1) * 1000, LastPlayedDate = new DateTimeOffset(2026, 1, n == 2 ? 9 : n + 1, 0, 0, 0, TimeSpan.Zero) },
 		})];
 	}
 

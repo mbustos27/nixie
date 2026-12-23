@@ -57,7 +57,7 @@ public sealed partial class CinematicSeriesPage : Page
 	/// it was the first episode in progress on the season shown, whatever Play said beside it ("Play S1 E1 · 9 min left" with episode 3 half watched).
 	/// </summary>
 	public static string LeftFor(FluentFin.Core.PlayTarget? play) =>
-		play?.Episode is { UserData.Played: not true } episode ? CinematicLabels.TimeLeft(episode) ?? "" : "";
+		play?.Episode is { } episode ? CinematicLabels.TimeLeft(episode) ?? "" : "";
 
 	/// <summary>The seasons as tabs (a show of one season has none: the summary says what there is).</summary>
 	private void ShowTabs()

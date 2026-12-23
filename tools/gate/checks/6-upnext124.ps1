@@ -89,8 +89,24 @@ $unS1 = @($unAll | Where-Object { $_.season -eq 1 })
 $unRuntime = $unS1[0].runtime
 $unLastSeason = ($unAll | ForEach-Object { $_.season } | Measure-Object -Maximum).Maximum
 Say "$(G4-Id): $($unAll.Count) episodes in $unLastSeason seasons, $($unS1.Count) in season 1, $([int]$unRuntime) s each; theme $(Get-GateTheme)"
+if ($env:NIXIE_FAKE_PROFILE -eq 'silo-native' -and $script:page -notin 'series', 'season') {
+    # a native Silo sorts its Shows without the leading article, so the series is not among the first cards: its letter first
+    Open-Library $fixture.series.library
+    $unLetter = Wait-Until { Find-Ui -Name 'Jump to S' -Type 'Button' } -Seconds 20 -PollMs 250
+    if ($unLetter) { Say "$(G4-Id): the letter S ($(Invoke-Element $unLetter))"; Start-Sleep -Seconds 3 }
+    $script:page = "library:$($fixture.series.library)"
+}
 Step-Season $false
-Step-Play
+if ($env:NIXIE_FAKE_PROFILE -eq 'silo-native') {
+    # the row itself, not Step-Play: its check reads a Jellyfin's playback reports, and a native Silo is told in its own protocol
+    $unRow = Wait-Until { Find-EpisodeRow } -Seconds 20 -PollMs 200
+    if (-not $unRow) { throw 'no row for the first episode on the season''s page' }
+    [void](Invoke-Element $unRow)
+    $script:page = 'player'
+    [void](Wait-Until { Find-Ui -Id 'PlayPauseButton' } -Seconds 40 -PollMs 300)
+    Start-Sleep -Seconds 5
+}
+else { Step-Play }
 $env:NIXIE_MATRIX_ONLY = 'helpers'
 . (Join-Path $g4Repo 'tools\ui-harness\offscreen\then-keys-matrix.ps1')
 $env:NIXIE_MATRIX_ONLY = $null
@@ -374,6 +390,27 @@ G4-Part 'series' {
     [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false })
     $name = Un-PlayName '^Play S1 E1\b'
     G4-Check 'nothing watched' 'the series'' page: Play names the first episode again (Play S1 E1)' ($name -match '^Play S1 E1\b') "Play is named '$name'"
+    # two in progress: the one played last, whichever comes first in the list. A Silo's episode rows carry no dates, so there
+    # its own answer for the series decides (play_content_id); it was the first of them in order on every server
+    [void](Invoke-Server '/__harness/position' 'POST' @{ id = $unS1[1].id; seconds = $at }); Start-Sleep -Milliseconds 1500
+    [void](Invoke-Server '/__harness/position' 'POST' @{ id = $unS1[4].id; seconds = $at })
+    $name = Un-PlayName '^Resume S1 E5\b'
+    G4-Check 'E2, then E5 in progress' 'Play names the one played last (Resume S1 E5) and marks it, not E2' ($name -match '^Resume S1 E5\b' -and (Un-Row $unS1[4]) -match ', up next$' -and (Un-Row $unS1[1]) -notmatch 'up next') "Play is named '$name'; E5 row '$(Un-Row $unS1[4])'; E2 row '$(Un-Row $unS1[1])'"
+    Start-Sleep -Milliseconds 1500
+    [void](Invoke-Server '/__harness/position' 'POST' @{ id = $unS1[1].id; seconds = $at + 20 })
+    $name = Un-PlayName '^Resume S1 E2\b'
+    Shot "$(G4-Id)-series-two"
+    G4-Check 'E2 played again after E5' 'Play names E2 now (Resume S1 E2) and marks it, not E5' ($name -match '^Resume S1 E2\b' -and (Un-Row $unS1[1]) -match ', up next$' -and (Un-Row $unS1[4]) -notmatch 'up next') "Play is named '$name'; E2 row '$(Un-Row $unS1[1])'; E5 row '$(Un-Row $unS1[4])'"
+    # a show watched to its end, one episode being watched again (a server that keeps it watched with its point): Resume, never
+    # "Play from the start" (the fake's native Silo rows drop a watched episode's point, so not there)
+    if ($env:NIXIE_FAKE_PROFILE -ne 'silo-native') {
+        [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $true })
+        [void](Invoke-Server '/__harness/position' 'POST' @{ id = $e3.id; seconds = $at })
+        $name = Un-PlayName '^Resume S1 E3\b'
+        G4-Check 'all watched, E3 being watched again' 'Play says Resume S1 E3, not Play from the start' ($name -match '^Resume S1 E3\b') "Play is named '$name'"
+    }
+    [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false })
+    $name = Un-PlayName '^Play S1 E1\b'
 }
 
 # ---- long: a next episode with a really long name (FAKESERVER_LONG_EPISODE: S1 E6), at 1280 x 800, 1920 x 1080 and 2560 x 1392 ----

@@ -71,7 +71,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 			"episode mid-series" => (show.Episodes[12], null, 12, 13_000L),
 			"season" => (show.Seasons[2], null, 7, 8_000L),
 			"series: first unplayed" => (show.Series, null, 7, 8_000L),
-			"series: all played" => (show.Series, null, 0, 1_000L),
+			"series: all played" => (show.Series, null, 0, 0L), // Nixie 1.24: "Play from the start" starts at 0
 			"episode with picked streams" => (show.Episodes[12], new PlaybackSelection(2, PlaybackSelection.NoSubtitles), 12, 13_000L),
 			_ => throw new ArgumentOutOfRangeException(nameof(startCase)),
 		};

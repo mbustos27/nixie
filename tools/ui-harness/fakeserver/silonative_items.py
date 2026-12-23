@@ -201,16 +201,16 @@ def series_rollup(outer, profile, series_item, season_id=None):
 
 
 def next_episode(outer, profile, series_item, season_id=None):
-    """The episode a series (or season) plays next: the one in progress, else the first unwatched after the last watched, else the
-    first."""
+    """The episode a series (or season) plays next: the one in progress (of several, the one played last: Nixie 1.24, it was the
+    first in order, and only the server has the dates), else the first unwatched after the last watched, else the first."""
     eps = outer.lib.episodes_of(series_item["Id"], season_id)
     if not eps:
         return None
     data = store(outer, profile)
-    for e in eps:
-        d = data.get(e["Id"]) or {}
-        if d.get("position"):
-            return e
+    started = [e for e in eps if (data.get(e["Id"]) or {}).get("position")]
+    if started:
+        dated = [e for e in started if (data.get(e["Id"]) or {}).get("last_played")]
+        return max(dated, key=lambda e: data[e["Id"]]["last_played"]) if dated else started[0]
     last = max((k for k, e in enumerate(eps) if (data.get(e["Id"]) or {}).get("played")), default=None)
     if last is None:
         return eps[0]

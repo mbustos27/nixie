@@ -19,4 +19,12 @@
         Themes = @('DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 20
         Fails173 = 'new in 1.24: as upnext124'
     }
+    @{
+        Id = 'upnext124-silonative'; Class = 6; Owner = 'upnext124'
+        What = 'What a show''s Play names on a native Silo (the fake''s silo-native profile), in Drive-in: the series part of upnext124. Silo''s episode rows carry no dates, so with two episodes in progress the one Silo names for the series (play_content_id) is the one Play names and marks: E2 then E5 in progress says Resume S1 E5; E2 played again says Resume S1 E2'
+        Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\6-upnext124.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO_MODE = 'password'; G4_PARTS = 'series' }
+        Themes = @('DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 8
+        Fails173 = 'new in 1.24; not run on a build before it: with the rule before the review the same shape fails in ItemPlayRuleTests (two in progress resolved to the first of them in order)'
+    }
 ) }

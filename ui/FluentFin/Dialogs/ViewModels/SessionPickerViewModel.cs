@@ -102,14 +102,6 @@ public partial class SessionPickerViewModel(IJellyfinClient jellyfinClient) : Ob
 			_ => new PlaylistViewModel()
 		};
 
-		playlist.AutoSelect();
-
-		if (playlist.SelectedItem is null)
-		{
-			return [];
-		}
-
-		var index = playlist.Items.IndexOf(playlist.SelectedItem);
-		return [.. playlist.Items.Skip(index).Select(x => x.Dto.Id)];
+		return playlist.IdsFrom(dto); // Nixie 1.24: an episode starts at itself, not where the series' rule would
 	}
 }

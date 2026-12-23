@@ -133,60 +133,7 @@ public sealed class ItemPlayTests
 	// It was "the first not played": with episode 3 half watched and 1 and 2 never marked, Play said "Play S1 E1" and started
 	// episode 1 at its beginning, while Drive-in's board marked episode 3 "Up next" and showed its "9 min left" beside the button.
 
-	private static BaseItemDto At(BaseItemDto episode, int day)
-	{
-		episode.UserData!.LastPlayedDate = new DateTimeOffset(2026, 1, day, 20, 0, 0, TimeSpan.Zero);
-		return episode;
-	}
-
-	[Theory]
-	[InlineData("nothing watched", 0, "Play S1 E1")]
-	[InlineData("one in progress, the ones before it never marked", 2, "Resume S1 E3")]
-	[InlineData("the last watched finished", 2, "Play S1 E3")]
-	[InlineData("a watched episode after one skipped", 2, "Play S1 E3")]
-	[InlineData("only earlier ones left", 0, "Play S1 E1")]
-	[InlineData("specials listed first, nothing watched", 1, "Play S1 E1")]
-	[InlineData("a special in progress", 0, "Resume S0 E1")]
-	[InlineData("a special watched says nothing of the show", 1, "Play S1 E1")]
-	[InlineData("every episode watched but a special", 1, "Play from the start")]
-	[InlineData("everything watched", 0, "Play from the start")]
-	[InlineData("only specials", 1, "Play S0 E2")]
-	[InlineData("two in progress: the one played last", 0, "Resume S1 E1")]
-	[InlineData("two in progress, no dates: the first of them", 0, "Resume S1 E1")]
-	[InlineData("one in progress left behind", 4, "Play S1 E5")]
-	[InlineData("one in progress, a later one watched before it", 1, "Resume S1 E2")]
-	public void WhatIsUpNextInASeries_IsOneRule(string shape, int index, string label)
-	{
-		List<BaseItemDto> episodes = shape switch
-		{
-			"nothing watched" => [Episode(1, 1), Episode(1, 2), Episode(1, 3)],
-			"one in progress, the ones before it never marked" => [Episode(1, 1), Episode(1, 2), Episode(1, 3, position: 31 * Minute), Episode(1, 4)],
-			"the last watched finished" => [Episode(1, 1, played: true), Episode(1, 2, played: true), Episode(1, 3), Episode(1, 4)],
-			"a watched episode after one skipped" => [Episode(1, 1), Episode(1, 2, played: true), Episode(1, 3), Episode(1, 4)],
-			"only earlier ones left" => [Episode(1, 1), Episode(1, 2, played: true), Episode(1, 3, played: true)],
-			"specials listed first, nothing watched" => [Episode(0, 1), Episode(1, 1), Episode(1, 2)],
-			"a special in progress" => [Episode(0, 1, position: 5 * Minute), Episode(1, 1), Episode(1, 2)],
-			"a special watched says nothing of the show" => [Episode(0, 1, played: true), Episode(1, 1), Episode(1, 2)],
-			"every episode watched but a special" => [Episode(0, 1), Episode(1, 1, played: true), Episode(1, 2, played: true)],
-			"everything watched" => [Episode(1, 1, played: true), Episode(1, 2, played: true)],
-			"only specials" => [Episode(0, 1, played: true), Episode(0, 2)],
-			"two in progress: the one played last" => [At(Episode(1, 1, position: 5 * Minute), 9), Episode(1, 2), At(Episode(1, 3, position: 5 * Minute), 4)],
-			"two in progress, no dates: the first of them" => [Episode(1, 1, position: 5 * Minute), Episode(1, 2), Episode(1, 3, position: 5 * Minute)],
-			"one in progress left behind" => [Episode(1, 1, played: true), At(Episode(1, 2, position: 5 * Minute), 2), At(Episode(1, 3, played: true), 6), At(Episode(1, 4, played: true), 7), Episode(1, 5)],
-			"one in progress, a later one watched before it" => [Episode(1, 1, played: true), At(Episode(1, 2, position: 5 * Minute), 8), At(Episode(1, 3, played: true), 3), Episode(1, 4)],
-			_ => throw new ArgumentOutOfRangeException(nameof(shape)),
-		};
-
-		Assert.Equal(index, ItemPlay.StartIndex(episodes));
-		foreach (var item in new[] { Series, Season(1) })
-		{
-			var target = ItemPlay.For(item, episodes);
-			Assert.Equal(label, target.Label);
-			// the button, the "Up next" mark and the time left beside Play are one episode; none once all are watched
-			Assert.Equal(label == "Play from the start" ? null : episodes[index].Id, target.EpisodeId);
-			Assert.Same(label == "Play from the start" ? null : episodes[index], target.Episode);
-		}
-	}
+	// Every shape, on both servers, with the position the player gets: ItemPlayRuleTests.WhatAShowsPlayStarts_OnBothServers.
 
 	/// <summary>Nixie 1.24: the mpv queue and FluentFin's own playlist start a series where the label says (the same function).</summary>
 	[Fact]
