@@ -43,7 +43,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	private bool _closed;
 	private Running? _running;
 	private Timer? _claimAgain;
-	private InboxArrival? _invite;
+	private InboxArrival[] _invites = []; // 1.23: one per friend, the oldest first (1.21 kept one in all: a second friend's took the first one's place unseen)
 	private volatile IReadOnlyList<InboxArrival> _answers = []; // each friend's newest, by who answered first; replaced under _lock
 
 	/// <param name="claim">Takes this data folder's one inbox; null while another window has it (<see cref="ClaimFile"/>).</param>
@@ -298,7 +298,11 @@ public sealed class FriendInbox : IAsyncDisposable
 		running.Book.Changed -= OnBookChanged;
 		running.Book.Keep(running.Poller);
 		_running = null;
-		_invite = null;
+		lock (_lock)
+		{
+			_invites = [];
+		}
+
 		DropAnswers();
 		running.Http.Dispose();
 		running.Claim.Dispose();
@@ -326,7 +330,10 @@ public sealed class FriendInbox : IAsyncDisposable
 			var isInvite = code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal);
 			if (isInvite)
 			{
-				_invite = arrival;
+				lock (_lock)
+				{
+					_invites = [.. _invites.Where(i => i.From.Id != arrival.From.Id), arrival]; // a friend's newer invite takes their own older one's place, nobody else's
+				}
 			}
 			else
 			{
@@ -338,12 +345,73 @@ public sealed class FriendInbox : IAsyncDisposable
 			}
 
 			running.Book.Keep(running.Poller);
-			Said?.Invoke(isInvite ? $"{arrival.From.Name} invites you to watch together. Open Watch together to join."
-				: $"{arrival.From.Name} answered your invite. Open Watch together to connect.", true);
+			if (TakesWatch?.Invoke(arrival) != true) // 1.23: the invite's card, or the invite that waits for this answer, has it: no line to act on
+			{
+				Said?.Invoke(isInvite ? $"{arrival.From.Name} invites you to watch together. Open Watch together to join."
+					: $"{arrival.From.Name} answered your invite. Open Watch together to connect.", true);
+			}
+		}
+		else if (arrival.Note is not null)
+		{
+			running.Book.Keep(running.Poller);
+			try
+			{
+				Noted?.Invoke(arrival);
+			}
+			catch (Exception)
+			{
+				// the listener's fault: the note is read, and must not come again
+			}
+
+			return;
 		}
 
 		Changed?.Invoke();
 	}
+
+	/// <summary>1.23 (one-click invites): set by the app. True when a card or a waiting invite takes this watch code, so no notice asks the user to open a window for it.</summary>
+	public Func<InboxArrival, bool>? TakesWatch { get; set; }
+
+	/// <summary>1.23: a friend's word about a watch invite (<see cref="WatchNote"/>). On any thread.</summary>
+	public event Action<InboxArrival>? Noted;
+
+	/// <summary>1.23: queues a watch code for a friend. True: queued; false: it isn't one; null: the inbox isn't running.</summary>
+	public bool? TrySendWatch(InboxAddress to, string code) => _running?.Live.SendWatch(to, code);
+
+	/// <summary>1.23: queues a word about a watch invite. False when the inbox isn't running.</summary>
+	public bool SendNote(InboxAddress to, WatchNote note) => _running?.Live.SendNote(to, note) == true;
+
+	/// <summary>1.23: something queued for this friend is not with the relay yet. What waits for another friend (a full box keeps its packs queued) says nothing about this one.</summary>
+	public bool HasOutgoing(InboxAddress to) => _running?.Poller.OutgoingTo(to) > 0;
+
+	/// <summary>
+	/// 1.23: waits, not longer than <paramref name="within"/>, until what was queued for these friends is with the relay. For closing Nixie: the word that an
+	/// invite is off must not be lost with the window. True when nothing is left for them (or the inbox is off).
+	/// </summary>
+	public async Task<bool> FlushAsync(TimeSpan within, IReadOnlyCollection<InboxAddress> to)
+	{
+		var until = Environment.TickCount64 + (long)within.TotalMilliseconds;
+		while (_running is { } running && to.Any(friend => running.Poller.OutgoingTo(friend) > 0))
+		{
+			if (Environment.TickCount64 >= until)
+			{
+				return false;
+			}
+
+			await Task.Delay(25).ConfigureAwait(false);
+		}
+
+		return true;
+	}
+
+	/// <summary>1.23: the friends an invite can go to (added on both sides) include this one.</summary>
+	public bool IsMutual(InboxAddress who) => Book?.CanSuggestTo().Any(f => f.Id == who.Id) == true;
+
+	/// <summary>1.23: this PC's key for the relay's room; null while the inbox is off.</summary>
+	public InboxIdentity? Me => Enabled ? _running?.Book.Me : null;
+
+	/// <summary>1.23: the relay's address when it is one Nixie can use, else null.</summary>
+	public Uri? RelayAddress => Uri.TryCreate(_settings.ReadSetting(SettingKeys.FriendInboxRelay), UriKind.Absolute, out var relay) && InboxClient.IsUsable(relay) ? relay : null;
 
 	/// <summary>Whose names a profile may read; null (tests): anyone's.</summary>
 	public SuggestionNames? Names { get; set; }
@@ -509,7 +577,10 @@ public sealed class FriendInbox : IAsyncDisposable
 	};
 
 	/// <summary>A friend's watch invite that still works, for the Watch together screen. It is only filled in there: joining asks as for any invite.</summary>
-	public InboxArrival? WaitingInvite => _invite is { WatchCode: { } code } invite && IsFriend(invite.From) && WatchInvite.TryParse(code)?.IsExpired(Now()) == false ? invite : null;
+	public InboxArrival? WaitingInvite => WaitingInvites.FirstOrDefault();
+
+	/// <summary>1.23: every friend's invite that still works, the oldest first.</summary>
+	public IReadOnlyList<InboxArrival> WaitingInvites => [.. _invites.Where(invite => invite.WatchCode is { } code && IsFriend(invite.From) && WatchInvite.TryParse(code)?.IsExpired(Now()) == false)];
 
 	/// <summary>A friend's answer to this PC's direct invite. Another friend's waits behind it: which one is right shows only when it is tried (<see cref="WatchDone"/>, then the next).</summary>
 	public InboxArrival? WaitingAnswer => _answers.FirstOrDefault(a => IsFriend(a.From));
@@ -561,13 +632,9 @@ public sealed class FriendInbox : IAsyncDisposable
 	/// <summary>The screen used, or turned down, what waited.</summary>
 	public void WatchDone(string? code)
 	{
-		if (code is not null && _invite?.WatchCode == code)
-		{
-			_invite = null;
-		}
-
 		lock (_lock)
 		{
+			_invites = [.. _invites.Where(i => i.WatchCode != code)];
 			_answers = [.. _answers.Where(a => a.WatchCode != code)];
 		}
 	}

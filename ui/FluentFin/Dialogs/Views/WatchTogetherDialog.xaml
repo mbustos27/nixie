@@ -32,6 +32,158 @@
             Text="{x:Bind ViewModel.Status, Mode=OneWay}"
             TextWrapping="WrapWholeWords" />
 
+        <!--
+            Nixie 1.23 (one-click invites): pick a friend, press Invite; or answer a friend's invite. Nothing to copy, paste or type, and no
+            address or port. What the screen had before is under "Connect another way", closed, and works as it did.
+        -->
+        <TextBlock
+            x:Name="RouteText"
+            AutomationProperties.LiveSetting="Polite"
+            uic:Live.Says="True"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="{x:Bind ViewModel.Route, Mode=OneWay}"
+            TextWrapping="WrapWholeWords"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasRoute), Mode=OneWay}" />
+
+        <!--  a friend's invite: never joined by itself  -->
+        <StackPanel
+            x:Name="PendingPanel"
+            Spacing="8"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasPending), Mode=OneWay}">
+            <TextBlock
+                x:Name="PendingText"
+                AutomationProperties.LiveSetting="Assertive"
+                uic:Live.Says="True"
+                Style="{ThemeResource BodyStrongTextBlockStyle}"
+                Text="{x:Bind ViewModel.PendingText, Mode=OneWay}"
+                TextWrapping="WrapWholeWords" />
+            <TextBlock
+                x:Name="PendingDetailText"
+                AutomationProperties.LiveSetting="Polite"
+                uic:Live.Says="True"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.PendingDetail, Mode=OneWay}"
+                TextWrapping="WrapWholeWords"
+                Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasPendingDetail), Mode=OneWay}" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button
+                    x:Name="JoinInviteButton"
+                    MinHeight="40"
+                    AutomationProperties.Name="{x:Bind ViewModel.JoinInviteName, Mode=OneWay}"
+                    Command="{x:Bind ViewModel.JoinInviteCommand}"
+                    Content="Join"
+                    Style="{StaticResource AccentButtonStyle}" />
+                <Button
+                    x:Name="NotNowButton"
+                    MinHeight="40"
+                    AutomationProperties.Name="{x:Bind ViewModel.NotNowName, Mode=OneWay}"
+                    Command="{x:Bind ViewModel.NotNowCommand}"
+                    Content="Not now" />
+            </StackPanel>
+        </StackPanel>
+
+        <!--  invite a friend: one press  -->
+        <StackPanel
+            x:Name="InviteFriendPanel"
+            Spacing="8"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.ShowInvite), Mode=OneWay}">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <ComboBox
+                    x:Name="InviteToBox"
+                    MinHeight="40"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Bottom"
+                    AutomationProperties.Name="Friend to watch with"
+                    Header="Watch with"
+                    ItemsSource="{x:Bind ViewModel.InviteFriends, Mode=OneWay}"
+                    PlaceholderText="Pick a friend"
+                    SelectedItem="{x:Bind ViewModel.InviteTo, Mode=TwoWay}" />
+                <Button
+                    x:Name="InviteButton"
+                    Grid.Column="1"
+                    MinWidth="96"
+                    MinHeight="40"
+                    VerticalAlignment="Bottom"
+                    AutomationProperties.Name="{x:Bind ViewModel.InviteName, Mode=OneWay}"
+                    Command="{x:Bind ViewModel.InviteCommand}"
+                    Content="Invite"
+                    IsEnabled="{x:Bind ViewModel.CanInvite, Mode=OneWay}"
+                    Style="{StaticResource AccentButtonStyle}" />
+            </Grid>
+        </StackPanel>
+
+        <!--  the friend inbox is off: what turning it on does, and the switch  -->
+        <StackPanel
+            x:Name="InboxOffPanel"
+            Spacing="8"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.ShowInboxOff), Mode=OneWay}">
+            <TextBlock
+                x:Name="InboxOffText"
+                Text="{x:Bind ViewModel.InboxOffText}"
+                TextWrapping="WrapWholeWords" />
+            <TextBlock
+                x:Name="WhatInboxDoesText"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind ViewModel.WhatInboxDoes}"
+                TextWrapping="WrapWholeWords" />
+            <Button
+                x:Name="TurnOnInboxButton"
+                MinHeight="40"
+                Command="{x:Bind ViewModel.TurnOnInboxCommand}"
+                Content="Turn on the friend inbox" />
+        </StackPanel>
+
+        <TextBlock
+            x:Name="NoFriendsText"
+            Text="{x:Bind ViewModel.NoFriendsText, Mode=OneWay}"
+            TextWrapping="WrapWholeWords"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.ShowNoFriends), Mode=OneWay}" />
+
+        <!--  what the relay sees, where an invite is made or answered  -->
+        <TextBlock
+            x:Name="RelayFactsText"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Style="{ThemeResource CaptionTextBlockStyle}"
+            Text="{x:Bind ViewModel.RelayFacts, Mode=OneWay}"
+            TextWrapping="WrapWholeWords"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.ShowRelayFacts), Mode=OneWay}" />
+
+        <TextBlock
+            x:Name="NoticeText"
+            AutomationProperties.LiveSetting="Assertive"
+            uic:Live.Says="True"
+            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+            Text="{x:Bind ViewModel.Notice, Mode=OneWay}"
+            TextWrapping="WrapWholeWords"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasNotice), Mode=OneWay}" />
+
+        <Button
+            x:Name="LeaveButton"
+            MinHeight="40"
+            Command="{x:Bind ViewModel.LeaveCommand}"
+            Content="Leave the watch party"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsActive), Mode=OneWay}" />
+
+        <!--  1.19 to 1.22's ways: an address and a port, a direct invite, pasted codes. Unchanged, for a friend without the friend inbox.  -->
+        <Expander
+            x:Name="AdvancedExpander"
+            HorizontalAlignment="Stretch"
+            HorizontalContentAlignment="Stretch"
+            AutomationProperties.HelpText="{x:Bind ViewModel.AdvancedDetailText}"
+            Header="Connect another way"
+            IsExpanded="{x:Bind ViewModel.AdvancedOpen, Mode=TwoWay}"
+            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.ShowAdvanced), Mode=OneWay}">
+        <StackPanel Spacing="14">
+        <TextBlock
+            x:Name="AdvancedDetailText"
+            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+            Text="{x:Bind ViewModel.AdvancedDetailText}"
+            TextWrapping="WrapWholeWords" />
+
         <StackPanel Spacing="8" Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.CanStart), Mode=OneWay}">
             <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Start one" />
             <TextBlock
@@ -253,22 +405,8 @@
             Text="{x:Bind ViewModel.Warning, Mode=OneWay}"
             TextWrapping="WrapWholeWords"
             Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasWarning), Mode=OneWay}" />
-
-        <TextBlock
-            x:Name="NoticeText"
-            AutomationProperties.LiveSetting="Assertive"
-            uic:Live.Says="True"
-            Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-            Text="{x:Bind ViewModel.Notice, Mode=OneWay}"
-            TextWrapping="WrapWholeWords"
-            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasNotice), Mode=OneWay}" />
-
-        <Button
-            x:Name="LeaveButton"
-            MinHeight="40"
-            Command="{x:Bind ViewModel.LeaveCommand}"
-            Content="Leave the watch party"
-            Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.IsActive), Mode=OneWay}" />
+        </StackPanel>
+        </Expander>
     </StackPanel>
     </ScrollViewer>
 </ContentDialog>

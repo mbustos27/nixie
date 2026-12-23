@@ -5,8 +5,18 @@ namespace FluentFin.Core.Social.Relay;
 public static class RelayText
 {
 	public const string Trying = "Could not connect directly. Connecting through the relay…";
-	public const string Failed = "Could not connect directly or through the relay. Both of you need Friend sync's relay turned on. Make a new invite and try again.";
+	// 1.23: the relay's switch is the friend inbox's (there never was a "Friend sync's relay" switch to turn on)
+	public const string Failed = "Could not connect directly or through the relay. Both of you need the friend inbox turned on. Make a new invite and try again.";
 	public const string Lost = "The watch party ended: the relay lost your friend.";
+
+	/// <summary>1.23: the friend's Nixie said it leaves (Leave, or Nixie closed), so nobody waits out the silence.</summary>
+	public const string Left = "The watch party ended: your friend left.";
+
+	public const string Joining = "Connecting through the relay…";
+	public const string NeedsInboxToInvite = "Nixie's relay is only used while the friend inbox is on. Turn it on in Settings > Other devices, then invite again.";
+
+	/// <summary>1.23: an invite for the relay's room, with the friend inbox off on this PC: nothing is contacted.</summary>
+	public const string NeedsInbox = "This invite goes through Nixie's relay, which is only used while the friend inbox is on. Turn it on in Settings > Other devices, then join again.";
 }
 
 /// <summary>The waits of a relayed link. Tests shorten them.</summary>
@@ -73,6 +83,9 @@ internal sealed class RelayPeer : IDisposable
 			_ = Task.Run(RunAsync);
 		}
 	}
+
+	/// <summary>How long leaving may take to say so.</summary>
+	internal static readonly TimeSpan ByeWait = TimeSpan.FromMilliseconds(400);
 
 	private void Extend(TimeSpan by) => Volatile.Write(ref _deadline, Environment.TickCount64 + (long)by.TotalMilliseconds);
 
@@ -200,6 +213,9 @@ internal sealed class RelayPeer : IDisposable
 			case "state" when LinkWire.ReadState(m.Body) is { } state:
 				State?.Invoke(state);
 				break;
+			case "bye": // 1.23: under the party's keys, so only the friend can say it (the relay's own "gone" ends nothing)
+				End(RelayText.Left);
+				break;
 		}
 
 		return true;
@@ -249,7 +265,29 @@ internal sealed class RelayPeer : IDisposable
 
 	public void Dispose()
 	{
-		Interlocked.Exchange(ref _ended, 1);
+		if (Interlocked.Exchange(ref _ended, 1) == 0 && FriendName is not null && _socket is { } socket)
+		{
+			// 1.23: a party that is on is left with a word, so the friend is told at once and not after 45 s of silence. Never waited for here: Leave runs
+			// on the window's thread inside the party's lock, and a stalled socket would hold both for as long as the word is given
+			_ = Task.Run(async () =>
+			{
+				try
+				{
+					await SendAsync(LinkWire.Bye()).WaitAsync(ByeWait).ConfigureAwait(false);
+				}
+				catch (Exception)
+				{
+					// the socket went first, or stalls: the friend's side waits out the silence, as before
+				}
+				finally
+				{
+					_stop.Cancel();
+					socket.Dispose();
+				}
+			});
+			return;
+		}
+
 		_stop.Cancel();
 		_socket?.Dispose();
 	}

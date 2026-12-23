@@ -117,3 +117,102 @@ VPN's exit address usually do not. No relay is built into 1.20, and no "relay ad
 fake full-cone, port-restricted and symmetric routers (loopback and a made-up internet, `PunchTestKit.cs`), junk, reflection, replay, rate limits,
 the whole flow through `WatchTogetherSession`, the Settings card, "Test my connection" for each result, and an opt-in live check of the two default
 servers (`NIXIE_LIVE_STUN=1`).
+
+# One-click invites (1.23)
+
+For two people who have added each other with the friend inbox on. Nothing is copied, pasted or typed, and no address or port is shown.
+
+## What a person does
+
+1. **Host:** Watch together (the player's menu or **W**, a title's menu, a friend's row on the Friends page) → pick a friend (one friend: already
+   picked; a friend's row: that friend) → **Invite**. The line says "Waiting for Sam to join…".
+2. **Friend:** a card at the bottom of the window, "Sam invites you to watch together", with **Join** and **Not now**. Nothing is joined before
+   Join. Over a film or on the sign-in screen the card waits, as a friend request does; one that ran out behind a film is said once afterwards.
+3. After Join both lines say "Watching with …" and one more line says how the party travels: directly between the two PCs, or through Nixie's relay.
+   The player's top bar has a chip, "Watching with Sam", with **Leave**; Leave ends the party and the film goes on. Each side is told why a party
+   ended.
+4. If the host started from a title (or from the player), the invite names it by its shared ids (TMDB, IMDb, TVDB), never by its name. The friend's
+   Nixie looks it up in its own library under that profile's own limits: found, Join opens its page; not found, the card says "The title they picked
+   wasn't found on the server you use. You can still join." The title is not named to a profile that may not see it.
+
+Everything the screen had before 1.23 (an address and a port, a direct invite, pasted codes, Send through the inbox) is under **Connect another way**,
+closed, and works as it did. During a party started with a friend's name the section is not shown (that party has no code for a person to handle);
+it is back after Leave.
+
+## How the two PCs connect
+
+Chosen by Nixie, in this order:
+
+| The host's Direct link | The friend's Direct link | What happens |
+|---|---|---|
+| on | on | A direct link is tried (the 1.20 punch; the answer code travels back through the inbox and is taken by itself). If it can't be made, both go to the relay's room without a press. |
+| on | off | The friend's Nixie makes no answer and looks up no address of its own. It tells the host's ("I come through the room") and both meet in the room. |
+| off | either | The invite is for the room only. No address of either PC is looked up, and no STUN server is asked. |
+
+SyncPlay is not part of this: it is a separate entry (the server's groups), as before.
+
+**The relay is on while the friend inbox is on**, and off with it. 1.21 and 1.22 built the room but never gave it to the app's party, so no release
+before 1.23 could use it. A hidden setting, `WatchRelay` (default true), turns the room off while keeping the inbox; then a party needs a direct link.
+
+## What travels, and what changed on the wire
+
+- **The invite:** the same `NXW1-` code, sealed for the friend as a kind-2 pack, as 1.21's "Send". Two optional fields were added, outside the signed
+  bytes and left out when unused, so every invite 1.22 could read is written byte for byte as 1.22 wrote it:
+  - `t`: the title's ids (`m;tmdb:603,imdb:tt0133093`, or `e;<episode ids>;<series ids>;<season>;<episode>`), at most 200 characters of
+    letters, digits and `:,;-_`.
+  - `m` = `room`: an invite for the relay's room only. Its host is `relay.invalid`, its port is 1 and it has no candidates, which Nixie 1.19 to 1.22
+    read as "isn't a watch invite": an older Nixie can't dial anything because of it.
+- **The answer:** the same `NXA1-` code as a kind-2 pack. The host's Nixie takes the one from the friend it invited, for the invite that is out, and
+  drops the rest.
+- **A note (new, kind 4):** `{"w":"no"|"room"|"off","i":"<32 hex>","v":1}`, sealed like any pack. `no`: Not now. `room`: the friend comes through
+  the room. `off`: the host took the invite back. `i` is a hash of the invite's secret, so a note is only about the invite both hold. Nixie 1.21 and
+  1.22 open kinds 1 to 3 and drop anything else, so they ignore a note.
+- **A friend on 1.22** gets a 1.23 direct invite as before (filled in under Join; they press Join and Send), and the host's side still needs no paste.
+  A room-only invite is of no use to them: the host then uses **Connect another way**.
+- **A goodbye in the room (new):** a relayed party had none: the room's own "gone" is the relay's word and ends nothing, so the one left behind
+  waited out 45 seconds of silence. Leave (and closing Nixie) now sends `{"t":"bye"}` under the party's keys, like every frame, and the other side
+  is told at once: "The watch party ended: Sam left." A Nixie without it ignores the frame and waits out the silence, as before.
+- No change to the relay (`tools/friend-inbox`): the room, its limits and its two words are 1.21's.
+
+## After the review (1.23)
+
+- **A one-click direct invite carries a mark** (`"m":"one"`, unsigned, written for no other invite). Only an invite with the mark is joined through
+  the room when the friend's Direct link is off, and only such an invite falls back to the room after a failed punch (both ends check it). A direct
+  invite made by hand, or by Nixie 1.22, behaves as in 1.22: "Turn on Direct link…" at once, and 1.22's line after a failed punch.
+- **A card is for a friend on both sides.** Somebody added here who hasn't added this PC back can still send an invite; theirs is said and filled
+  in under "Connect another way", as 1.22 did. One invite waits per friend, the oldest first.
+- **The title is looked up as the user who is signed in.** After a switch of user or server the lookup is made again; nothing found as somebody
+  else is shown or opened. Join doesn't wait for the lookup; the title opens when it is found (8 s at most).
+- **A guest who pressed Join is told when the host is gone:** the host's "off" ends the wait in words. When both invite each other, one invite
+  goes on (the keys' order decides, the same on both PCs); the other host's Nixie takes its own back and keeps the card.
+- **Closing Nixie** leaves the party and takes an invite back before the inbox is closed (2 s at most).
+- **An invite with no address** (Direct link off) says on its waiting and ran-out lines that it needs Nixie 1.23 or newer on the friend's PC, and
+  names "Connect another way".
+- **An invite the relay hasn't taken yet** says so after 2 s instead of "Waiting for … to join". The inbox tries again about a minute after a failure.
+- **The relay's paragraph** has two forms, one per Direct link setting.
+- **Leave** never waits for the room's socket: the goodbye is sent behind it.
+
+## What the relay sees of a relayed party
+
+From the code (`RelayRoom`, `RelaySocket`, `RelayCipher`):
+
+- **It sees:** a room id (SHA-256 over a label and the invite's secret, so only the two can name it), the two inbox keys' ids that opened it (the
+  request is signed), when, how many frames and how big (frames are not padded, and a change is sent at once, so the moments of a pause or a seek show
+  as traffic), and, as Cloudflare does for any request, the two IP addresses.
+- **It can't read or change:** the position, pause state, speed, the title's id, the names and the clock pings. The hello is AES-256-GCM under a key
+  made from the invite's secret; every later frame is AES-256-GCM under per-direction keys made from that secret and both sides' nonces, with a
+  counter, so a frame can't be replayed, reordered or forged. The invite's secret reaches the friend sealed to their inbox key; the relay never has it.
+- **It sees of the invite itself:** a sealed pack from one key to another, in 256-byte steps, like any suggestion.
+
+The invite screen says this in one paragraph where an invite is made or answered. With the inbox off, the screen says what turning it on does (the
+inbox's own text) beside the switch, and nothing is contacted until it is on.
+
+## Tests
+
+- `WatchFlowTests` (Core): two PCs in one process, each with its own inbox, party and flow, through a stand-in relay and room: Invite to in step with
+  Direct link off; a direct link that works; one that fails and falls back; a friend with Direct link off; the answer taken with the host's screen
+  open and closed; Not now; an invite that ran out; one from a friend removed since; one taken back; one during a film; a title this library lacks;
+  a friend on 1.22; the pasted way beside it; the wire as 1.22 wrote it; the note; the title's ids; the chip; the screen's states.
+- `WatchOneClickWiringTests` (app): the party has the relay, the screen keeps the older ways whole, the card, the chip, the rows.
+- Off-screen, the real app against the Worker's code on this PC (its room too) and a friend played by `WatchHarnessPeer`:
+  `tools\ui-harness\watchflow\run.ps1 -Exe <Nixie.exe> -Out <scratch> -Python <python.exe>`, in each theme.

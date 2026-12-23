@@ -218,7 +218,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 
 	// 1.19 (social, Watch together, Beta): the invite screen (the party takes the title the player has)
 	private static readonly AsyncRelayCommand<BaseItemDto> s_watchTogether =
-		new(_ => Core.Social.WatchTogetherViewModel.ShowScreen?.Invoke() ?? Task.CompletedTask);
+		new(dto => Core.Social.WatchTogetherViewModel.ShowFor?.Invoke(null, dto) ?? Task.CompletedTask); // 1.23: the invite names this title by its ids
 
 	private static readonly AsyncRelayCommand<BaseItemDto> s_removeFromHistory =
 		new(dto => dto is null ? Task.CompletedTask : Core.ViewModels.WatchHistoryGrid.Of(dto)?.RemoveAsync(dto) ?? Task.CompletedTask,

@@ -6,7 +6,7 @@
 #      the no is the default; the yes turns the inbox on;
 #   3. Robin's suggestion arrives by itself: Home's row;
 #   4. Friends has this PC's link; Casey opens it, asks here, is answered;
-#   5. a film's menu sends a suggestion to Casey; Casey's watch invite is filled in and not joined;
+#   5. a film's menu sends a suggestion to Casey; Casey's watch invite has Join and Not now (1.23) and is not joined;
 #   6. the switch off again;
 #   7. (Classic only: nothing of it looks different in a theme) a second window of the same data folder: it says the other one has the inbox, and has
 #      the inbox and the links, by itself, once that one is closed;
@@ -121,11 +121,13 @@ Check "inbox121 [$ibTag]: Casey gets it, with the note" ($ibFilm -and $ibGot -eq
 Check "inbox121 [$ibTag]: Casey's watch invite is said" (Ib-Has 'Casey invites you to watch together' 20) ''
 Open-Nav 'Friends'
 [void](Ib-Press 'Watch together (Beta)' 15)
-[void](Wait-Ui -Name "Paste your friend's invite" -Type 'Edit' -OffscreenToo -Seconds 10)
-Check "inbox121 [$ibTag]: the invite is filled in, and nothing is joined" ([bool](Wait-Until { (Ib-Value "Paste your friend's invite").Length -gt 20 } -Seconds 10 -PollMs 200) -and (Ib-Has 'Casey sent this invite.' 5) -and (Ib-Has 'Not watching with anyone.')) ''
+# 1.23 (one-click invites): the invite has Join and Not now (the screen's, while it is open; a card otherwise), and no box is filled in
+Check "inbox121 [$ibTag]: the invite has Join and Not now, and nothing is joined" ([bool](Wait-Ui -Name "Join Casey's watch party" -Type 'Button' -OffscreenToo -Seconds 10) -and (Ib-Has 'Casey invites you to watch together.' 5) -and (Ib-Has 'Not watching with anyone.')) ''
 Start-Sleep -Milliseconds 700
 Shot 'inbox-watch-invite'
+Check "inbox121 [$ibTag]: Not now takes it away, here and from the window" ((Ib-Press "Not now: turn down Casey's invite") -and [bool](Wait-Until { -not (Find-Ui -Name "Join Casey's watch party" -Type 'Button' -OffscreenToo) } -Seconds 8 -PollMs 200)) ''
 Key 0x1B; Start-Sleep -Milliseconds 700
+Check "inbox121 [$ibTag]: and no card is left behind" (-not (Find-Ui -Name "Join Casey's watch party" -Type 'Button' -OffscreenToo)) ''
 
 # ---- 6. off again
 Ib-Settings

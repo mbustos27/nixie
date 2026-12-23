@@ -18,6 +18,9 @@ public static class SealedPack
 	internal const byte KindPack = 1;
 	private const byte KindWatch = 2;
 	internal const byte KindHello = 3;
+
+	/// <summary>1.23: a <see cref="WatchNote"/>. Nixie 1.21 and 1.22 open only kinds 1 and 2 here, so they drop it unread.</summary>
+	internal const byte KindNote = 4;
 	private static readonly EnvelopeUse Use = new(Prefix, "nixie-inbox-v1", "nixie-inbox-pack-v1", MaxText, 48 * 1024);
 
 	/// <summary>The sealed text for <paramref name="to"/>, with as many of the pack's titles as fit; null when not even the note fits, or the key is no key.</summary>
@@ -52,6 +55,10 @@ public static class SealedPack
 	public static string? SealWatch(string code, InboxIdentity from, InboxAddress to, DateTimeOffset? at = null) =>
 		IsWatchCode(code) && InboxKeys.IsPoint(to.PublicKey) ? SealBytes(KindWatch, Encoding.ASCII.GetBytes(code), from, to, null, at) : null;
 
+	/// <summary>1.23: a word about a watch invite sealed for <paramref name="to"/>; null when it isn't one, or the key is no key.</summary>
+	public static string? SealNote(WatchNote note, InboxIdentity from, InboxAddress to, DateTimeOffset? at = null) =>
+		note.IsValid && InboxKeys.IsPoint(to.PublicKey) ? SealBytes(KindNote, JsonSerializer.SerializeToUtf8Bytes(note, WatchNote.Options), from, to, null, at) : null;
+
 	private static bool IsWatchCode(string? code) =>
 		code is { Length: <= WatchInvite.MaxCode } && (code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal) || code.StartsWith(Punch.PunchAnswer.Prefix, StringComparison.Ordinal))
 		&& code.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
@@ -70,7 +77,7 @@ public static class SealedPack
 	/// </summary>
 	public static OpenResult Open(string? text, InboxIdentity me, IEnumerable<InboxAddress> knownSenders)
 	{
-		if (Unseal(text, me) is not { Kind: KindPack or KindWatch } sealing)
+		if (Unseal(text, me) is not { Kind: KindPack or KindWatch or KindNote } sealing)
 		{
 			return OpenResult.Bad;
 		}
@@ -88,6 +95,12 @@ public static class SealedPack
 			{
 				var code = json is null ? null : Encoding.ASCII.GetString(json);
 				return IsWatchCode(code) ? new OpenResult(friend, null, false, code) { Stamp = stamp } : OpenResult.Bad;
+			}
+
+			if (sealing.Kind == KindNote)
+			{
+				var note = json is { Length: > 0 and <= 200 } ? JsonSerializer.Deserialize<WatchNote>(json, WatchNote.Options) : null;
+				return note is { IsValid: true } ? new OpenResult(friend, null, false) { Stamp = stamp, Note = note } : OpenResult.Bad;
 			}
 
 			var pack = json is null ? null : JsonSerializer.Deserialize<SuggestionPack>(json, SuggestionPack.Options);
@@ -116,7 +129,10 @@ public sealed record OpenResult(InboxAddress? From, SuggestionPack? Pack, bool I
 {
 	public SealStamp? Stamp { get; init; }
 
-	public bool IsOk => Pack is not null || WatchCode is not null;
+	/// <summary>1.23: a word about a watch invite.</summary>
+	public WatchNote? Note { get; init; }
+
+	public bool IsOk => Pack is not null || WatchCode is not null || Note is not null;
 
 	public static OpenResult Bad { get; } = new(null, null, false);
 

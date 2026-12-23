@@ -212,6 +212,9 @@ Shot "$c113Tag-friends-1920"
 # and Esc closes the screen with the page still there (a way out by key; the Close button is the way by mouse)
 $c119Wt = Find-Ui -Name 'Watch together (Beta)' -OffscreenToo
 if ($c119Wt) { try { $c119Wt.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } }
+# 1.23: the older ways are under "Connect another way", closed
+$c119More = Wait-Ui -Name 'Connect another way' -Type 'Button' -Seconds 10
+if ($c119More) { try { $c119More.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { }; Start-Sleep -Milliseconds 500 }
 $c119Make = Wait-Ui -Name 'Make an invite' -Type 'Button' -Seconds 10
 Check "social ($c113Tag): Watch together opens its screen from Friends" ([bool]$c119Make) ''
 Check "social ($c113Tag): the screen says there is no party yet" ([bool](Find-Ui -Name 'Not watching with anyone.' -Contains -OffscreenToo)) ''

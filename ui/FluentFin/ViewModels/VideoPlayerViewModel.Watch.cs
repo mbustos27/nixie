@@ -106,7 +106,19 @@ public partial class VideoPlayerViewModel
 			session.Player = _watchPlayer;
 			_watchLine?.Dispose();
 			// the party's events come from a socket's thread: the controls change on the page's
-			_watchLine = new WatchPlayerLine(session, line => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(line, (_, text) => { MpvControls?.ShowWatchLine(text); return System.Reactive.Disposables.Disposable.Empty; }));
+			_watchLine = new WatchPlayerLine(session, line => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(line, (_, text) => { MpvControls?.ShowWatchLine(text); return System.Reactive.Disposables.Disposable.Empty; }),
+				// 1.23: the top bar's chip ("Watching with Sam") and its Leave, which ends the party and lets the film go on
+				chip => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(chip, (_, text) =>
+				{
+					if (MpvControls is { } bar)
+					{
+						bar.WatchChip = text;
+					}
+
+					return System.Reactive.Disposables.Disposable.Empty;
+				}));
+			controls.LeaveWatch = () => session.Leave(null);
+			WatchTogetherViewModel.Playing = () => MpvControls?.ItemId; // an invite made from the player names the title that plays
 		}
 	}
 
@@ -115,6 +127,7 @@ public partial class VideoPlayerViewModel
 	{
 		_watchLine?.Dispose();
 		_watchLine = null;
+		WatchTogetherViewModel.Playing = null;
 		if (_watchSession is { } session && ReferenceEquals(session.Player, _watchPlayer))
 		{
 			session.Player = null;

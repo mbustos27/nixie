@@ -123,7 +123,11 @@ public sealed class InboxSeen(IEnumerable<KeyValuePair<string, DateTimeOffset>>?
 }
 
 /// <summary>One thing a friend sent: a suggestion pack, or a watch code (<see cref="WatchInvite"/> or a direct invite's answer).</summary>
-public sealed record InboxArrival(InboxAddress From, SuggestionPack? Pack, string? WatchCode);
+public sealed record InboxArrival(InboxAddress From, SuggestionPack? Pack, string? WatchCode)
+{
+	/// <summary>1.23: a word about a watch invite, when that is what came.</summary>
+	public WatchNote? Note { get; init; }
+}
 
 /// <summary>What became of one pack from the relay. All but <see cref="NotSaved"/> are deleted there.</summary>
 public enum InboxTaken
@@ -174,6 +178,12 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 	/// <summary>The packs already read: keep its entries (settings) and pass them back to the next poller.</summary>
 	public InboxSeen Seen { get; } = seen ?? new InboxSeen();
 
+	/// <summary>1.23: what is queued for friends and not yet taken by the relay.</summary>
+	public int Outgoing => _outbox.Count;
+
+	/// <summary>1.23: what is queued for this friend and not yet taken by the relay. Another friend's full box keeps only that friend's packs waiting.</summary>
+	public int OutgoingTo(InboxAddress to) => _outbox.Count(p => p.To.BoxHash == to.BoxHash);
+
 	public int Waiting => _outbox.Count + (requests?.Due().Count ?? 0);
 
 	internal FriendRequests? Requests => requests;
@@ -186,6 +196,9 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 
 	/// <summary>Queues a watch invite, or a direct invite's answer; false when it isn't one.</summary>
 	public bool EnqueueWatch(InboxAddress to, string code) => Queue(to, SealedPack.SealWatch(code, me, to, _now()));
+
+	/// <summary>1.23: queues a word about a watch invite; false when it isn't one.</summary>
+	public bool EnqueueNote(InboxAddress to, WatchNote note) => Queue(to, SealedPack.SealNote(note, me, to, _now()));
 
 	private bool Queue(InboxAddress to, string? text)
 	{
@@ -327,7 +340,7 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 
 			try
 			{
-				received(new InboxArrival(opened.From!, opened.Pack, opened.WatchCode));
+				received(new InboxArrival(opened.From!, opened.Pack, opened.WatchCode) { Note = opened.Note });
 			}
 			catch (Exception)
 			{

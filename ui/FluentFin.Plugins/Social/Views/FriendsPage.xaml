@@ -363,6 +363,13 @@
                                         VerticalAlignment="Center"
                                         Orientation="Horizontal"
                                         Spacing="8">
+                                        <!--  Nixie 1.23 (one-click invites): the invite screen with this friend picked  -->
+                                        <Button
+                                            MinHeight="40"
+                                            AutomationProperties.Name="{x:Bind social:WatchFlow.WatchWithName(Name)}"
+                                            Click="OnWatchWith"
+                                            Content="Watch together"
+                                            Tag="{x:Bind Id}" />
                                         <Button
                                             MinWidth="40"
                                             MinHeight="40"

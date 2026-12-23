@@ -14,6 +14,8 @@ namespace FluentFin.Core.Social;
 /// </summary>
 public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposable
 {
+	private readonly WatchFlow? _flow;
+
 	public const int DefaultPort = 47820;
 	public const string Title = "Watch together (Beta)";
 	public const string MenuDetail = "Watch in step with a friend, over a private link";
@@ -27,11 +29,14 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	private (string Code, InboxAddress From)? _friendsInvite;
 	private string? _filledAnswer; // the answer the inbox put in the box: a newer one takes its place, one the user pasted stays
 
-	public WatchTogetherViewModel(WatchTogetherSession session, SocialStore store, FriendInbox? inbox = null)
+	/// <param name="flow">1.23: the one-click invites (the app's). Without it the screen is 1.22's: codes, and what the inbox brings is filled in.</param>
+	public WatchTogetherViewModel(WatchTogetherSession session, SocialStore store, FriendInbox? inbox = null, WatchFlow? flow = null)
 	{
 		_session = session;
 		_store = store;
 		_inbox = inbox;
+		_flow = flow;
+		AdvancedOpen = flow is null || (session.IsActive && !session.IsOneClick); // a party made with codes: they are in there
 		Friends = InboxRecipient.All(inbox);
 		SendTo = Friends.FirstOrDefault();
 		Address = LocalAddress() ?? "";
@@ -41,6 +46,13 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		{
 			_inbox.Changed += OnInbox;
 			TakeFromInbox();
+		}
+
+		if (_flow is not null)
+		{
+			_flow.Changed += OnFlow;
+			_pending = _flow.Pending; // the card as the screen opens with it
+			InviteTo = InviteFriends.FirstOrDefault(); // one friend: already picked
 		}
 	}
 
@@ -62,11 +74,20 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	/// <summary>Something to send, and somebody to send it to.</summary>
 	public bool CanSendToFriend => Friends.Count > 0 && (HasInvite || HasAnswer);
 
-	private void OnInbox() => OnScreen(TakeFromInbox);
+	private void OnInbox() => OnScreen(() =>
+	{
+		TakeFromInbox();
+		RefreshOneClick(); // 1.23: who can be invited, and whether the inbox is on
+	});
 
 	/// <summary>A code that came is only filled in: Join and Connect stay the user's.</summary>
 	private void TakeFromInbox()
 	{
+		if (_flow is { HostsOneClick: true })
+		{
+			return; // 1.23: the answer to a one-click invite is taken by itself (WatchFlow): nothing to fill in or press
+		}
+
 		if (_friendsInvite is { } sent && JoinText.Trim() == sent.Code && _inbox?.IsFriend(sent.From) != true)
 		{
 			FromInbox = ""; // removed since: the code in the box is a stranger's now, and Join asks
@@ -80,7 +101,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 				FromInbox = $"{from.From.Name} sent this answer. Press Connect.";
 			}
 		}
-		else if (CanStart && string.IsNullOrWhiteSpace(JoinText) && _inbox?.WaitingInvite is { WatchCode: { } invite } sender)
+		else if (CanStart && string.IsNullOrWhiteSpace(JoinText) && _inbox?.WaitingInvites.FirstOrDefault(a => _flow?.HasCard(a.From) != true) is { WatchCode: { } invite } sender) // 1.23: with one-click invites it has its card, with Join and Not now
 		{
 			JoinText = invite;
 			_friendsInvite = (invite, sender.From); // sealed by an added friend's key, so Join asks nothing more; any other text in the box is asked about
@@ -222,6 +243,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		OnPropertyChanged(nameof(InviteNote));
 		OnPropertyChanged(nameof(CanTakeAnswer));
 		OnPropertyChanged(nameof(CanSendToFriend));
+		RefreshOneClick();
 	}
 
 	/// <summary>1.20: an invite for a direct link: nothing to type, nothing to forward. The friend sends an answer back, which is pasted next.</summary>
@@ -414,6 +436,11 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	public void Dispose()
 	{
 		_session.Changed -= OnChanged;
+		if (_flow is not null)
+		{
+			_flow.Changed -= OnFlow;
+		}
+
 		if (_inbox is not null)
 		{
 			_inbox.Changed -= OnInbox;

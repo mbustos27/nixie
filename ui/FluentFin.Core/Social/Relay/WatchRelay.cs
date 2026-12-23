@@ -25,10 +25,21 @@ public sealed class WatchRelay(Func<bool> enabled, Func<Uri?> relay, Func<InboxI
 
 	public bool CanUse => enabled() && (SocketFactory is not null || (relay() is not null && me() is not null));
 
-	public RelayHostLink Host(byte[] secret, string name) => new(Peer(secret, true, name, HostWait), Timing);
+	/// <param name="wait">1.23: how long the host waits in the room; null: <see cref="HostWait"/> (the friend is on the way). A room's invite waits as long as the invite lasts.</param>
+	public RelayHostLink Host(byte[] secret, string name, TimeSpan? wait = null) => new(Peer(secret, true, name, wait ?? HostWait), Timing);
+
+	/// <summary>1.23: the relay of this app: on while the friend inbox is on and <see cref="Settings.SettingKeys.WatchRelay"/> says so, with the inbox's own key and address.</summary>
+	public static WatchRelay FromInbox(FriendInbox inbox, Contracts.Services.ILocalSettingsService settings) =>
+		new(() => inbox.Enabled && Contracts.Services.LocalSettingsServiceExtensions.ReadSetting(settings, Settings.SettingKeys.WatchRelay), () => inbox.RelayAddress, () => inbox.Me);
 
 	/// <summary>The friend's end; it opens the room at <see cref="RelayGuestLink.Start"/>.</summary>
-	public RelayGuestLink Guest(byte[] secret, string name, TimeSpan inviteLeft) => new(Peer(secret, false, name, inviteLeft + GuestExtra), _time);
+	public RelayGuestLink Guest(byte[] secret, string name, TimeSpan inviteLeft) => new(Peer(secret, false, name, Capped(inviteLeft) + GuestExtra), _time);
+
+	/// <summary>
+	/// The date in an invite is its maker's word. No invite Nixie makes for the room lasts longer than <see cref="WatchInvite.PunchLifetime"/>; one that says
+	/// 400 days asked for a wait no timer takes (49 days at most), so the room never opened and the try went on until Leave.
+	/// </summary>
+	internal static TimeSpan Capped(TimeSpan inviteLeft) => inviteLeft > WatchInvite.PunchLifetime ? WatchInvite.PunchLifetime : inviteLeft;
 
 	private RelayPeer Peer(byte[] secret, bool host, string name, TimeSpan within)
 	{

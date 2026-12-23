@@ -268,6 +268,9 @@ public sealed partial class FriendsPage : Page
 
 	private void OnWatchTogether(object sender, RoutedEventArgs e) => _ = WatchTogetherViewModel.ShowScreen?.Invoke();
 
+	// Nixie 1.23 (one-click invites): a friend's row: the invite screen with that friend picked
+	private void OnWatchWith(object sender, RoutedEventArgs e) => _ = WatchTogetherViewModel.ShowFor?.Invoke((sender as FrameworkElement)?.Tag as string, null);
+
 	private void OnSaveName(object sender, RoutedEventArgs e) => ViewModel.SaveNameCommand.Execute(NameBox.Text);
 
 	private void OnAdd(object sender, RoutedEventArgs e)

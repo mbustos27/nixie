@@ -9,17 +9,45 @@ public sealed class WatchPlayerLine : IDisposable
 	private readonly WatchTogetherSession _session;
 	private readonly Action<string> _show;
 	private readonly object _lock = new();
+	private readonly object _chipTurn = new(); // one chip at a time, read and shown as one step
+	private readonly Action<string>? _chip;
 	private string? _last;
+	private string _lastChip = "";
 	private bool _active;
 
-	public WatchPlayerLine(WatchTogetherSession session, Action<string> show)
+	/// <param name="chip">1.23: the top bar's chip ("Waiting for Sam", "Watching with Sam"; empty: no party), now and at each change.</param>
+	public WatchPlayerLine(WatchTogetherSession session, Action<string> show, Action<string>? chip = null)
 	{
-		(_session, _show, _active) = (session, show, session.IsActive);
+		(_session, _show, _chip, _active) = (session, show, chip, session.IsActive);
 		session.Changed += OnChanged;
+		SayChip();
+	}
+
+	private void SayChip()
+	{
+		if (_chip is null)
+		{
+			return;
+		}
+
+		// 1.23 (the review's Minor 9): read and shown under one lock. Two changes on two threads (a link's and the window's) could each read their text
+		// and then show them the other way round: the chip said "Watching with Sam" after the party was over
+		lock (_chipTurn)
+		{
+			var chip = _session.ChipText;
+			if (chip == _lastChip)
+			{
+				return;
+			}
+
+			_lastChip = chip;
+			_chip(chip);
+		}
 	}
 
 	private void OnChanged()
 	{
+		SayChip();
 		string line;
 		lock (_lock)
 		{
@@ -37,5 +65,9 @@ public sealed class WatchPlayerLine : IDisposable
 		_show(line);
 	}
 
-	public void Dispose() => _session.Changed -= OnChanged;
+	public void Dispose()
+	{
+		_session.Changed -= OnChanged;
+		_chip?.Invoke(""); // the player is left: its chip goes with it (the party goes on)
+	}
 }

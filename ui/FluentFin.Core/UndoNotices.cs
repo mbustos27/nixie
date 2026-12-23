@@ -63,6 +63,9 @@ public sealed class UndoNotices
 		/// </summary>
 		public bool Drawn { get; internal set; } = true;
 
+		/// <summary>Nixie 1.23: a notice with buttons but no Undo (a friend's watch invite: Join, Not now): D-pad Down reaches it (<see cref="Enter"/>); Ctrl+Z and X are never its.</summary>
+		public bool Reachable { get; internal set; }
+
 		internal long Order { get; set; }
 	}
 
@@ -82,7 +85,7 @@ public sealed class UndoNotices
 	/// notice's own object (its words, its offer): a new one is the newest; the same one shown again keeps its place. 1.14.1 (BH-1141-m1):
 	/// <paramref name="drawn"/> false: its Undo is the keys' (as the newest) though nothing is drawn (<see cref="Entry.Drawn"/>).
 	/// </summary>
-	public void Show(object owner, object notice, Func<Task>? undo, Func<bool>? focus, bool drawn = true)
+	public void Show(object owner, object notice, Func<Task>? undo, Func<bool>? focus, bool drawn = true, bool reachable = false)
 	{
 		lock (_lock)
 		{
@@ -98,6 +101,7 @@ public sealed class UndoNotices
 			entry.Undo = undo;
 			entry.Focus = drawn ? focus : null;
 			entry.Drawn = drawn;
+			entry.Reachable = reachable;
 			_shown.Sort((a, b) => a.Order.CompareTo(b.Order));
 		}
 
@@ -226,7 +230,7 @@ public sealed class UndoNotices
 		lock (_lock)
 		{
 			// 1.14.1 (BH-1141-m1): the newest one drawn (one that isn't has no Undo button to go to)
-			focus = _shown.LastOrDefault(x => x.Undo is not null && x.Drawn)?.Focus;
+			focus = _shown.LastOrDefault(x => (x.Undo is not null || x.Reachable) && x.Drawn)?.Focus;
 		}
 
 		if (focus is null)

@@ -13,8 +13,33 @@ namespace FluentFin.Core.Social;
 /// host's friend code and a signature, so the friend can see WHO made it. No media server is involved, and nothing is sent to anyone but the
 /// friend who is given the code. Text: "NXW1-" and base64url.
 /// </summary>
-public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeOffset ExpiresAt, string HostName, string? SignerCode = null, byte[]? Signature = null, IReadOnlyList<string>? Candidates = null)
+public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeOffset ExpiresAt, string HostName, string? SignerCode = null, byte[]? Signature = null, IReadOnlyList<string>? Candidates = null,
+	bool IsRoom = false, string? Title = null, bool OneClick = false)
 {
+	/// <summary>
+	/// 1.23 (one-click invites): the plain host of an invite that names no address at all: the two meet in the relay's room, which only the invite's secret
+	/// can name. With <see cref="PunchPlainPort"/> and no candidates, so Nixie 1.19 to 1.22 read it as "isn't a watch invite" and dial nothing.
+	/// </summary>
+	public const string RoomHost = "relay.invalid";
+
+	private const string RoomMark = "room";
+
+	/// <summary>
+	/// 1.23: a direct invite made with a friend's name (<see cref="OneClick"/>): its maker's Nixie comes to the relay's room when asked, and takes a word
+	/// about the invite. Not in the signed bytes, and an invite made by hand is written without it, as 1.22 wrote it.
+	/// </summary>
+	private const string OneMark = "one";
+
+	/// <summary>The most a <see cref="Title"/> holds (<see cref="WatchTitleRef"/>).</summary>
+	public const int MaxTitle = 200;
+
+	/// <summary>1.23: an invite for the relay's room only: no address of either PC is in it, and nothing is asked of a STUN server.</summary>
+	public static WatchInvite CreateRoom(string hostName, DateTimeOffset now) =>
+		new(RoomHost, PunchPlainPort, RandomNumberGenerator.GetBytes(16), now + PunchLifetime, Friend.CleanName(hostName), IsRoom: true);
+
+	private static string? CleanTitle(string? title) =>
+		title is { Length: > 0 and <= MaxTitle } && title.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or ',' or '-' or '_' or ';') ? title : null;
+
 	public const string Prefix = "NXW1-";
 
 	/// <summary>1.20: an invite that carries candidate addresses for a direct (hole-punched) link is longer than one with a single address.</summary>
@@ -68,7 +93,7 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 	}
 
 	public string ToCode() => Prefix + Base64Url.Encode(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new Wire(Host, Port, Convert.ToBase64String(Secret), ExpiresAt.ToUnixTimeSeconds(), HostName,
-		SignerCode, Signature is null ? null : Convert.ToBase64String(Signature), IsPunch ? Candidates!.ToArray() : null))));
+		SignerCode, Signature is null ? null : Convert.ToBase64String(Signature), IsPunch ? Candidates!.ToArray() : null, IsRoom && !IsPunch ? RoomMark : IsPunch && OneClick ? OneMark : null, CleanTitle(Title)))));
 
 	/// <summary>Null for anything that isn't a whole invite with a usable address; an expired one is still read (the caller says "expired").</summary>
 	public static WatchInvite? TryParse(string? code, bool allowLoopback = false)
@@ -81,7 +106,14 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 
 		try
 		{
-			if (JsonSerializer.Deserialize<Wire>(bytes) is not { } w || !ValidHost(w.H) || w.P < (w.C is null ? 1024 : 1) || w.P > 65535 || w.E is < 0 or > 253402300799)
+			if (JsonSerializer.Deserialize<Wire>(bytes) is not { } w || !ValidHost(w.H) || w.P > 65535 || w.E is < 0 or > 253402300799)
+			{
+				return null;
+			}
+
+			// 1.23: the room's invite has the placeholder port and nothing to dial; any other invite without candidates needs a real port, as ever
+			var room = w.C is null && w.M == RoomMark && w.P == PunchPlainPort && w.H == RoomHost;
+			if (w.P < (w.C is null && !room ? 1024 : 1))
 			{
 				return null;
 			}
@@ -99,7 +131,7 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 				}
 			}
 
-			return secret.Length == 16 ? new WatchInvite(w.H!, w.P, secret, DateTimeOffset.FromUnixTimeSeconds(w.E), Friend.CleanName(w.N), w.F is { Length: <= 400 } f ? f : null, signature, candidates) : null;
+			return secret.Length == 16 ? new WatchInvite(w.H!, w.P, secret, DateTimeOffset.FromUnixTimeSeconds(w.E), Friend.CleanName(w.N), w.F is { Length: <= 400 } f ? f : null, signature, candidates, room, CleanTitle(w.T), candidates is not null && w.M == OneMark) : null;
 		}
 		catch (Exception ex) when (ex is JsonException or FormatException or ArgumentOutOfRangeException)
 		{
@@ -114,7 +146,11 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 	public bool IsExpired(DateTimeOffset now) => now >= ExpiresAt;
 
 	private sealed record Wire([property: JsonPropertyName("h")] string? H, [property: JsonPropertyName("p")] int P, [property: JsonPropertyName("s")] string? S,
-		[property: JsonPropertyName("e")] long E, [property: JsonPropertyName("n")] string? N, [property: JsonPropertyName("f")] string? F = null, [property: JsonPropertyName("g")] string? G = null, [property: JsonPropertyName("c")] string[]? C = null);
+		[property: JsonPropertyName("e")] long E, [property: JsonPropertyName("n")] string? N, [property: JsonPropertyName("f")] string? F = null, [property: JsonPropertyName("g")] string? G = null, [property: JsonPropertyName("c")] string[]? C = null,
+		// 1.23: "m" marks the room's invite, "t" is the title the host picked (ids only). Left out when empty, so every other invite is byte for byte what 1.22 wrote;
+		// 1.19 to 1.22 ignore both (unknown fields), and neither is in the signed bytes, or their check of a friend's signature would fail
+		[property: JsonPropertyName("m"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? M = null,
+		[property: JsonPropertyName("t"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? T = null);
 }
 
 /// <summary>What one side tells the other: where the player is (position, paused, speed, title id) and the pings that measure the clock. Nothing else.</summary>
@@ -166,6 +202,9 @@ public static class LinkWire
 	public static string State(LinkState s) => Json(new { t = "state", pos = s.PositionTicks, paused = s.Paused, speed = s.Speed, title = s.TitleId, at = s.AtTicks });
 
 	public static string Ping(long atTicks) => Json(new { t = "ping", at = atTicks });
+
+	/// <summary>1.23, the relay's link only: this side leaves now. (A direct link closes its socket or sends its own goodbye; a room has neither: its "gone" is the relay's word.)</summary>
+	public static string Bye() => Json(new { t = "bye" });
 
 	public static string Pong(long pingAt, long nowTicks) => Json(new { t = "pong", at = pingAt, now = nowTicks });
 

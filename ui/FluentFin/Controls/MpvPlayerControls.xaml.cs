@@ -1658,6 +1658,9 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void OnBackClick(object sender, RoutedEventArgs e) => Controls?.GoBack?.Invoke();
 
+	// Nixie 1.23: the watch party's chip: Leave ends the party, the film goes on (the party's line says so, and Narrator hears it)
+	private void OnLeaveWatchClick(object sender, RoutedEventArgs e) => Controls?.LeaveWatch?.Invoke();
+
 	// Nixie 1.12.4: the pointer's click (the second of a double click adds nothing), or the key or gamepad's that clicked it
 	private void OnPlayPauseClick(object sender, RoutedEventArgs e) =>
 		_ = Controls?.PlayPauseClicked(_pointerPress != 0 ? PlayPauseSource.Button : LastKeyWasGamepad ? PlayPauseSource.Gamepad : PlayPauseSource.Key);

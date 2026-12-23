@@ -692,7 +692,7 @@ public sealed class FriendInboxAppTests : IDisposable
 	}
 
 	/// <summary>Boxes in memory, and a push to the box's open socket as a pack is put.</summary>
-	private sealed class StandInRelay : HttpMessageHandler
+	internal sealed class StandInRelay : HttpMessageHandler // 1.23: WatchFlowTests' two PCs use it too
 	{
 		private readonly Lock _lock = new();
 		private readonly List<(long Id, string To, string Body)> _packs = [];
@@ -706,16 +706,46 @@ public sealed class FriendInboxAppTests : IDisposable
 
 		public bool TurnsDown { get; set; }
 
+		/// <summary>1.23: the relay can't be reached (nothing is lost: what is sent stays queued on the PC).</summary>
+		public bool Down { get; set; }
+
 		public int CallsBy(string link) => _keys.Count(k => k == Base64Url.Encode(FriendLink.TryParse(link)!.Inbox!.PublicKey));
 
 		public int Waiting(InboxAddress box) { lock (_lock) { return _packs.Count(p => p.To == box.BoxHash); } }
 
 		public int Open(InboxAddress box) { lock (_lock) { return _lines.GetValueOrDefault(box.BoxHash)?.Count ?? 0; } }
 
+		private readonly List<(string To, string Body)> _held = [];
+
+		/// <summary>1.23: what is sent to this box stays on its way (a slow relay) until <see cref="Release"/>.</summary>
+		public string? Holds { get; set; }
+
+		public void Release()
+		{
+			(string To, string Body)[] late;
+			lock (_lock)
+			{
+				Holds = null;
+				late = [.. _held];
+				_held.Clear();
+			}
+
+			foreach (var (to, body) in late)
+			{
+				Put(to, body);
+			}
+		}
+
 		public void Put(string box, string body)
 		{
 			lock (_lock)
 			{
+				if (box == Holds)
+				{
+					_held.Add((box, body));
+					return;
+				}
+
 				var row = (++_next, box, body);
 				_packs.Add(row);
 				Taken.Add((box, body));
@@ -729,6 +759,11 @@ public sealed class FriendInboxAppTests : IDisposable
 
 		protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
 		{
+			if (Down)
+			{
+				throw new HttpRequestException("the relay can't be reached");
+			}
+
 			_keys.Enqueue(request.Headers.GetValues("X-Key").Single());
 			var path = request.RequestUri!.AbsolutePath.Split('/'); // "", box, hash, id
 			if (request.Method == HttpMethod.Put && TurnsDown)

@@ -90,6 +90,7 @@ public partial class App : Application
 	private static DialogCommands WireWatchTogether(DialogCommands commands)
 	{
 		Core.Social.WatchTogetherViewModel.ShowScreen = () => commands.WatchTogetherCommand.ExecuteAsync(null);
+		Core.Social.WatchTogetherViewModel.ShowFor = commands.WatchTogetherFor; // 1.23: from a friend's row, or a title's menu
 		// every way out ends a party: a server or user switch (checked each half second), standby, and closing Nixie (the process takes its socket with it)
 		var party = GetService<Core.Social.WatchTogetherSession>();
 		party.Identity = () => $"{Core.SessionInfo.ServerId}|{Core.SessionInfo.CurrentUser?.Id}";
@@ -99,6 +100,7 @@ public partial class App : Application
 		var opening = new Core.Social.PortOpening(new Core.Social.MonoNatOpener(), Path.Combine(GetService<KnownFolders>().ApplicationData, "watch-port.json"), () => GetService<Core.Settings.ISettings>().OpenRouterPort);
 		Core.Social.PortOpening.Current = opening;
 		WireFriendInbox(commands);
+		WireWatchFlow(commands, party);
 		_ = opening.CleanUpAsync();
 		party.Changed += () =>
 		{
@@ -123,6 +125,28 @@ public partial class App : Application
 		return commands;
 	}
 
+
+	/// <summary>
+	/// Nixie 1.23 (one-click invites): the relay is the friend inbox's (on only while the inbox is on), a friend's invite gets its card (never over a
+	/// film or the sign-in screen), and a party's lines are said in the window while neither the player nor the invite screen shows them.
+	/// </summary>
+	private static void WireWatchFlow(DialogCommands commands, Core.Social.WatchTogetherSession party)
+	{
+		party.Relay = Core.Social.Relay.WatchRelay.FromInbox(GetService<Core.Social.Inbox.FriendInbox>(), GetService<ILocalSettingsService>());
+		var flow = GetService<Core.Social.WatchFlow>();
+		flow.CanShow = () => Services.FriendLinks.CanTell;
+		flow.Said += Core.ItemUserData.Say;
+		var oneClick = false;
+		_ = new Core.Social.WatchPlayerLine(party, line =>
+		{
+			var (was, now) = (oneClick, party.IsOneClick);
+			oneClick = now;
+			if ((was || now) && !commands.IsWatchOpen && !GetService<PlayerChrome>().IsPlayerOpen)
+			{
+				Core.ItemUserData.Say(line); // "Bob can't join right now.", "Watching with Bob.": the player and the screen say their own
+			}
+		});
+	}
 
 	/// <summary>Nixie 1.21 (friend inbox): its questions and lines in this window, and the connection let go for sleep. It starts in <see cref="OnLaunched"/>, if it is on.</summary>
 	private static void WireFriendInbox(DialogCommands commands)
@@ -454,6 +478,18 @@ public partial class App : Application
 			services.AddSingleton<Core.Social.WatchTogetherSession>(); // Nixie 1.19 (social): one watch party at a time
 			services.AddSingleton(sp => Core.Social.Punch.PunchService.FromSettings(sp.GetRequiredService<Core.Contracts.Services.ILocalSettingsService>())); // Nixie 1.20 (hole punching)
 			services.AddDialog<Core.Social.WatchTogetherViewModel, WatchTogetherDialog>();
+			// Nixie 1.23 (one-click invites): one flow for the app; a joined invite's title opens on its page, on the window's thread
+			services.AddSingleton(sp => new Core.Social.WatchFlow(sp.GetRequiredService<Core.Social.WatchTogetherSession>(), sp.GetRequiredService<Core.Social.SocialStore>(), sp.GetRequiredService<Core.Social.Inbox.FriendInbox>())
+			{
+				Titles = new Core.Social.WatchTitles(sp.GetRequiredService<Core.Social.SuggestionNames>(), sp.GetRequiredService<Core.SmartCollections.LibraryIndex>(), sp.GetRequiredService<IJellyfinClient>(),
+					dto => MainWindow.DispatcherQueue.TryEnqueue(() =>
+					{
+						if (!IsClosing)
+						{
+							Commands.DisplayDto(dto);
+						}
+					})),
+			});
 			services.AddSingleton(sp => new Core.Social.SuggestionNames(sp.GetRequiredService<IJellyfinClient>(), sp.GetRequiredService<Core.SmartCollections.LibraryIndex>(),
 				sp.GetRequiredService<Core.Services.HomeCache>(), () => sp.GetRequiredService<ITitleBarViewModel>().User)
 			{
@@ -706,7 +742,13 @@ public partial class App : Application
 			_ = inbox.StartAsync();
 			// 1.23 (friend status): in front or behind, for Online and Away and for how often the relay is asked
 			MainWindow.Activated += (_, e) => Core.Social.Sync.FriendPresence.App?.Active(e.WindowActivationState != WindowActivationState.Deactivated);
-			Services.FriendLinks.Follow(inbox.SayWhoAsks); // 1.21.1: what waited for the player to close, or for a sign-in
+			var watchFlow = GetService<Core.Social.WatchFlow>();
+			Controls.WatchInviteCard.Listen(watchFlow, Dialogs); // 1.23: a friend's invite, with Join and Not now
+			Services.FriendLinks.Follow(() =>
+			{
+				inbox.SayWhoAsks(); // 1.21.1: what waited for the player to close, or for a sign-in
+				watchFlow.Look(); // 1.23: and a friend's watch invite
+			});
 			Services.FriendLinks.Start(Dialogs);
 
 			if (_legacyCopyFailed is { } oldApp)
@@ -819,6 +861,8 @@ public partial class App : Application
 			// 1.11 (silo, S7; the review's Minor 3): Silo's events socket gets its normal close with the app (bounded, 3 s)
 			await GetService<Core.Services.SiloLive>().CloseAsync();
 			await GetService<Core.Services.SiloClient>().SettingsWrittenAsync(TimeSpan.FromSeconds(5)); // 1.21: a Silo setting changed just before
+			// the order matters: the invite is taken back, then friends are told "offline", and only then is the inbox (which carries both) closed
+			await GetService<Core.Social.WatchFlow>().CloseAsync(); // 1.23: an invite that is out is taken back, and a party left, while the inbox can still say so (2 s at most)
 			await GetService<Core.Social.Sync.FriendPresence>().DisposeAsync(); // 1.23 (friend status): a goodbye to the friends who see it (bounded, 2 s)
 			await GetService<Core.Social.Inbox.FriendInbox>().DisposeAsync(); // 1.21 (friend inbox): its socket's close, and what was read is kept
 			await Host.StopAsync();

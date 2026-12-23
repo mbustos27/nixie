@@ -95,7 +95,7 @@ public sealed class WatchRelayTests
 		}
 
 		Assert.False(states.IsEmpty);
-		Assert.DoesNotContain(room.Seen, f => f.Contains("603") || f.Contains("Sam") || f.Contains("Alex"));
+		Assert.DoesNotContain(room.Seen, f => f.Contains("tmdb:") || f.Contains("\"Sam\"") || f.Contains("\"Alex\"") || f.Contains('{')); // as plain text would have them: three letters alone turn up in base64 by chance
 	}
 
 	[Fact]
@@ -107,12 +107,29 @@ public sealed class WatchRelayTests
 		Assert.Equal(RelayText.Failed, alone.EndReason);
 
 		using var host = room.Relay(timing: Quick with { Idle = TimeSpan.FromMilliseconds(300) }).Host(Secret, "Sam");
-		var guest = room.Relay().Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
+		// one whose network stops carrying anything (nothing it sends arrives, its goodbye neither): the host waits out the silence. No race of two
+		// timers: the friend's own wait is long, and only the host's 300 ms of silence ends it
+		var quiet = room.Relay(timing: Quick with { Idle = TimeSpan.FromSeconds(45) });
+		var (open, stalls) = (quiet.SocketFactory!, false);
+		quiet.SocketFactory = async (path, cancel) => new Stalling(await open(path, cancel), () => stalls);
+		using var guest = quiet.Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
 		guest.Start();
 		Assert.True(await host.AcceptAsync(CancellationToken.None));
-		guest.Dispose();
+		Assert.Null(host.EndReason);
+		stalls = true;
 		await Until(() => host.EndReason is not null);
 		Assert.Equal(RelayText.Lost, host.EndReason);
+
+		// 1.23: one who leaves says so, and the host is told at once (its own wait for silence is the real 45 s here)
+		var other = new Room();
+		using var patient = other.Relay(timing: Quick with { Idle = TimeSpan.FromSeconds(45) }).Host(Secret, "Sam");
+		var leaver = other.Relay().Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
+		leaver.Start();
+		Assert.True(await patient.AcceptAsync(CancellationToken.None));
+		leaver.Dispose();
+		await Until(() => patient.EndReason is not null);
+		Assert.Equal(RelayText.Left, patient.EndReason);
+		Assert.DoesNotContain(other.Seen, f => f.Contains("\"bye\"") || f.Contains('{'));
 	}
 
 	[Fact]
@@ -140,7 +157,7 @@ public sealed class WatchRelayTests
 		hp.Position = TimeSpan.FromMinutes(40);
 		await ExchangeAsync(host, guest);
 		await Until(() => !gp.Paused && gp.Position > TimeSpan.FromMinutes(39), host, guest);
-		Assert.Equal("Alex is watching with you, through the relay.", host.Status);
+		Assert.Equal("Watching with Alex.", host.Status);
 		Assert.True(host.IsRelayed && guest.IsRelayed);
 		Assert.InRange((gp.Position - hp.Position).TotalSeconds, -2, 2);
 		Assert.Equal(0, net.OpenPorts); // the punch's sockets are gone
@@ -158,7 +175,7 @@ public sealed class WatchRelayTests
 		var (host, guest, _) = Party(NatMode.PortRestricted, room.Relay(), room.Relay(), standBy: TimeSpan.FromMilliseconds(1500));
 		using var _h = host;
 		using var _g = guest;
-		await ExchangeAsync(host, guest);
+		await ExchangeAsync(host, guest, oneClick: false);
 		await Until(() => host.Status == "Alex is watching with you." && guest.Status.Contains("Joined"), host, guest);
 		await Task.Delay(1700);
 		Assert.Equal(0, room.Opened);
@@ -173,7 +190,25 @@ public sealed class WatchRelayTests
 		var (host, guest, _) = Party(NatMode.Symmetric, off, off, standBy: TimeSpan.Zero);
 		using var _h = host;
 		using var _g = guest;
-		await ExchangeAsync(host, guest);
+		await ExchangeAsync(host, guest, oneClick: false);
+		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
+		Assert.Equal(PunchText.Failed, host.Status);
+		Assert.Equal(PunchText.GuestTimedOut, guest.Status);
+		Assert.Equal(0, room.Opened);
+	}
+
+	/// <summary>
+	/// 1.23, the review's Minor 8: a direct invite made by hand (it may be in the hands of a Nixie 1.22, which never comes to the room). With the relay on at
+	/// both ends a failed punch still ends as 1.22 ended it: no room, no 40 s more, and no line about the friend inbox.
+	/// </summary>
+	[Fact]
+	public async Task A_direct_invite_made_by_hand_never_falls_back_to_the_room()
+	{
+		var room = new Room();
+		var (host, guest, _) = Party(NatMode.Symmetric, room.Relay(), room.Relay(), standBy: TimeSpan.Zero);
+		using var _h = host;
+		using var _g = guest;
+		await ExchangeAsync(host, guest, oneClick: false);
 		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
 		Assert.Equal(PunchText.Failed, host.Status);
 		Assert.Equal(PunchText.GuestTimedOut, guest.Status);
@@ -189,8 +224,8 @@ public sealed class WatchRelayTests
 		using var _g = guest;
 		await ExchangeAsync(host, guest);
 		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
-		Assert.Equal(RelayText.Failed, host.Status);
-		Assert.Equal(PunchText.GuestTimedOut, guest.Status);
+		Assert.Equal(PartyText.CouldNotConnect("Alex"), host.Status);
+		Assert.Equal(PartyText.CouldNotConnect("Sam"), guest.Status);
 	}
 
 	[Fact]
@@ -199,8 +234,8 @@ public sealed class WatchRelayTests
 		var room = new Room();
 		var (host, guest, net) = Party(NatMode.Symmetric, null, room.Relay(), standBy: TimeSpan.Zero);
 		using var _h = host;
-		Assert.Null(await host.HostPunchAsync("Sam"));
-		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex"));
+		Assert.Null(await host.HostPunchAsync("Sam", with: "Alex"));
+		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex", knownHost: "Sam"));
 		await Until(() => room.Opened == 1);
 		guest.Leave(null);
 		host.Leave(null);
@@ -228,10 +263,11 @@ public sealed class WatchRelayTests
 			new WatchTogetherSession(timer: false) { Punch = Service("203.0.113.20", 20), Relay = guestRelay, RelayStandBy = standBy }, net);
 	}
 
-	private static async Task ExchangeAsync(WatchTogetherSession host, WatchTogetherSession guest)
+	/// <param name="oneClick">1.23: the invite is one made with the friend's name. Only such an invite says its maker comes to the room (the review's Minor 8).</param>
+	private static async Task ExchangeAsync(WatchTogetherSession host, WatchTogetherSession guest, bool oneClick = true)
 	{
-		Assert.Null(await host.HostPunchAsync("Sam"));
-		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex"));
+		Assert.Null(await host.HostPunchAsync("Sam", with: oneClick ? "Alex" : null));
+		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex", knownHost: oneClick ? "Sam" : null));
 		Assert.Null(host.TakeAnswer(guest.AnswerCode!));
 	}
 
@@ -270,7 +306,17 @@ public sealed class WatchRelayTests
 	}
 
 	/// <summary>One room, as src/friends/room.js keeps it (its own tests cover the rest): two sides, "peer" and "gone", frames passed on.</summary>
-	private sealed class Room
+	/// <summary>A socket whose network stops taking what is sent, when asked.</summary>
+	internal sealed class Stalling(IRelaySocket inner, Func<bool> stalls) : IRelaySocket
+	{
+		public Task<string?> ReceiveAsync(CancellationToken cancel) => inner.ReceiveAsync(cancel);
+
+		public Task SendAsync(string text, CancellationToken cancel) => stalls() ? Task.Delay(Timeout.Infinite, cancel) : inner.SendAsync(text, cancel);
+
+		public void Dispose() => inner.Dispose();
+	}
+
+	internal sealed class Room // 1.23: WatchFlowTests' parties meet in it too
 	{
 		private readonly object _lock = new();
 		private readonly Dictionary<string, Socket> _sides = [];

@@ -69,6 +69,9 @@ public sealed partial class WatchTogetherSession : IDisposable
 	private bool _nudged;
 	private double _speedBefore = 1.0;
 	private string? _hostLabel;
+	private string? _with; // 1.23: the friend this party was started with by name (a one-click invite); null for a pasted one
+	private string? _myName;
+	private WatchInvite? _punchInvite; // 1.23: the direct invite that is out (host), for the room it can move to
 
 	public WatchTogetherSession(TimeProvider? time = null, bool timer = true)
 	{
@@ -113,6 +116,23 @@ public sealed partial class WatchTogetherSession : IDisposable
 
 	/// <summary>1.20.1: the one friend is in (host): the invite is spent, and no port needs to be open for it.</summary>
 	public bool FriendIsIn => _host is { GuestName: not null };
+
+	/// <summary>1.23: the friend is there: joined (host), or the link to the host is up (guest).</summary>
+	public bool IsConnected => Role == WatchRole.Host ? FriendIsIn : Role == WatchRole.Guest && _guest is { IsConnected: true };
+
+	/// <summary>1.23: who the party is with, when that is known: the friend picked or whose invite it was, else the name the friend's Nixie gave (host).</summary>
+	public string? With => Role switch
+	{
+		WatchRole.Host => _with ?? (_host?.GuestName is { Length: > 0 } guest ? guest : null),
+		WatchRole.Guest => _hostLabel is { Length: > 0 } host ? host : null,
+		_ => null,
+	};
+
+	/// <summary>1.23: this party was started with a friend picked by name (a one-click invite, or its card's Join): no code is the user's to handle.</summary>
+	public bool IsOneClick => _with is not null;
+
+	/// <summary>1.23: the player's chip: "Watching with Sam", or who is waited for. Empty when there is no party.</summary>
+	public string ChipText => !IsActive ? "" : IsConnected ? $"Watching with {With ?? "a friend"}" : Role == WatchRole.Host ? $"Waiting for {With ?? "a friend"}" : $"Connecting to {With ?? "the host"}";
 
 	/// <summary>For tests: the host's clock is known (guest).</summary>
 	internal bool HasClock => _clock.HasOffset;
@@ -237,7 +257,9 @@ public sealed partial class WatchTogetherSession : IDisposable
 	}
 
 	/// <summary>Joins a party from a pasted invite. Null when joined, else why not.</summary>
-	public async Task<string?> JoinAsync(string? inviteCode, string myName, CancellationToken cancel = default, string? hostOverride = null, IEnumerable<Friend>? myFriends = null)
+	/// <param name="knownHost">1.23: the invite came sealed from this added friend (the inbox opened it with their key): their name is the host's, and the lines say it.</param>
+	/// <param name="viaRoom">1.23: a direct invite is joined through the relay's room, with no answer: this PC's Direct link is off (the host is told by a note).</param>
+	public async Task<string?> JoinAsync(string? inviteCode, string myName, CancellationToken cancel = default, string? hostOverride = null, IEnumerable<Friend>? myFriends = null, string? knownHost = null, bool viaRoom = false)
 	{
 		var invite = WatchInvite.TryParse(inviteCode);
 		if (invite is null)
@@ -245,9 +267,14 @@ public sealed partial class WatchTogetherSession : IDisposable
 			return "That isn't a watch invite. Ask your friend to copy it again.";
 		}
 
+		if (invite.IsRoom || (viaRoom && invite.IsPunch))
+		{
+			return JoinRoom(invite, myName, knownHost ?? invite.TrustedBy(myFriends ?? [])?.Name, knownHost);
+		}
+
 		if (invite.IsPunch)
 		{
-			return await JoinPunchAsync(invite, myName, myFriends, cancel).ConfigureAwait(false);
+			return await JoinPunchAsync(invite, myName, myFriends, cancel, knownHost).ConfigureAwait(false);
 		}
 
 		Leave(null);
@@ -261,7 +288,8 @@ public sealed partial class WatchTogetherSession : IDisposable
 
 		_guest = guest;
 		// who made the invite: a friend I added whose key signed it, else nobody I know (the name inside an invite is only what its maker typed)
-		_hostLabel = invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null;
+		_hostLabel = knownHost ?? (invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null);
+		_with = knownHost;
 		guest.Closed += () =>
 		{
 			if (ReferenceEquals(_guest, guest))
@@ -285,7 +313,9 @@ public sealed partial class WatchTogetherSession : IDisposable
 	/// this PC's public address is and makes an invite that names it. The friend's answer (<see cref="TakeAnswer"/>) starts the connection. Null when the
 	/// invite is ready (<see cref="InviteCode"/>), else why not.
 	/// </summary>
-	public async Task<string?> HostPunchAsync(string myName, SocialIdentity? signer = null)
+	/// <param name="with">1.23: the friend the invite goes to by itself (a one-click invite): the lines name them, and never ask for anything to be copied or pasted.</param>
+	/// <param name="title">1.23: the title picked (<see cref="WatchTitleRef"/>), for the friend's Nixie to open.</param>
+	public async Task<string?> HostPunchAsync(string myName, SocialIdentity? signer = null, string? with = null, string? title = null)
 	{
 		if (Punch is not { Enabled: true } punch)
 		{
@@ -293,7 +323,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 
 		Leave(null);
-		var gather = BeginPunch(WatchRole.Host);
+		var gather = BeginPunch(WatchRole.Host, with);
 		var (link, invite, notice, error) = await punch.StartHostAsync(myName, signer, gather.Token).ConfigureAwait(false);
 		// the check that this try is still the current one and the link's being stored are one step: a Leave (or the switch turned off) between the two
 		// would find no link to end, and the link would go on asking STUN every 15 s with nothing able to stop it
@@ -320,16 +350,18 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 
 		_inviteExpires = invite.ExpiresAt;
+		invite = invite with { Title = title, OneClick = with is not null }; // not in the signed bytes: an older Nixie still checks the signature (DirectLink.cs)
+		(_punchInvite, _myName) = (invite, myName);
 		link.Closed += () =>
 		{
-			if (ReferenceEquals(_host, link))
+			if (ReferenceEquals(_host, link) && !HostThroughRelay(link, invite, myName)) // 1.23: a one-click invite whose address moved waits in the room instead
 			{
 				Leave(link.EndReason ?? "The watch party ended: your friend's connection closed.");
 			}
 		};
 		InviteCode = invite.ToCode();
 		Warning = notice;
-		Say("Send the invite to your friend. Paste their answer here.");
+		Say(with is null ? "Send the invite to your friend. Paste their answer here." : PartyText.Waiting(with));
 		_ = Task.Run(async () =>
 		{
 			try
@@ -338,7 +370,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 				{
 					if (ReferenceEquals(_host, link))
 					{
-						Say($"{(string.IsNullOrEmpty(link.GuestName) ? "A friend" : link.GuestName)} is watching with you.");
+						Say(_with is { } who ? PartyText.Watching(who) : $"{(string.IsNullOrEmpty(link.GuestName) ? "A friend" : link.GuestName)} is watching with you.");
 						LogPunch("connected");
 						RaiseInviteSpent();
 					}
@@ -372,13 +404,13 @@ public sealed partial class WatchTogetherSession : IDisposable
 		if (error is null)
 		{
 			_punchClock = System.Diagnostics.Stopwatch.StartNew();
-			Say(PunchText.Connecting);
+			Say(_with is { } who ? PartyText.Connecting(who) : PunchText.Connecting);
 		}
 
 		return error;
 	}
 
-	private CancellationTokenSource BeginPunch(WatchRole role)
+	private CancellationTokenSource BeginPunch(WatchRole role, string? with = null)
 	{
 		var gather = new CancellationTokenSource();
 		lock (_lock)
@@ -386,13 +418,14 @@ public sealed partial class WatchTogetherSession : IDisposable
 			_gather = gather;
 			Role = role;
 			_startedAs = Identity?.Invoke();
+			_with = with;
 		}
 
-		Say("Looking up this PC's address…");
+		Say(with is null ? "Looking up this PC's address…" : role == WatchRole.Host ? PartyText.Inviting(with) : PartyText.Connecting(with));
 		return gather;
 	}
 
-	private async Task<string?> JoinPunchAsync(WatchInvite invite, string myName, IEnumerable<Friend>? myFriends, CancellationToken cancel)
+	private async Task<string?> JoinPunchAsync(WatchInvite invite, string myName, IEnumerable<Friend>? myFriends, CancellationToken cancel, string? knownHost = null)
 	{
 		if (Punch is not { Enabled: true } punch)
 		{
@@ -405,7 +438,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 
 		Leave(null);
-		var gather = BeginPunch(WatchRole.Guest);
+		var gather = BeginPunch(WatchRole.Guest, knownHost);
 		using var cancelled = cancel.Register(() => gather.Cancel());
 		var (link, answer, notice, error) = await punch.StartGuestAsync(invite, myName, gather.Token).ConfigureAwait(false);
 		bool stale;
@@ -430,7 +463,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 			return error ?? "Nixie couldn't set up a direct link on this PC. Try again, or use the same server's Watch together.";
 		}
 
-		_hostLabel = invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null;
+		_hostLabel = knownHost ?? (invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null);
 		link.Closed += () =>
 		{
 			if (ReferenceEquals(_guest, link) && !WaitForRelay(link))
@@ -457,7 +490,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		AnswerCode = answer;
 		Warning = notice;
 		_punchClock = System.Diagnostics.Stopwatch.StartNew();
-		Say("Send your answer to your friend. Connecting directly…");
+		Say(knownHost is null ? "Send your answer to your friend. Connecting directly…" : PartyText.Connecting(knownHost));
 		StandByOnRelay(link, invite, myName);
 		StartTimer();
 		return null;
@@ -539,13 +572,15 @@ public sealed partial class WatchTogetherSession : IDisposable
 			_pings = 0;
 			_invite = null;
 			InviteCode = null;
+			var with = _with;
+			(_with, _myName, _punchInvite) = (null, null, null);
 			if (Role == WatchRole.None)
 			{
 				return; // already over: the first reason stands
 			}
 
 			Role = WatchRole.None;
-			Status = why ?? "You left the watch party.";
+			Status = PartyText.Ended(why ?? "You left the watch party.", with);
 		}
 
 		RestoreSpeed(toRestore);
@@ -601,6 +636,15 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 	}
 
+	/// <summary>1.23, host: swaps the line of the invite that waits (queued, then sent). Nothing when that invite is not the one out, or its line moved on.</summary>
+	public void Reword(string inviteCode, string from, string to)
+	{
+		if (Role == WatchRole.Host && InviteCode == inviteCode && Status == from)
+		{
+			Say(to);
+		}
+	}
+
 	private void Say(string text)
 	{
 		Status = text;
@@ -647,7 +691,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		// 1.20.1: an answer taken in time keeps its tries (they end by themselves): only an invite nobody answered runs out
 		if (Role == WatchRole.Host && _host is { GuestName: null } and not PunchedHostLink { IsAnswered: true } && now >= _inviteExpires)
 		{
-			Leave("The invite ran out. Make a new one.");
+			Leave(_host is RelayHostLink && _punchInvite is null && _with is not null ? PartyText.RoomInviteRanOut : PartyText.InviteRanOut); // 1.23: the room's own invite
 			return;
 		}
 

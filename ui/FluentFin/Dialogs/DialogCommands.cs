@@ -126,7 +126,19 @@ public partial class DialogCommands(IContentDialogService dialogService)
 
 	/// <summary>Nixie 1.19 (social, Watch together, Beta): the invite screen. Closing it leaves a party running.</summary>
 	[RelayCommand]
-	private async Task WatchTogether()
+	private Task WatchTogether() => WatchTogetherFor(null, null);
+
+	/// <summary>1.23: the invite screen is up (a friend's invite has its Join there: the window's card stands back).</summary>
+	public bool IsWatchOpen => _watchOpen;
+
+	/// <summary>Raised on the window's thread when the invite screen opened or closed.</summary>
+	public event Action? WatchOpenChanged;
+
+	/// <summary>
+	/// Nixie 1.23 (one-click invites): the invite screen, opened for a friend (their row's button: that friend is picked) or from a title (the invite
+	/// names it by its shared ids, so the friend's Nixie can open it). From the player it is the title that plays.
+	/// </summary>
+	public async Task WatchTogetherFor(string? friendId, BaseItemDto? title)
 	{
 		if (_watchOpen)
 		{
@@ -136,13 +148,30 @@ public partial class DialogCommands(IContentDialogService dialogService)
 		_watchOpen = true;
 		try
 		{
+			WatchOpenChanged?.Invoke();
 			var vm = App.GetService<Core.Social.WatchTogetherViewModel>();
+			vm.Prepare(friendId, TitleOf(title));
 			await dialogService.ShowDialog(vm, null!);
 		}
 		finally
 		{
 			_watchOpen = false;
+			WatchOpenChanged?.Invoke();
 		}
+	}
+
+	/// <summary>The title's shared ids, read while the screen is open; the playing title when none was given. Its name never goes anywhere.</summary>
+	private static Task<Core.Social.WatchTitleRef?>? TitleOf(BaseItemDto? title)
+	{
+		var client = App.GetService<IJellyfinClient>();
+		if (title is not null)
+		{
+			return Core.Social.WatchTitleRef.OfAsync(title, id => client.GetItem(id));
+		}
+
+		return Guid.TryParse(Core.Social.WatchTogetherViewModel.Playing?.Invoke(), out var playing) ? Read(playing) : null;
+
+		async Task<Core.Social.WatchTitleRef?> Read(Guid id) => await Core.Social.WatchTitleRef.OfAsync(await client.GetItem(id), x => client.GetItem(x));
 	}
 
 	/// <summary>
