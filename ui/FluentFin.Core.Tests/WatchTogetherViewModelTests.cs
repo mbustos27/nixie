@@ -108,6 +108,60 @@ public sealed class WatchTogetherViewModelTests
 		Assert.True(reached());
 	}
 
+	/// <summary>
+	/// 1.23 (the security review's S1, the rest of it): an invite that names a typed address says where this PC connects and who sees its IP address
+	/// while it is in the box, so before Join. Every host gets the line, loopback and a home network's too. The relay's room and a direct invite name
+	/// no typed address and get none.
+	/// </summary>
+	[Theory]
+	[InlineData("127.0.0.1", "127.0.0.1:47820")]
+	[InlineData("192.168.1.20", "192.168.1.20:47820")]
+	[InlineData("10.0.0.5", "10.0.0.5:47820")]
+	[InlineData("203.0.113.7", "203.0.113.7:47820")]
+	[InlineData("host.example", "host.example:47820")]
+	[InlineData("::1", "[::1]:47820")]
+	public async Task AnInviteThatNamesATypedAddress_SaysWhereItConnects_BeforeJoin(string host, string shown)
+	{
+		using var session = new WatchTogetherSession(timer: false);
+		using var stranger = SocialIdentity.Create("Sam");
+		using var vm = new WatchTogetherViewModel(session, Store());
+		Assert.False(vm.HasJoinAddress);
+		var changed = new List<string?>();
+		vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+		vm.JoinText = "  " + WatchInvite.Create(host, 47820, "Sam", DateTimeOffset.UtcNow).Signed(stranger).ToCode() + "\n";
+		Assert.True(vm.HasJoinAddress);
+		Assert.Contains(nameof(vm.JoinAddress), changed);
+		Assert.Contains(nameof(vm.HasJoinAddress), changed);
+		// a pasted invite: the name inside it is anyone's to type, so it is not said
+		Assert.Equal($"This invite connects directly to {shown}, not through the relay. Whoever made it will see your IP address.", vm.JoinAddress);
+
+		// Join's question about an unknown host does not take the line away, and nothing is dialed with it gone
+		await vm.JoinCommand.ExecuteAsync(null);
+		Assert.True(vm.HasJoinQuestion);
+		Assert.True(vm.HasJoinAddress);
+		Assert.False(session.IsActive);
+		vm.CancelJoinCommand.Execute(null);
+		Assert.True(vm.HasJoinAddress);
+
+		// the kinds Nixie connects by itself name no typed address: no line
+		vm.JoinText = WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow).ToCode();
+		Assert.Equal((false, ""), (vm.HasJoinAddress, vm.JoinAddress));
+		vm.JoinText = WatchInvite.CreatePunch(["203.0.113.7:4000"], "Sam", DateTimeOffset.UtcNow).ToCode();
+		Assert.Equal((false, ""), (vm.HasJoinAddress, vm.JoinAddress));
+		foreach (var text in new[] { "", "   ", "hello", WatchInvite.Prefix + "AAAA" })
+		{
+			vm.JoinText = text;
+			Assert.False(vm.HasJoinAddress, text);
+		}
+
+		// an invite that ran out still says what it names: the line is about the address, not about whether Join will work
+		vm.JoinText = WatchInvite.Create(host, 47820, "Sam", DateTimeOffset.UtcNow.AddHours(-2)).ToCode();
+		Assert.Contains(shown, vm.JoinAddress);
+		Assert.Equal(vm.JoinAddress, WatchTogetherViewModel.AddressLine(vm.JoinText, " "));
+		Assert.EndsWith("Casey will see your IP address.", WatchTogetherViewModel.AddressLine(vm.JoinText, "Casey"));
+	}
+
 	[Fact]
 	public async Task AnAddedFriendsSignedInvite_JoinsWithoutAQuestion_AndAnExpiredOneIsJustRefused()
 	{

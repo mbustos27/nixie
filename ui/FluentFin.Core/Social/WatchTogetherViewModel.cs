@@ -91,6 +91,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		if (_friendsInvite is { } sent && JoinText.Trim() == sent.Code && _inbox?.IsFriend(sent.From) != true)
 		{
 			FromInbox = ""; // removed since: the code in the box is a stranger's now, and Join asks
+			OnPropertyChanged(nameof(JoinAddress)); // and the line no longer names them
 		}
 
 		if (AwaitingAnswer)
@@ -103,8 +104,8 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		}
 		else if (CanStart && string.IsNullOrWhiteSpace(JoinText) && _inbox?.WaitingInvites.FirstOrDefault(a => _flow?.HasCard(a) != true) is { WatchCode: { } invite } sender) // 1.23: with one-click invites it has its card, with Join and Not now
 		{
-			JoinText = invite;
 			_friendsInvite = (invite, sender.From); // sealed by an added friend's key, so Join asks nothing more; any other text in the box is asked about
+			JoinText = invite; // after the line above: what the box says of its invite names who sent it (JoinAddress)
 			FromInbox = $"{sender.From.Name} sent this invite. Press Join to watch with them.";
 			SendTo = Friends.FirstOrDefault(f => f.Address.Id == sender.From.Id) ?? SendTo; // the answer goes back to them
 		}
@@ -142,8 +143,32 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	public partial string Port { get; set; }
 
 	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(CanJoin))]
+	[NotifyPropertyChangedFor(nameof(CanJoin), nameof(JoinAddress), nameof(HasJoinAddress))]
 	public partial string JoinText { get; set; } = "";
+
+	/// <summary>
+	/// 1.23 (the security review's S1): what an invite that names a typed address does, said before Join: where this PC connects and who sees its
+	/// IP address. Null for anything else: the relay's room and a direct invite name no address a person typed, and Nixie connects those by itself.
+	/// Every host gets the line, loopback and a home network's too: it is the person who judges the address, not Nixie.
+	/// </summary>
+	/// <param name="who">The friend the invite came from through the friend inbox; null for one that was pasted (the name inside it is anyone's to type).</param>
+	public static string? AddressLine(string? code, string? who)
+	{
+		if (WatchInvite.TryParse(code, allowLoopback: true) is not { IsRoom: false, IsPunch: false } invite)
+		{
+			return null;
+		}
+
+		var host = invite.Host.Contains(':') ? $"[{invite.Host}]" : invite.Host; // an IPv6 address, as it is written with a port
+		return $"This invite connects directly to {host}:{invite.Port}, not through the relay. {(string.IsNullOrWhiteSpace(who) ? WhoeverMadeIt : who)} will see your IP address.";
+	}
+
+	public const string WhoeverMadeIt = "Whoever made it";
+
+	/// <summary><see cref="AddressLine"/> for the invite in the box, on screen above Join for as long as that invite is there. Empty: nothing to say.</summary>
+	public string JoinAddress => AddressLine(JoinText, _friendsInvite is { } sent && JoinText.Trim() == sent.Code && _inbox?.IsFriend(sent.From) == true ? sent.From.Name : null) ?? "";
+
+	public bool HasJoinAddress => JoinAddress.Length > 0;
 
 	partial void OnJoinTextChanged(string value) => JoinQuestion = ""; // the question was about the invite that was there
 

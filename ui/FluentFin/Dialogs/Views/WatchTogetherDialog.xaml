@@ -354,6 +354,14 @@
 
         <StackPanel Spacing="8" Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.CanStart), Mode=OneWay}">
             <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Join one" />
+            <!--  1.23 (the security review's S1): an invite that names a typed address says where it connects and who sees this PC's IP address, before Join  -->
+            <TextBlock
+                x:Name="JoinAddressText"
+                AutomationProperties.LiveSetting="Assertive"
+                uic:Live.Says="True"
+                Text="{x:Bind ViewModel.JoinAddress, Mode=OneWay}"
+                TextWrapping="WrapWholeWords"
+                Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.HasJoinAddress), Mode=OneWay}" />
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -369,6 +377,7 @@
                     x:Name="JoinButton"
                     Grid.Column="1"
                     MinHeight="40"
+                    AutomationProperties.HelpText="{x:Bind ViewModel.JoinAddress, Mode=OneWay}"
                     Command="{x:Bind ViewModel.JoinCommand}"
                     Content="Join" />
             </Grid>

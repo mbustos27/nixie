@@ -194,8 +194,10 @@ before 1.23 could use it. A hidden setting, `WatchRelay` (default true), turns t
   in under "Connect another way", as 1.22 did. One invite waits per friend, the oldest first.
 - **A card is only for an invite Nixie connects by itself:** the relay's room, or a direct link between the two PCs. An invite that names an
   address its maker typed never gets a card, also from a friend on both sides, and Join dials no such address (it could name this PC or a
-  device on its network, and that link is not encrypted). It is said and filled in under "Connect another way", where the address is seen
-  before anything connects.
+  device on its network, and that link is not encrypted). It is said and filled in under "Connect another way". While such an invite is in the box, a
+  friend's or a pasted one, a line above Join says where it connects and who sees this PC's IP address: "This invite connects directly to
+  <host>:<port>, not through the relay. Sam will see your IP address." (`WatchTogetherViewModel.AddressLine`; "Whoever made it" for a pasted
+  one). Every host gets the line, loopback and a home network's too. It is Join's help text as well, so Narrator reads it on the button.
 - **The title is looked up as the user who is signed in.** After a switch of user or server the lookup is made again; nothing found as somebody
   else is shown or opened. Join doesn't wait for the lookup; the title opens when it is found (8 s at most).
 - **A guest who pressed Join is told when the host is gone:** the host's "off" ends the wait in words. When both invite each other, one invite

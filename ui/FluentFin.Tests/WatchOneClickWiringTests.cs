@@ -125,6 +125,13 @@ public sealed class WatchOneClickWiringTests
 		}
 
 		Assert.DoesNotContain("x:Name=", after);
+
+		// 1.23 (the security review's S1): an invite that names a typed address says where it connects, above the box and its Join; Narrator
+		// is told when the line comes, and Join's own help text is the same line, so it is read on the button too
+		var line = advanced.IndexOf("x:Name=\"JoinAddressText\"", StringComparison.Ordinal);
+		Assert.InRange(line, 0, advanced.IndexOf("x:Name=\"JoinBox\"", StringComparison.Ordinal));
+		Assert.Matches(@"x:Name=""JoinAddressText""\s+AutomationProperties\.LiveSetting=""Assertive""\s+uic:Live\.Says=""True""\s+Text=""\{x:Bind ViewModel\.JoinAddress, Mode=OneWay\}""\s+TextWrapping=""WrapWholeWords""\s+Visibility=""\{x:Bind c:Converters\.BooleanToVisibility\(ViewModel\.HasJoinAddress\), Mode=OneWay\}""", advanced);
+		Assert.Matches(@"x:Name=""JoinButton""[^>]*AutomationProperties\.HelpText=""\{x:Bind ViewModel\.JoinAddress, Mode=OneWay\}""", advanced);
 	}
 
 	[Fact]

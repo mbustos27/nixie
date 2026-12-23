@@ -129,6 +129,16 @@ $ibMore = Wait-Ui -Name 'Connect another way' -Type 'Button' -OffscreenToo -Seco
 if ($ibMore) { try { $ibMore.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { }; Start-Sleep -Milliseconds 600 }
 [void](Wait-Ui -Name "Paste your friend's invite" -Type 'Edit' -OffscreenToo -Seconds 10)
 Check "inbox121 [$ibTag]: it is filled in under Connect another way, and says who sent it" ([bool]$ibMore -and [bool](Wait-Until { (Ib-Value "Paste your friend's invite").Length -gt 20 } -Seconds 10 -PollMs 200) -and (Ib-Has 'Casey sent this invite.' 5) -and (Ib-Has 'Not watching with anyone.')) "the box has $((Ib-Value "Paste your friend's invite").Length) characters"
+# 1.23 (S1, the rest of it): before Join the screen says where that invite connects and that Casey sees this PC's IP address. On screen, above
+# Join, and Join's own help text is the same line (what Narrator reads on the button). Loopback is not let off. Nothing is joined by looking.
+$ibWords = 'This invite connects directly to 127.0.0.1:47820, not through the relay. Casey will see your IP address.'
+Ib-Into (Wait-Ui -Name $ibWords -Type 'Text' -OffscreenToo -Seconds 5)
+$ibLine = Find-Ui -Name $ibWords -Type 'Text'   # in view now, not only in the tree
+$ibJoinOwn = Find-Ui -Name 'Join' -Type 'Button'
+$ibA = if ($ibLine) { $ibLine.Current.BoundingRectangle }
+$ibB = if ($ibJoinOwn) { $ibJoinOwn.Current.BoundingRectangle }
+$ibHelp = if ($ibJoinOwn) { "$($ibJoinOwn.Current.HelpText)" } else { '' }
+Check "inbox121 [$ibTag]: before Join it says where the invite connects and who sees this PC's IP address: in view above Join, and on Join for Narrator" ([bool]$ibLine -and [bool]$ibJoinOwn -and $ibA.Height -gt 0 -and $ibA.Width -gt 0 -and $ibA.Bottom -le ($ibB.Top + 1) -and $ibHelp -eq $ibWords -and (Ib-Has 'Not watching with anyone.')) "line $(if ($ibLine) { "$([int]$ibA.Left),$([int]$ibA.Top) $([int]$ibA.Width)x$([int]$ibA.Height)" } else { 'not in view' }); Join $(if ($ibJoinOwn) { "at y $([int]$ibB.Top)" } else { 'not in view' }); Join's help: '$ibHelp'"
 Start-Sleep -Milliseconds 700
 Shot 'inbox-watch-invite'
 Key 0x1B; Start-Sleep -Milliseconds 700

@@ -447,6 +447,14 @@ public sealed partial class WatchFlowTests : IDisposable
 		using var screen = new WatchTogetherViewModel(bob.Session, bob.Social, bob.Inbox, bob.Flow);
 		Assert.Equal(plain.ToCode(), screen.JoinText);
 		Assert.False(listener.Pending());
+		// and it says, before Join, where that connects and that the friend sees this PC's IP address (loopback is not let off)
+		Assert.True(screen.HasJoinAddress);
+		Assert.Equal($"This invite connects directly to 127.0.0.1:{port}, not through the relay. Sam will see your IP address.", screen.JoinAddress);
+		Assert.Contains("Sam sent this invite.", screen.FromInbox);
+		Assert.False(bob.Session.IsActive, Show(bob));
+		// a friend's one-click invite beside it gets its card, and no such line
+		using var room = new WatchTogetherViewModel(sam.Session, sam.Social, sam.Inbox, sam.Flow) { JoinText = WatchInvite.CreateRoom("Bob", DateTimeOffset.UtcNow).ToCode() };
+		Assert.False(room.HasJoinAddress);
 
 		// the kinds Nixie connects by itself still get the card
 		Assert.True(WatchFlow.IsCardKind(WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow)));
