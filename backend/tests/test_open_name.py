@@ -42,9 +42,16 @@ class _Listener:
     """A loopback listener that records every request. ``routes`` maps a
     path (no query) to ``("redirect", address)`` or ``("bytes", data,
     content type)``. With ``require`` set, a request that carries none of
-    those values in its address or a header is answered 401."""
+    those values in its address or a header is answered 401.
+
+    ``("held", data, content type)`` answers nothing until `release` (a
+    server still extracting the track); ``("slow", ...)`` sends the headers
+    and half the bytes, then waits the same way. `waiting` is set once such
+    a request is parked."""
 
     def __init__(self):
+        self.release = threading.Event()
+        self.waiting = threading.Event()
         self.seen = []          # (path, {header: value})
         self.served = []
         self.refused = []
@@ -75,6 +82,9 @@ class _Listener:
                     return self._plain(404)
                 if route[0] == "redirect":
                     return self._plain(302, route[1])
+                if route[0] == "held":
+                    outer.waiting.set()
+                    outer.release.wait(60)
                 data = route[1]
                 first, last = 0, len(data) - 1
                 asked = self.headers.get("Range") or ""
@@ -95,7 +105,14 @@ class _Listener:
                 outer.served.append(self.path)
                 if self.command != "HEAD":
                     try:
-                        self.wfile.write(data[first:last + 1])
+                        body = data[first:last + 1]
+                        if route[0] == "slow":
+                            self.wfile.write(body[:len(body) // 2])
+                            self.wfile.flush()
+                            body = body[len(body) // 2:]
+                            outer.waiting.set()
+                            outer.release.wait(60)
+                        self.wfile.write(body)
                     except OSError:
                         pass    # mpv closes a connection it is done with
 
@@ -106,15 +123,33 @@ class _Listener:
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.server.daemon_threads = True
+        # a client that hangs up (a canceled fetch) is not this run's news
+        self.server.handle_error = lambda *args: None
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(
             target=self.server.serve_forever, daemon=True)
         self.thread.start()
 
     def close(self):
+        self.release.set()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=5)
+
+
+def _sidecar_threads():
+    return sorted(t.name for t in threading.enumerate()
+                  if t.name.startswith("sidecar-"))
+
+
+def _until(test, seconds=10.0):
+    """Poll ``test`` (0.02 s apart) for ``seconds`` at most."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if test():
+            return True
+        time.sleep(0.02)
+    return bool(test())
 
 
 def _playlist(first, second):
@@ -355,6 +390,279 @@ class SidecarTest(unittest.TestCase):
         with self.assertRaises(Exception):
             open_name.fetch_sidecar(url, path)
         self.assertFalse(os.path.exists(path))
+
+
+SRT = b"1\n00:00:00,000 --> 00:00:01,000\nhi\n" * 400
+ROUTE = "/Videos/i1/s1/Subtitles/2/0/Stream.srt"
+
+
+class StoppedFetchTest(unittest.TestCase):
+    """A fetch that playback no longer wants is ended, not left to the
+    server's pace (600 s of silence per read), and its file goes with it."""
+
+    def setUp(self):
+        self.server = _Listener()
+        self.addCleanup(self.server.close)
+        self.folder = tempfile.mkdtemp(prefix="open-name-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        self.names = open_name.OpenName()
+        self.sidecars = self.names.folder(self.folder)
+        self.addCleanup(self.names.stop, 5)
+        self.url = "http://localhost:%d%s?ApiKey=%s" % (
+            self.server.port, ROUTE, TOKEN)
+        self.done = []
+
+    def start(self, kind, **more):
+        self.server.routes[ROUTE] = (kind, SRT, "application/x-subrip")
+        path = self.names.sidecar_path(self.url, 2, 1)
+        self.names.fetch(self.url, path, self.done.append, index=2, **more)
+        return path
+
+    def nothing_is_left(self):
+        self.assertTrue(_until(lambda: not _sidecar_threads()),
+                        "still running: %s" % _sidecar_threads())
+        self.assertEqual([], os.listdir(self.sidecars))
+        self.assertEqual(0, self.names.in_flight())
+
+    def test_a_stop_ends_a_fetch_the_server_has_not_answered(self):
+        self.start("held")
+        self.assertTrue(self.server.waiting.wait(10))
+        started = time.monotonic()
+        self.assertTrue(self.names.stop(wait=10), "the thread ended")
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(["Canceled"], self.done)
+        self.nothing_is_left()
+
+    def test_a_stop_in_the_middle_of_the_file_leaves_no_part_of_it(self):
+        path = self.start("slow")
+        self.assertTrue(self.server.waiting.wait(10))
+        self.assertTrue(_until(lambda: os.path.exists(path + ".part")),
+                        "the first half is on disk")
+        self.assertTrue(self.names.stop(wait=10))
+        self.assertEqual(["Canceled"], self.done)
+        self.nothing_is_left()
+
+    def test_a_stop_deletes_what_was_already_fetched(self):
+        path = self.start("bytes")
+        self.assertTrue(_until(lambda: self.done == [None]))
+        self.assertTrue(os.path.getsize(path) == len(SRT))
+        self.assertTrue(self.names.stop())
+        self.nothing_is_left()
+
+    def test_the_whole_fetch_has_a_time_limit(self):
+        self.assertLessEqual(open_name.SIDECAR_TOTAL, 1800)
+        self.start("slow", total=0.5)
+        self.assertTrue(_until(lambda: self.done == ["Canceled"]),
+                        "given up by itself: %r" % self.done)
+        self.nothing_is_left()
+
+    def test_a_fetch_that_was_not_stopped_is_whole(self):
+        path = self.start("bytes")
+        self.assertTrue(_until(lambda: self.done == [None]))
+        with open(path, "rb") as handle:
+            self.assertEqual(SRT, handle.read())
+        self.assertTrue(_until(lambda: not _sidecar_threads()))
+
+
+class _SubMpv:
+    """What a sidecar's add touches. It records who called, and whether the
+    player's lock was held."""
+
+    def __init__(self, lock):
+        self.lock = lock
+        self.adds = []      # (path, thread name, lock held, callback)
+        self.track_list = []
+        self.sub = None
+
+    def command_async(self, name, *args, callback=None):
+        assert name == "sub-add", name
+        self.adds.append((args[0], threading.current_thread().name,
+                          self.lock._is_owned(), callback))
+
+
+class PlayerSidecarTest(unittest.TestCase):
+    """`PlayerManager._fetch_sidecar`: the fetch can outlive everything it
+    was started for. A probe showed a command to an mpv that has shut down
+    is an access violation every time, so the fetch's thread never talks to
+    mpv; the add is the action thread's, after it has looked."""
+
+    def setUp(self):
+        from jellyfin_mpv_shim import player as player_mod
+        from jellyfin_mpv_shim.media import Video
+
+        self.server = _Listener()
+        self.addCleanup(self.server.close)
+        self.folder = tempfile.mkdtemp(prefix="open-name-")
+        self.addCleanup(shutil.rmtree, self.folder, True)
+        names = open_name.OpenName()
+        self.sidecars = names.folder(self.folder)
+        pm = player_mod.PlayerManager.__new__(player_mod.PlayerManager)
+        pm._lock = threading.RLock()
+        pm._player = self.mpv = _SubMpv(pm._lock)
+        pm._mpv_alive = True
+        pm._stop_owed = False
+        pm.external_subtitles = {}
+        pm._pending_subs = {}
+        pm._play_epoch = pm._sidecar_epoch = 4
+        pm._open_names = names
+        self.queued = []
+        # The action thread, held still: a task runs when the test drains.
+        pm.put_task = lambda func, *args: self.queued.append((func, args))
+        self.pm = pm
+        self.addCleanup(self.server.release.set)
+        video = Video.__new__(Video)
+        video.sid, video.secondary_sid = 2, None
+        video.subtitle_seq = {}
+        video.subtitle_url = {
+            index: "http://localhost:%d/Videos/i1/s1/Subtitles/%d/0/"
+                   "Stream.srt?ApiKey=%s" % (self.server.port, index, TOKEN)
+            for index in (1, 2)}
+        pm._video = self.video = video
+        self.route(2, "held")
+
+    def route(self, index, kind):
+        self.server.routes["/Videos/i1/s1/Subtitles/%d/0/Stream.srt"
+                           % index] = (kind, SRT, "application/x-subrip")
+
+    def add(self, index=2):
+        with self.pm._lock:
+            self.pm._add_external_sub(index)
+
+    def fetched(self):
+        """Let the server answer, and wait for the fetch to hand over."""
+        self.server.release.set()
+        self.assertTrue(_until(lambda: not _sidecar_threads()),
+                        "the fetch ended")
+
+    def drain(self):
+        while self.queued:
+            func, args = self.queued.pop(0)
+            func(*args)
+
+    def nothing_reached_mpv(self, mpv=None):
+        self.assertEqual([], (mpv or self.mpv).adds,
+                         "a command was sent to mpv")
+        self.assertEqual({}, self.pm._pending_subs)
+        self.assertEqual({}, self.pm.external_subtitles)
+        self.assertEqual([], os.listdir(self.sidecars),
+                         "the fetched file was left behind")
+
+    def test_the_add_is_the_action_threads_under_the_lock(self):
+        self.add()
+        self.assertTrue(self.server.waiting.wait(10))
+        self.fetched()
+        self.assertEqual([], self.mpv.adds,
+                         "the fetch's own thread talked to mpv")
+        self.assertEqual(1, len(self.queued),
+                         "the fetch handed its file to the action thread")
+        self.drain()
+        self.assertEqual(1, len(self.mpv.adds))
+        path, thread, locked, landed = self.mpv.adds[0]
+        self.assertEqual(threading.current_thread().name, thread)
+        self.assertTrue(locked, "the add was sent without the player's lock")
+        self.assertTrue(path.endswith("/sidecars/subtitle-4-2.srt"), path)
+        self.assertNotIn(TOKEN, path)
+        with open(path, "rb") as handle:
+            self.assertEqual(SRT, handle.read())
+        # and it lands as mpv's own add does
+        self.mpv.track_list = [{"type": "sub", "id": 7, "external": True,
+                                "external-filename": path}]
+        landed(None, None)
+        self.drain()
+        self.assertEqual(7, self.mpv.sub)
+        self.assertEqual({2: 7}, self.pm.external_subtitles)
+
+    def test_mpv_closed_or_crashed_while_it_was_fetched(self):
+        self.add()
+        self.assertTrue(self.server.waiting.wait(10))
+        self.assertTrue(self.pm._mark_mpv_dead())
+        self.fetched()
+        self.drain()
+        self.nothing_reached_mpv()
+
+    def test_mpv_shut_down_before_the_player_was_told(self):
+        """The handle's own shutdown mark, set before `_mpv_alive` drops."""
+        self.add()
+        self.assertTrue(self.server.waiting.wait(10))
+        self.mpv._jms_shutdown_seen = True
+        self.fetched()
+        self.drain()
+        self.nothing_reached_mpv()
+
+    def test_mpv_was_restarted_while_it_was_fetched(self):
+        first = self.mpv
+        self.add()
+        self.assertTrue(self.server.waiting.wait(10))
+        self.pm._mark_mpv_dead()
+        self.pm._player = second = _SubMpv(self.pm._lock)
+        self.pm._mpv_alive = True
+        self.fetched()
+        self.drain()
+        self.nothing_reached_mpv(first)
+        self.nothing_reached_mpv(second)
+
+    def test_a_stop_after_the_fetch_ended_but_before_its_turn(self):
+        """The plain Stop: mpv is alive and idle, and gets no subtitle."""
+        self.add()
+        self.assertTrue(self.server.waiting.wait(10))
+        self.fetched()
+        self.pm._end_playback()
+        self.assertIsNone(self.pm._video)
+        self.drain()
+        self.nothing_reached_mpv()
+
+    def test_a_new_play_before_its_turn(self):
+        self.add()
+        self.assertTrue(self.server.waiting.wait(10))
+        self.fetched()
+        self.pm._play_epoch += 1            # play(): the next item
+        self.pm.external_subtitles, self.pm._pending_subs = {}, {}
+        self.drain()
+        self.nothing_reached_mpv()
+
+    def test_a_fetch_that_failed_sends_nothing_and_can_be_retried(self):
+        self.server.routes.clear()          # 404
+        with self.assertLogs("player", "WARNING") as logged:
+            self.add()
+            self.assertTrue(_until(lambda: len(self.queued) >= 1))
+            self.drain()
+        self.assertNotIn(TOKEN, "\n".join(logged.output))
+        self.nothing_reached_mpv()
+        self.route(2, "bytes")
+        self.add()
+        self.fetched()
+        self.drain()
+        self.assertEqual(1, len(self.mpv.adds))
+
+    def test_after_a_stop_no_fetch_is_running_and_the_folder_is_empty(self):
+        """One sidecar already added, one the server has not answered."""
+        self.route(1, "bytes")
+        self.add(1)
+        self.assertTrue(_until(lambda: len(self.queued) >= 1))
+        self.drain()
+        self.assertEqual(1, len(self.mpv.adds))
+        self.add(2)
+        self.assertTrue(self.server.waiting.wait(10))
+        self.assertEqual(1, len(os.listdir(self.sidecars)))
+        self.assertTrue(_sidecar_threads())
+        self.pm._end_playback()
+        self.assertTrue(_until(lambda: not _sidecar_threads(), 5),
+                        "still running after the stop: %s"
+                        % _sidecar_threads())
+        self.assertEqual([], os.listdir(self.sidecars))
+        self.drain()
+        self.assertEqual(1, len(self.mpv.adds), "nothing more reached mpv")
+        self.assertNotIn(2, self.pm._pending_subs)
+
+    def test_on_exit_the_wait_is_short_and_the_folder_is_empty(self):
+        self.route(2, "slow")
+        self.add()
+        self.assertTrue(self.server.waiting.wait(10))
+        started = time.monotonic()
+        self.pm._drop_sidecars(wait=1.0)
+        self.assertLess(time.monotonic() - started, 3)
+        self.assertEqual([], os.listdir(self.sidecars))
+        self.assertEqual([], _sidecar_threads())
 
 
 class MpvNameTest(unittest.TestCase):

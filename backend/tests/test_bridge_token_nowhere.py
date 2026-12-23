@@ -441,6 +441,10 @@ class TokenNowhereTest(unittest.TestCase):
                 with open(os.path.join(root, name), "rb") as handle:
                     self.assertNotIn(value, handle.read(),
                                      "a file in the config folder: " + name)
+        # the fetched sidecars went with the playback: none is left on disk
+        sidecars = os.path.join(bridge.config, "sidecars")
+        self.assertTrue(os.path.isdir(sidecars), "sidecars were fetched")
+        self.assertEqual([], os.listdir(sidecars))
         for label, text in held.items():
             self.assertNotIn(TOKEN, text, "mpv's " + label)
         self.assertEqual(6 * len(ITEMS), len(held))

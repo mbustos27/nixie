@@ -21,9 +21,10 @@ Two halves, one rule -- mpv is told a name with no token in it:
   without ``user-data`` (before 0.36), a script that did not start -- the
   answer is the real address, as before: playback never depends on it.
 * **A sidecar.** ``sub-add`` runs no hook, so a sidecar whose address
-  carries a token is fetched by the backend (`fetch_sidecar`, on a thread
+  carries a token is fetched by the backend (`OpenName.fetch`, on a thread
   of its own) and mpv is given the local file. ``requests`` sends the
-  address's query nowhere but to that address, as mpv does.
+  address's query nowhere but to that address, as mpv does. The fetch ends
+  with its playback (`OpenName.stop`) and has a time limit in all.
 
 What stays possible: a script of the user's own in mpv's config folder can
 read ``stream-open-filename`` (before this it could read ``path``, and
@@ -35,6 +36,7 @@ Pure over a duck-typed player; tests/test_open_name.py.
 import logging
 import os
 import shutil
+import socket
 import threading
 import time
 import urllib.parse
@@ -63,6 +65,10 @@ SIDECAR_LIMIT = 64 * 1024 * 1024
 #: embedded track only after extracting it, which can take minutes
 #: (docs/track-selection.md section 7).
 SIDECAR_TIMEOUT = (10, 600)
+#: The whole fetch, from its start: past this it is given up, however
+#: steadily the server answers. The silence above is per read, so without
+#: this a server sending a byte now and then held a thread for ever.
+SIDECAR_TOTAL = 900
 
 
 def shown_name(url):
@@ -115,6 +121,7 @@ class OpenName:
         self._loaded = False
         self._seq = 0
         self._folder = None
+        self._fetches = []      # `SidecarFetch`es in flight
 
     # -- the file --------------------------------------------------------
 
@@ -200,6 +207,258 @@ class OpenName:
             folder, "subtitle-%s-%s%s" % (play, index, ext)).replace(
             "\\", "/")
 
+    def fetch(self, url, path, done, verify=True, index=0,
+              total=SIDECAR_TOTAL):
+        """Fetch ``url`` into ``path`` on a thread of its own, which `stop`
+        can end. ``done(error)`` is called on that thread when it is over,
+        with None or the failure's class name (never its text: a requests
+        error's text holds the address). ``done`` must not touch mpv: the
+        thread knows nothing of whether mpv is still there."""
+        job = SidecarFetch(url, path, verify=verify, total=total)
+
+        def run():
+            error = None
+            try:
+                job.run()
+            except Exception as failure:
+                error = type(failure).__name__
+            finally:
+                with self._lock:
+                    if job in self._fetches:
+                        self._fetches.remove(job)
+            done(error)
+
+        job.thread = threading.Thread(
+            target=run, name="sidecar-%s" % index, daemon=True)
+        with self._lock:
+            self._fetches.append(job)
+        job.thread.start()
+        return job
+
+    def in_flight(self):
+        with self._lock:
+            return len(self._fetches)
+
+    def stop(self, wait=0.0):
+        """Playback ended, or the app is going: every fetch in flight is
+        canceled and the folder's files are deleted (a partial one can be
+        `SIDECAR_LIMIT` large). With ``wait``, that many seconds at most for
+        the threads to end. A file still held open is deleted by its own
+        fetch as it ends. Answers whether no fetch is left running."""
+        with self._lock:
+            jobs = list(self._fetches)
+            folder = self._folder
+        for job in jobs:
+            job.cancel("stopped")
+        deadline = time.monotonic() + max(0.0, wait)
+        for job in jobs:
+            thread = job.thread
+            if thread is None or thread is threading.current_thread():
+                continue
+            left = deadline - time.monotonic()
+            if left > 0:
+                thread.join(left)
+        if folder is not None:
+            try:
+                held = os.listdir(folder)
+            except OSError:
+                held = []
+            for name in held:
+                discard(os.path.join(folder, name))
+        return not any(job.thread is not None and job.thread.is_alive()
+                       for job in jobs)
+
+
+def discard(path):
+    """Delete a sidecar's file; a missing one, or one still open, is not an
+    error (its fetch deletes it as it ends)."""
+    if not path:
+        return
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+class Canceled(Exception):
+    """A fetch ended by `SidecarFetch.cancel`: a stop, or its time limit."""
+
+
+class SidecarFetch:
+    """One sidecar on its way to a file, and the way to end it early.
+
+    A read that waits on the server cannot be told to stop; closing its
+    socket from here is what ends it. So the fetch's own connections are
+    kept (`_hold`), which needs a session of our own making. Where that
+    cannot be made (another urllib3), the fetch still runs and a cancel
+    takes effect at the next chunk or the read's own timeout."""
+
+    def __init__(self, url, path, verify=True, total=SIDECAR_TOTAL, get=None):
+        self.url, self.path, self.verify = url, path, verify
+        self.total = total
+        self.thread = None
+        self.reason = None
+        self._get = get
+        self._lock = threading.Lock()
+        self._canceled = threading.Event()
+        self._held = []
+
+    @property
+    def canceled(self):
+        return self._canceled.is_set()
+
+    def cancel(self, reason="canceled"):
+        with self._lock:
+            if self._canceled.is_set():
+                return
+            self.reason = reason
+            self._canceled.set()
+            held = list(self._held)
+        for connection in held:
+            _shut(connection)
+
+    def _hold(self, connection):
+        """A connection of this fetch, just made (the fetch's thread)."""
+        with self._lock:
+            self._held.append(connection)
+            late = self._canceled.is_set()
+        if late:
+            _shut(connection)
+
+    def _check(self):
+        if self._canceled.is_set():
+            raise Canceled(self.reason)
+
+    def run(self):
+        """``url``'s bytes into ``path``. Raises on anything but a whole 2xx
+        answer, `Canceled` when it was ended; then no file is left."""
+        partial = self.path + ".part"
+        limit = threading.Timer(
+            self.total, self.cancel,
+            ("it took longer than %d s" % self.total,))
+        limit.daemon = True
+        limit.name = "sidecar-limit"
+        limit.start()
+        session = None
+        try:
+            self._check()
+            get = self._get
+            if get is None:
+                session = _session(self)
+                if session is not None:
+                    get = session.get
+                else:
+                    import requests
+
+                    get = requests.get
+            with get(self.url, stream=True, timeout=SIDECAR_TIMEOUT,
+                     verify=self.verify) as answer:
+                self._check()
+                answer.raise_for_status()
+                size = 0
+                with open(partial, "wb") as out:
+                    for chunk in answer.iter_content(64 * 1024):
+                        self._check()
+                        size += len(chunk)
+                        if size > SIDECAR_LIMIT:
+                            raise ValueError(
+                                "the sidecar is larger than %d bytes"
+                                % SIDECAR_LIMIT)
+                        out.write(chunk)
+            self._check()
+            os.replace(partial, self.path)
+            if self._canceled.is_set():
+                # ended between the last chunk and here: `stop` has emptied
+                # the folder already, so this file is ours to take back
+                discard(self.path)
+                raise Canceled(self.reason)
+            return self.path
+        except Canceled:
+            raise
+        except Exception:
+            if self._canceled.is_set():
+                # the closed socket's error, not the server's
+                raise Canceled(self.reason) from None
+            raise
+        finally:
+            limit.cancel()
+            discard(partial)
+            if session is not None:
+                try:
+                    session.close()
+                except Exception:
+                    pass
+
+
+def _shut(connection):
+    """End a connection another thread may be reading. ``shutdown`` alone
+    does not end a waiting read on Windows (measured); closing the handle
+    does. ``sock.close()`` would not close it: the response's file object
+    holds a reference, and the handle stays open until that goes. So the
+    handle is taken off the socket object (which then holds none, and the
+    reader's next look at it fails) and closed here."""
+    sock = getattr(connection, "sock", None)
+    if sock is None:
+        return
+    try:
+        sock.shutdown(socket.SHUT_RDWR)
+    except Exception:
+        pass
+    try:
+        handle = sock.detach()
+        if handle is not None and handle != -1:
+            socket.close(handle)
+    except Exception:
+        pass
+
+
+def _session(fetch):
+    """A ``requests`` session whose connections ``fetch`` is told of, or
+    None where this urllib3 has no place to ask for that. Nothing else
+    differs from ``requests.get``: no header of ours, the same redirects,
+    proxies and certificates."""
+    try:
+        import requests
+        from requests.adapters import HTTPAdapter
+        from urllib3.connection import HTTPConnection, HTTPSConnection
+        from urllib3.connectionpool import (HTTPConnectionPool,
+                                            HTTPSConnectionPool)
+
+        def held(base):
+            class Held(base):
+                def connect(self):
+                    super().connect()
+                    fetch._hold(self)
+
+            return Held
+
+        class Plain(HTTPConnectionPool):
+            ConnectionCls = held(HTTPConnection)
+
+        class Tls(HTTPSConnectionPool):
+            ConnectionCls = held(HTTPSConnection)
+
+        pools = {"http": Plain, "https": Tls}
+
+        class Adapter(HTTPAdapter):
+            def init_poolmanager(self, *args, **kwargs):
+                super().init_poolmanager(*args, **kwargs)
+                self.poolmanager.pool_classes_by_scheme = pools
+
+            def proxy_manager_for(self, *args, **kwargs):
+                manager = super().proxy_manager_for(*args, **kwargs)
+                manager.pool_classes_by_scheme = pools
+                return manager
+
+        session = requests.Session()
+        session.mount("http://", Adapter())
+        session.mount("https://", Adapter())
+        return session
+    except Exception:
+        log.debug("no session of our own for a sidecar; a stop ends its "
+                  "fetch at the next chunk", exc_info=True)
+        return None
+
 
 def quiet(read, write):
     """`QUIET` added to mpv's ``msg-level``, the rest of it kept (it is one
@@ -221,21 +480,4 @@ def fetch_sidecar(url, path, verify=True, get=None):
     """``url``'s bytes into ``path``. Raises on anything but a whole 2xx
     answer. No header of ours is sent: the address carries its credential,
     and a redirect's address is the server's to write."""
-    if get is None:
-        import requests
-
-        get = requests.get
-    with get(url, stream=True, timeout=SIDECAR_TIMEOUT,
-             verify=verify) as answer:
-        answer.raise_for_status()
-        size = 0
-        partial = path + ".part"
-        with open(partial, "wb") as out:
-            for chunk in answer.iter_content(64 * 1024):
-                size += len(chunk)
-                if size > SIDECAR_LIMIT:
-                    raise ValueError("the sidecar is larger than %d bytes"
-                                     % SIDECAR_LIMIT)
-                out.write(chunk)
-    os.replace(partial, path)
-    return path
+    return SidecarFetch(url, path, verify=verify, get=get).run()

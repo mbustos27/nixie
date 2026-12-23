@@ -44,6 +44,21 @@ key, so none of these can be reached there.
   start). The fetch sends no header of ours and uses the server's certificate
   setting (`auth.ssl`). A sidecar with no token in its address goes to mpv as
   before.
+- **The fetch's thread never talks to mpv.** It can outlive everything it was
+  started for: the server may take minutes, and meanwhile mpv closes, crashes
+  or is re-created. A command to an mpv handle that has shut down reads freed
+  memory (a probe got an access violation every time), and `_play_epoch`
+  changes only on a new play, so it does not tell. The thread only queues
+  `_sidecar_fetched` (`put_task`); that runs on the action thread under
+  `_lock` and sends `sub-add` only when mpv is alive, it is the same handle,
+  the same video is still playing and the play is the same. Otherwise the
+  file is deleted and nothing is sent.
+- **A fetch ends with its playback.** `_end_playback`, the next `play()` and
+  `terminate()` call `_drop_sidecars` (`OpenName.stop`): every fetch in
+  flight is canceled and the folder's files are deleted, a partial one too.
+  A read that waits on the server is ended by closing the fetch's own socket
+  (`SidecarFetch`, which is why the fetch has a session of its own). A fetch
+  also gives up by itself after `SIDECAR_TOTAL` (900 s) in all.
 
 - **A load that fails.** mpv's `stream` module prints "Failed to open
   <address>." with the address it opened, and the console shows mpv's
@@ -63,13 +78,20 @@ key, so none of these can be reached there.
 - A Silo stream's signed reference (`st`) is left in the name: it is not the
   sign-in token, and a Silo plan's sidecars may need the plan's own headers,
   which a fetch by the backend would not send.
-- A sidecar the server takes longer than 600 s of silence to answer is given
-  up (mpv's own limit was its `network-timeout`).
+- A sidecar the server takes longer than 600 s of silence to answer, or
+  900 s in all, is given up (mpv's own limit was its `network-timeout`).
+- A backend that is killed (not stopped) leaves its sidecar files; the next
+  play that fetches one empties the folder.
+- The check and the `sub-add` are under `_lock`, as every command to mpv is;
+  an mpv that dies between the two is the window every command has
+  (docs/mpv-backends.md section 8).
 
 ## Tests
 
 `tests/test_open_name.py` (the name, every way the hook can be missing, the
-sidecar fetch and its redirect, and the real mpv with the real script) and
+sidecar fetch and its redirect, a fetch that ends after mpv died, after a
+stop and after a new play, a stop that leaves no thread and no file, and
+the real mpv with the real script) and
 `tests/test_bridge_token_nowhere.py` (a whole bridge run, direct play and
 transcode: the token's value in no line, log or file, and in nothing mpv's
 pages print from).

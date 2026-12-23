@@ -1045,7 +1045,13 @@ class ShimRuntime:
             self._run_steps([("player", pm.terminate)])
             self._stop_threads(deadline)
             return True
-        self._run_steps([("mpv", lambda: self._end_mpv_unlocked(pm))])
+        steps = [("mpv", lambda: self._end_mpv_unlocked(pm))]
+        # The orderly way out drops them in terminate(); this one skips it.
+        # Takes neither of the player's locks (docs/open-name.md).
+        drop = getattr(pm, "_drop_sidecars", None)
+        if drop is not None:
+            steps.append(("subtitle sidecars", drop))
+        self._run_steps(steps)
         # Told to halt, not joined: the action thread may be parked on the
         # player's lock, the timeline thread on the report lock or inside
         # the request that holds it. exit_watchdog.finish bounds what is

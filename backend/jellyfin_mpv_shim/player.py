@@ -3642,6 +3642,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self.is_in_intro = False
         self.external_subtitles = {}
         self._pending_subs = {}
+        # FluentFin MPV: the previous play's sidecar fetches and files.
+        self._drop_sidecars()
 
         self.upd_player_hide()
         # The remembered track is applied in play(), before the url: doing it
@@ -3772,6 +3774,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         goes through here, so a new one cannot miss the hook. Returns whether
         stop_cmd is owed; the caller runs it where its teardown allows."""
         self._video = None
+        # FluentFin MPV: its sidecar fetches end with it, and their files go.
+        self._drop_sidecars()
         return self._take_stop_owed()
 
     def _release_syncplay(self):
@@ -3843,6 +3847,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self.set_paused(False)
         owed = self._end_playback()
         self._player.command("stop")
+        # FluentFin MPV: again now that mpv has let go of the file's tracks
+        # (a sidecar mpv still held open could not be deleted before).
+        self._drop_sidecars()
         # After the stop, never before it: see clear_media_title.
         self.clear_media_title()
         # As early as it can be true, and before any of the teardown below:
@@ -5527,32 +5534,73 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             verify = True
         player = self._player
 
-        def run():
-            error = None
-            try:
-                if path is None:
-                    raise OSError("no folder for the sidecar")
-                open_name.fetch_sidecar(url, path, verify=verify)
-            except Exception as failure:
-                # the class only: a requests error's text holds the address
-                error = type(failure).__name__
-            if error is not None or epoch != self._play_epoch:
-                self.put_task(self._external_sub_added, epoch, sub_id, path,
-                              error or "superseded")
-                return
+        def fetched(error):
+            # The fetch's own thread. It never talks to mpv: by now mpv may
+            # have closed, crashed or been re-created, and a command to a
+            # handle that shut down is a read of freed memory (measured: an
+            # access violation every time). It only queues; the add is
+            # `_sidecar_fetched`'s, under `_lock`.
+            self.put_task(self._sidecar_fetched, player, video, epoch, sub_id,
+                          path, title, lang, error)
 
-            def landed(error, result):
-                self.put_task(self._external_sub_added, epoch, sub_id, path,
-                              error)
+        if path is None:
+            fetched("NoSidecarFolder")
+            return
+        names.fetch(url, path, fetched, verify=verify, index=sub_id)
 
-            try:
-                player.command_async("sub-add", path, "auto", title, lang,
-                                     callback=landed)
-            except Exception as failure:
-                self.put_task(self._external_sub_added, epoch, sub_id, path,
-                              type(failure).__name__)
+    @synchronous("_lock")
+    def _sidecar_fetched(self, player, video, epoch, sub_id, path, title,
+                         lang, error):
+        """A sidecar's fetch is over (the action thread). mpv is given the
+        file only if everything it was fetched for still holds: the same
+        play, the same video still playing, the same mpv, and that mpv
+        alive. Otherwise the file is deleted and nothing is sent."""
+        if epoch != self._play_epoch:
+            # A later play() reset the maps and owns them.
+            open_name.discard(path)
+            return
+        why = None
+        if error is not None:
+            why = error
+        elif (not self._mpv_alive or self._player is not player
+                or _shutdown_seen(player)):
+            why = "mpv is gone"
+        elif self._video is not video:
+            why = "playback ended"
+        if why is not None:
+            open_name.discard(path)
+            self._pending_subs.pop(sub_id, None)
+            # a stop is not a fault: only a fetch that failed is a warning
+            level = (logging.INFO if error in (None, "Canceled")
+                     else logging.WARNING)
+            log.log(level, "PlayerManager::external subtitle %s was not "
+                    "added: %s", sub_id, why)
+            return
 
-        Thread(target=run, name="sidecar-%s" % sub_id, daemon=True).start()
+        def landed(error, result):
+            # mpv's event thread: player work here races _lock. Queue it.
+            self.put_task(self._external_sub_added, epoch, sub_id, path,
+                          error)
+
+        try:
+            player.command_async("sub-add", path, "auto", title, lang,
+                                 callback=landed)
+        except Exception as failure:
+            self._external_sub_added(epoch, sub_id, path,
+                                     type(failure).__name__)
+
+    def _drop_sidecars(self, wait=0.0):
+        """FluentFin MPV: playback ended, a new play began, or the app is
+        going. The sidecar fetches still running are canceled and their
+        files deleted (`open_name.OpenName.stop`). Any thread; touches
+        neither mpv nor `_lock`."""
+        names = getattr(self, "_open_names", None)
+        if names is None:
+            return
+        try:
+            names.stop(wait)
+        except Exception:
+            log.debug("could not drop the subtitle sidecars", exc_info=True)
 
     @synchronous("_lock")
     def _external_sub_added(self, epoch, sub_id, url, error):
@@ -5936,6 +5984,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         if self.syncplay.in_group():
             self.syncplay.disable_sync_play(False)
         self.stop()
+        # FluentFin MPV: stop() returns early with nothing playing; the
+        # sidecars' threads and files go on every exit. The wait is for a
+        # canceled fetch to close its file, so that it can be deleted.
+        self._drop_sidecars(wait=1.0)
         # After stop(), which is what queues the final report, and outside
         # _tl_lock (the worker takes it). The worker is a daemon, so without
         # this the last stop would be lost to interpreter exit and the server
