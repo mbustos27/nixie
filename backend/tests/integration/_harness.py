@@ -880,6 +880,12 @@ class FakeMPVLibmpv(FakeMPV):
     def _get_property(self, name):
         return self._read_raw(name)
 
+    def _set_property(self, name, value):
+        # FluentFin MPV: the write `_get_property` reads back, for a
+        # property attribute access cannot name or type
+        # (`PlayerManager._mpv_option`: ``msg-level`` as a map).
+        self.raw_properties[name] = value
+
     # python-mpv's shutdown surface, which player._quiesce_libmpv drives:
     # without it the quiesce failed on an AttributeError here and every
     # libmpv leg skipped the order it exists for.

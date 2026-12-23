@@ -168,6 +168,10 @@ PAIRS = [
             # both of its call sites are gated on `is_using_ext_mpv` and
             # reach `command("get_property", ...)` here instead.
             "observe_property", "unobserve_property", "_get_property",
+            # FluentFin MPV: the same for the write. Its one call site
+            # (`PlayerManager._mpv_option`) is gated on `is_using_ext_mpv`
+            # and reaches `command("set_property", ...)` here.
+            "_set_property",
         },
         notes="what the shim thinks it is talking to on the jsonipc leg",
     ),
