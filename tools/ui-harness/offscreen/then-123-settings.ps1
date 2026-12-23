@@ -2,6 +2,7 @@
 #   groups   the group titles are there, top to bottom: Appearance, Home, Collections, ..., Memory, Updates, Advanced, About.
 #   find     "spotlight" and "franchises" (rows an expander makes from a list) find Made by Nixie collections, not "No settings match";
 #            "letter keys" finds Letter keys on Home; "skipping" leaves the six skip settings and hides Glass; Esc shows everything again.
+#            "friend inbox", "direct link" and "friend status" each bring their card on screen (the 1.23 social merge).
 #   hand     a list the find opened: shut by the person it stays shut at the next key; opened again by them, Esc leaves it open.
 #   rows     a row the page gets late: a seeded skip rule's show and the test user's name typed, each row's own button is on screen.
 #            Typing starts no mpv backend (the show's name is read from the backend's file); the person opening Skip rules does,
@@ -145,6 +146,19 @@ if ($spOnly -contains 'find') {
     Sp-Check 'find' '"credits" shows the two skip settings that say it, not all six' (@($spSay).Count -eq 0 -and @($spNot).Count -eq 0) "missing: $(@($spSay) -join ', '); shown though they don't say it: $(@($spNot) -join ', ')"
     Sp-Clear
     Sp-Check 'find' 'Esc shows every setting again' ((Sp-There 'Glass' 'ComboBox') -and (Sp-There 'Keyboard shortcuts')) ''
+    # 1.23 (the social merge): what the Friends and Watch together work keeps in Settings is found by the words a person would
+    # type. Friend status has no switch here (it is on the Friends page): the words bring the Friend inbox card, opened, whose
+    # Status line says where friends are added. Not on the Silo profile's run (groups only).
+    foreach ($spPair in @(@('friend inbox', 'FriendInboxSwitch'), @('direct link', 'Direct link'), @('friend status', 'FriendInboxStatus'))) {
+        Sp-Type $spPair[0]
+        $spNone = Find-Ui -Name 'No settings match' -Type 'Text' -Contains
+        $spFound = if ($spPair[1] -match '^FriendInbox') { [bool](Wait-Until { Find-Ui -Id $spPair[1] } -Seconds 5 -PollMs 300) } else { [bool](Find-Ui -Name $spPair[1] -Type 'Button') }
+        $spGlass = Sp-There 'Glass' 'ComboBox'
+        Shot ("settings123-find-{0}-{1}" -f ($spPair[0] -replace ' ', '-'), $spTheme)
+        Sp-Check 'find' ('"{0}" finds it on screen ({1}) and hides the rest' -f $spPair[0], $spPair[1]) ($spFound -and -not $spNone -and -not $spGlass) "on screen: $spFound; No settings match: $([bool]$spNone); Glass still there: $spGlass"
+        Sp-Clear
+        Start-Sleep -Milliseconds 400
+    }
 }
 
 # hand (the review's m1): the person's own hand on a list the find opened wins. Shut by them with the words still in the box, it
