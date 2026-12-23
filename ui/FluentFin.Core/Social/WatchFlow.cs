@@ -504,8 +504,9 @@ public sealed class WatchFlow : IDisposable
 		}
 
 		// both invited each other: one invite goes on, and both PCs pick the same one (the keys' order). The other host's Nixie takes its own back, and
-		// keeps the card; nobody is joined to anything without a press
-		if (waits is not null && mine is { Joined: false } && mine.To.Id == waits.From.Id && _inbox.Me?.Me.Id is { } me && !_session.IsConnected && _session.InviteCode == mine.Code)
+		// keeps the card; nobody is joined to anything without a press. Only for an invite a Nixie 1.23 made by itself (the room's, or a one-click direct one):
+		// one made by hand, or by Nixie 1.22, has a host who follows no such rule, so its card shows and this PC's invite stays out, as before
+		if (waits is not null && (waits.Invite.IsRoom || waits.Invite.OneClick) && mine is { Joined: false } && mine.To.Id == waits.From.Id && _inbox.Me?.Me.Id is { } me && !_session.IsConnected && _session.InviteCode == mine.Code)
 		{
 			if (string.CompareOrdinal(me, waits.From.Id) < 0)
 			{
