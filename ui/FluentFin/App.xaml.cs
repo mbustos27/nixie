@@ -158,6 +158,25 @@ public partial class App : Application
 				_ = flow.Power(mode == Microsoft.Win32.PowerModes.Suspend);
 			}
 		});
+
+		// 1.23.2: back from sleep by Windows' other word too. The one above comes only when someone is at the PC; this one also
+		// when the PC woke by itself (over the network, for a remote desktop). Twice is as once; and WatchFlow's own guard lifts
+		// the inbox's hold when neither comes.
+		try
+		{
+			Microsoft.Windows.System.Power.PowerManager.SystemSuspendStatusChanged += (_, _) =>
+			{
+				if (Microsoft.Windows.System.Power.PowerManager.SystemSuspendStatus
+					is Microsoft.Windows.System.Power.SystemSuspendStatus.AutoResume or Microsoft.Windows.System.Power.SystemSuspendStatus.ManualResume)
+				{
+					_ = flow.Power(sleeps: false);
+				}
+			};
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			// a Windows that can't say: the other word and the guard remain
+		}
 	}
 
 	/// <summary>Nixie 1.21 (friend inbox): its questions and lines in this window, and the connection let go for sleep. It starts in <see cref="OnLaunched"/>, if it is on.</summary>

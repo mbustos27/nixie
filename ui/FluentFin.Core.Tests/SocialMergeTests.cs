@@ -416,6 +416,176 @@ public sealed class SocialMergeTests : IDisposable
 		await sams.Flow.PowerAsync(sleeps: false);
 	}
 
+	/// <summary>The wake guard's waits and wall clock, in the test's hands: each look waits until the test ends that wait.</summary>
+	private sealed class GuardClock
+	{
+		private readonly List<TaskCompletionSource> _waits = [];
+		private DateTimeOffset _wall = DateTimeOffset.UtcNow;
+
+		public GuardClock(WatchFlow flow)
+		{
+			flow.WallClock = () =>
+			{
+				lock (_waits)
+				{
+					return _wall;
+				}
+			};
+			flow.WakeWait = _ =>
+			{
+				var wait = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+				lock (_waits)
+				{
+					_waits.Add(wait);
+				}
+
+				return wait.Task;
+			};
+		}
+
+		public int Looks
+		{
+			get
+			{
+				lock (_waits)
+				{
+					return _waits.Count;
+				}
+			}
+		}
+
+		/// <summary>The wall clock moves by <paramref name="passed"/>, and the wait numbered <paramref name="wait"/> (from 0) ends.</summary>
+		public void Pass(TimeSpan passed, int wait)
+		{
+			TaskCompletionSource ends;
+			lock (_waits)
+			{
+				_wall += passed;
+				ends = _waits[wait];
+			}
+
+			ends.SetResult();
+		}
+	}
+
+	/// <summary>
+	/// 1.23.2: nobody says the PC is back (the word the standby handler hears comes only with someone at the PC: not on a PC woken over the
+	/// network and used from afar). The hold for sleep was kept then, and with it no connection and no retry until Nixie was restarted. The
+	/// guard's look that comes late, the PC having slept meanwhile, lifts it.
+	/// </summary>
+	[Fact]
+	public async Task Standby_with_no_word_that_the_PC_is_back_connects_again_once_it_has_slept()
+	{
+		var (sam, _) = await _w.Friends();
+		var sams = Watch(sam);
+		var clock = new GuardClock(sams.Flow);
+
+		await sams.Flow.PowerAsync(sleeps: true);
+		Assert.NotEqual(InboxLiveState.Live, sam.Inbox.State);
+		Assert.Equal(1, clock.Looks);
+		clock.Pass(sams.Flow.WakeLook, 0); // the seconds before the PC really sleeps: a look in time changes nothing
+		await Until(() => clock.Looks == 2);
+		Assert.NotEqual(InboxLiveState.Live, sam.Inbox.State);
+
+		clock.Pass(TimeSpan.FromHours(1), 1); // it slept: this look was due an hour ago
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+		await sams.Flow.Guarding;
+		Assert.Equal(2, clock.Looks); // and the guard is over
+	}
+
+	/// <summary>1.23.2: a sleep that was called off (the word came, the PC never slept, no word that it is back): held 30 seconds at most.</summary>
+	[Fact]
+	public async Task Standby_that_never_slept_connects_again_at_the_guards_limit()
+	{
+		var (sam, _) = await _w.Friends();
+		var sams = Watch(sam);
+		var clock = new GuardClock(sams.Flow);
+		var looks = (int)(sams.Flow.WakeAtLatest / sams.Flow.WakeLook);
+		Assert.InRange(looks, 5, 60);
+
+		await sams.Flow.PowerAsync(sleeps: true);
+		for (var i = 0; i < looks - 1; i++)
+		{
+			clock.Pass(sams.Flow.WakeLook, i);
+			await Until(() => clock.Looks == i + 2);
+		}
+
+		Assert.NotEqual(InboxLiveState.Live, sam.Inbox.State); // not early: the PC may be about to sleep
+		clock.Pass(sams.Flow.WakeLook, looks - 1);
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+		await sams.Flow.Guarding;
+	}
+
+	/// <summary>
+	/// 1.23.2: the word that the PC is back connects at once and ends the guard; a guard of an earlier sleep never lifts the hold of a later
+	/// one; and a word that comes twice, or after the guard, is as once.
+	/// </summary>
+	[Fact]
+	public async Task The_word_that_the_PC_is_back_ends_the_guard_and_an_old_guard_lifts_nothing()
+	{
+		var (sam, _) = await _w.Friends();
+		var sams = Watch(sam);
+		var clock = new GuardClock(sams.Flow);
+
+		await sams.Flow.PowerAsync(sleeps: true);
+		var first = sams.Flow.Guarding;
+		Assert.True(sams.Flow.Power(sleeps: false));
+		await Until(() => sam.Inbox.State == InboxLiveState.Live); // at once: no look was needed
+		Assert.True(sams.Flow.Power(sleeps: false)); // Windows' other word for the same wake
+		await sams.Flow.PowerAsync(sleeps: false);
+		Assert.Equal(InboxLiveState.Live, sam.Inbox.State);
+
+		await sams.Flow.PowerAsync(sleeps: true); // asleep again: its own guard waits (the second wait)
+		Assert.Equal(2, clock.Looks);
+		clock.Pass(TimeSpan.FromHours(1), 0); // the first sleep's guard looks, late
+		await first;
+		await sams.Flow.PowerAsync(sleeps: true); // (behind anything the old guard had asked for; held already: nothing new)
+		Assert.NotEqual(InboxLiveState.Live, sam.Inbox.State);
+
+		await sams.Flow.PowerAsync(sleeps: false);
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+	}
+
+	/// <summary>A context that takes what is posted to it and never runs it: a thread that is busy, as a window's while it waits.</summary>
+	private sealed class NeverRuns : SynchronizationContext
+	{
+		public override void Post(SendOrPostCallback d, object? state)
+		{
+		}
+
+		public override void Send(SendOrPostCallback d, object? state) => throw new NotSupportedException();
+	}
+
+	/// <summary>
+	/// 1.23.2: each word takes its place among the others on the caller's thread, before the call returns, and none of the work needs that
+	/// thread: "asleep" then "back", handled close together, always ends connected, also from a thread that runs nothing posted to it.
+	/// </summary>
+	[Fact]
+	public async Task Asleep_then_back_close_together_ends_connected_whatever_the_callers_thread()
+	{
+		var (sam, _) = await _w.Friends();
+		var sams = Watch(sam);
+		_ = new GuardClock(sams.Flow);
+		sams.Flow.SleepWithin = TimeSpan.FromMilliseconds(1);
+
+		Task last = Task.CompletedTask;
+		var caller = new Thread(() =>
+		{
+			SynchronizationContext.SetSynchronizationContext(new NeverRuns());
+			for (var i = 0; i < 20; i++)
+			{
+				_ = sams.Flow.Power(sleeps: true); // (its wait may run out: the work goes on behind it)
+				_ = sams.Flow.Power(sleeps: false);
+			}
+
+			last = sams.Flow.PowerAsync(sleeps: false);
+		});
+		caller.Start();
+		Assert.True(caller.Join(TimeSpan.FromSeconds(30)));
+		await last.WaitAsync(TimeSpan.FromSeconds(30));
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+	}
+
 	/// <summary>
 	/// Closing Nixie, the three steps run one after another as the app runs them (Watch together, friend status, the inbox): the invite that is
 	/// out is taken back, friends read Offline, and nothing of this PC's asks the relay or a room for anything afterwards.

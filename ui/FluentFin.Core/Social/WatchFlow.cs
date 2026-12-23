@@ -607,6 +607,8 @@ public sealed class WatchFlow : IDisposable
 	/// reach the relay (<see cref="SleepWithin"/> at most), and only then is the inbox's connection let go. The other way round the connection was
 	/// already closing when the word was queued, and the friend's card stayed up for as long as this PC slept. Back: the inbox connects again. The
 	/// calls run one after another in the order they came, so a wake during the wait never leaves the inbox held.
+	/// Nixie 1.23.2: the place in that order is taken here, on the caller's thread, before this returns, and the work runs on other threads
+	/// whatever the caller's is (nothing of it on a window's thread, which could be waiting for it).
 	/// </summary>
 	public Task PowerAsync(bool sleeps)
 	{
@@ -618,11 +620,16 @@ public sealed class WatchFlow : IDisposable
 		async Task After(Task before)
 		{
 			// Never under the flow's lock: without this, a call that finds nothing before it would run on, lock held, into the party's own lock
-			// (Leave), while a direct invite that holds the party's lock asks for the flow's.
-			await Task.Yield();
-			await before.ConfigureAwait(false);
+			// (Leave), while a direct invite that holds the party's lock asks for the flow's. (And never on the caller's thread: 1.23.2.)
+			await before.ConfigureAwait(ConfigureAwaitOptions.ForceYielding | ConfigureAwaitOptions.SuppressThrowing);
 			try
 			{
+				int guard;
+				lock (_lock)
+				{
+					guard = ++_sleepNo; // a guard that still watches an earlier sleep ends: this call is newer
+				}
+
 				if (sleeps)
 				{
 					_session.Leave(SleepText);
@@ -636,6 +643,10 @@ public sealed class WatchFlow : IDisposable
 				}
 
 				await _inbox.Hold(FriendInbox.Sleep, sleeps).ConfigureAwait(false);
+				if (sleeps)
+				{
+					Guarding = WakeGuard(guard);
+				}
 			}
 			catch (Exception ex) when (ex is not OutOfMemoryException)
 			{
@@ -644,16 +655,81 @@ public sealed class WatchFlow : IDisposable
 		}
 	}
 
+	private int _sleepNo;
+
+	/// <summary>The guard of the last sleep, done when it has ended (for tests).</summary>
+	internal Task Guarding { get; private set; } = Task.CompletedTask;
+
+	/// <summary>The wake guard looks this often.</summary>
+	internal TimeSpan WakeLook { get; set; } = TimeSpan.FromSeconds(2);
+
+	/// <summary>A look that comes this much later than it was due: the PC slept meanwhile (nothing runs then), and is back.</summary>
+	internal TimeSpan WakeGap { get; set; } = TimeSpan.FromSeconds(5);
+
+	/// <summary>
+	/// This long after the word that the PC goes to sleep, it has slept and is back, or it never went (Windows gives a program about two
+	/// seconds, and suspends within seconds of them): either way the connection is wanted again.
+	/// </summary>
+	internal TimeSpan WakeAtLatest { get; set; } = TimeSpan.FromSeconds(30);
+
+	/// <summary>The clock on the wall (it goes on while the PC sleeps), and the wait between two looks (it does not): for tests.</summary>
+	internal Func<DateTimeOffset> WallClock { get; set; } = () => DateTimeOffset.UtcNow;
+
+	internal Func<TimeSpan, Task> WakeWait { get; set; } = Task.Delay;
+
+	/// <summary>
+	/// Nixie 1.23.2: the inbox's hold for sleep never outlives the sleep, also when nobody says the PC is back. Windows' word that it is
+	/// back does not always come: the one the standby handler hears is sent only when someone is at the PC, so a PC woken over the network and
+	/// used from afar kept the hold, and with it no connection and no retry (the inbox showed "Starting." until Nixie was restarted). From the
+	/// hold on, this looks every <see cref="WakeLook"/>, which no program can do while the PC sleeps. A look that comes
+	/// <see cref="WakeGap"/> late says it slept and is back; <see cref="WakeAtLatest"/> after the word says the same, or that it never slept
+	/// (a sleep that was called off). Then it does what the word that the PC is back does, in the same order of calls: twice is as once. A
+	/// newer word, either way, ends this guard (<paramref name="no"/>).
+	/// </summary>
+	private async Task WakeGuard(int no)
+	{
+		try
+		{
+			var began = WallClock();
+			var last = began;
+			while (true)
+			{
+				await WakeWait(WakeLook).ConfigureAwait(false);
+				lock (_lock)
+				{
+					if (_disposed || _sleepNo != no)
+					{
+						return;
+					}
+				}
+
+				var now = WallClock();
+				if (now < last || now - last >= WakeLook + WakeGap || now - began >= WakeAtLatest)
+				{
+					break;
+				}
+
+				last = now;
+			}
+
+			await PowerAsync(sleeps: false).ConfigureAwait(false);
+		}
+		catch (Exception ex) when (ex is not OutOfMemoryException)
+		{
+			// the word that the PC is back still lifts the hold
+		}
+	}
+
 	/// <summary>
 	/// Nixie 1.23.2: standby as the handler Windows calls runs it. Since 1.23.1 <see cref="PowerAsync"/> gives its caller back at once, before
 	/// the party has ended, and the app's handler let it go: a PC that suspends the moment the handler returns had told nobody, and the friend
-	/// kept an invite that could not be joined. Here the work runs on another thread (nothing of it runs on the caller's, so no lock of the
-	/// caller's and no lock of the flow's is held across it, as in 1.23.1), and going to sleep the caller waits for it, <see cref="SleepWithin"/>
-	/// at most. False: the wait ran out first (the work goes on by itself).
+	/// kept an invite that could not be joined. Going to sleep the caller waits for the work, <see cref="SleepWithin"/> at most (it runs on
+	/// other threads: no lock of the caller's and no lock of the flow's is held across it). False: the wait ran out first (the work goes on by
+	/// itself). The call's place among the others is taken before this returns, so two words handled close together keep their order.
 	/// </summary>
 	public bool Power(bool sleeps)
 	{
-		var work = Task.Run(() => PowerAsync(sleeps));
+		var work = PowerAsync(sleeps);
 		if (!sleeps)
 		{
 			return true; // waking: nothing has to be out before the handler returns
