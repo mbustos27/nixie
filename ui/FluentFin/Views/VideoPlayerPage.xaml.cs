@@ -396,11 +396,10 @@ public sealed partial class VideoPlayerPage : Page
 		{
 			// the window shows again once the layout and the picture's hold are done, or at the limit (this switch's)
 			_softLimitGeneration = _transition.Generation;
-			_softLimit ??= DispatcherQueue.CreateTimer();
+			// Nixie 1.23 (the player page leak): the limit's timer holds the page weakly (it kept every page that went full screen)
+			_softLimit ??= UiDispatch.WeakTimer(DispatcherQueue, this, "the full-screen switch's limit", static (page, timer) => page.OnSoftLimit(timer, timer));
 			_softLimit.Interval = FullScreenReveal.SoftLimit;
 			_softLimit.IsRepeating = false;
-			_softLimit.Tick -= OnSoftLimit;
-			_softLimit.Tick += OnSoftLimit;
 			_softLimit.Start();
 		}
 	}

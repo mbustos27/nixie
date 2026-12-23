@@ -347,10 +347,11 @@ public sealed partial class MpvPlayerControls : UserControl
 
 	private void StartTick()
 	{
-		_tick ??= DispatcherQueue.CreateTimer();
+		// Nixie 1.23 (the player page leak): the heartbeat holds the controls weakly. A DispatcherQueueTimer is no XAML object: it
+		// held OnTick, and so these controls, their view model, the page's view model and the page, for good, stopped or not:
+		// every play left its player page alive (7 after 6 plays, about 65 MB a play)
+		_tick ??= UiDispatch.WeakTimer(DispatcherQueue, this, "the player's heartbeat", static (controls, timer) => controls.OnTick(timer, timer));
 		_tick.Interval = TimeSpan.FromMilliseconds(250);
-		_tick.Tick -= OnTick;
-		_tick.Tick += OnTick;
 		_tick.Start();
 	}
 

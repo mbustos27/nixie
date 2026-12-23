@@ -91,14 +91,15 @@ public sealed class BarsSettleTests
 	[Fact]
 	public void TheSettle_DoesNothingOnceTheAppIsClosing_OrThePlayerHasGone()
 	{
-		// m2 (1.7.3's close crash class): the timer is never started then, and its tick goes through UiDispatch.Tick
+		// m2 (1.7.3's close crash class): the timer is never started then, and its tick goes through UiDispatch (1.23: WeakTimer,
+		// which does nothing once closing as UiDispatch.Tick did, and holds the controls weakly: the player page leak)
 		var bars = File.ReadAllText(FindUp("ui", "FluentFin", "Controls", "MpvPlayerControls.Bars.cs")).Replace("\r\n", "\n", StringComparison.Ordinal);
 		var later = bars[bars.IndexOf("private void SettleBarsLater()", StringComparison.Ordinal)..];
 		later = later[..later.IndexOf("private void OnBarsSettle()", StringComparison.Ordinal)];
 		Assert.Contains("private void SettleBarsLater()\n\t{\n\t\t// 1.7.4 integration", later);
 		Assert.Matches(Live("if (App.IsClosing || !IsLoaded)"), later);
 		Assert.True(later.IndexOf("if (App.IsClosing || !IsLoaded)", StringComparison.Ordinal) < later.IndexOf("_barsChangedAt =", StringComparison.Ordinal));
-		Assert.Matches(Live("_barsSettle.Tick += UiDispatch.Tick(\"the player's bars' settle\", OnBarsSettle);"), later);
+		Assert.Matches(Live("_barsSettle = UiDispatch.WeakTimer(DispatcherQueue, this, \"the player's bars' settle\", static (controls, _) => controls.OnBarsSettle());"), later);
 		Assert.DoesNotContain("Tick += OnBarsSettle", bars);
 	}
 

@@ -113,11 +113,10 @@ public sealed partial class PlaybackStatsPanel : UserControl
 
 		CopyLabel.Text = "Copied";
 		Announce("Playback stats copied");
-		_copied ??= DispatcherQueue.CreateTimer();
+		// Nixie 1.23 (the player page leak): the timer holds the panel weakly (it kept the panel, and through its controls the page)
+		_copied ??= FluentFin.Services.UiDispatch.WeakTimer(DispatcherQueue, this, "the stats' Copied label", static (panel, timer) => panel.OnCopiedTick(timer, timer));
 		_copied.Interval = CopiedFor;
 		_copied.IsRepeating = false;
-		_copied.Tick -= OnCopiedTick;
-		_copied.Tick += OnCopiedTick;
 		_copied.Start();
 	}
 

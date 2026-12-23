@@ -44,11 +44,11 @@ public sealed partial class MpvPlayerControls
 		_barsChangedAt = Environment.TickCount64;
 		if (_barsSettle is null)
 		{
-			_barsSettle = DispatcherQueue.CreateTimer();
+			// through UiDispatch: a tick in the window's teardown does nothing, and one that throws is logged, not fatal.
+			// Nixie 1.23 (the player page leak): and it holds the controls weakly (the timer kept them, and the page, for good)
+			_barsSettle = UiDispatch.WeakTimer(DispatcherQueue, this, "the player's bars' settle", static (controls, _) => controls.OnBarsSettle());
 			_barsSettle.IsRepeating = false;
 			_barsSettle.Interval = BarsSettleAfter;
-			// through UiDispatch.Tick: a tick in the window's teardown does nothing, and one that throws is logged, not fatal
-			_barsSettle.Tick += UiDispatch.Tick("the player's bars' settle", OnBarsSettle);
 		}
 
 		_barsSettle.Stop();

@@ -117,11 +117,10 @@ public sealed partial class VideoPlayerPage
 			SaveMini,
 			delay =>
 			{
-				_miniSaveTimer ??= DispatcherQueue.CreateTimer();
+				// Nixie 1.23 (the player page leak): every timer of the mini player holds the page weakly (UiDispatch.WeakTimer)
+				_miniSaveTimer ??= UiDispatch.WeakTimer(DispatcherQueue, this, "the mini player's save", static (page, timer) => page.OnMiniSaveTick(timer, timer));
 				_miniSaveTimer.IsRepeating = false;
 				_miniSaveTimer.Interval = delay;
-				_miniSaveTimer.Tick -= OnMiniSaveTick;
-				_miniSaveTimer.Tick += OnMiniSaveTick;
 				_miniSaveTimer.Stop();
 				_miniSaveTimer.Start();
 			},
@@ -359,11 +358,9 @@ public sealed partial class VideoPlayerPage
 			return;
 		}
 
-		_miniRegionTimer ??= DispatcherQueue.CreateTimer();
+		_miniRegionTimer ??= UiDispatch.WeakTimer(DispatcherQueue, this, "the mini player's drag region", static (page, timer) => page.OnMiniRegionTick(timer, timer));
 		_miniRegionTimer.Interval = TimeSpan.FromMilliseconds(100);
 		_miniRegionTimer.IsRepeating = false;
-		_miniRegionTimer.Tick -= OnMiniRegionTick;
-		_miniRegionTimer.Tick += OnMiniRegionTick;
 		_miniRegionTimer.Start();
 	}
 
@@ -620,11 +617,9 @@ public sealed partial class VideoPlayerPage
 			return;
 		}
 
-		_miniConvergeTimer ??= DispatcherQueue.CreateTimer();
+		_miniConvergeTimer ??= UiDispatch.WeakTimer(DispatcherQueue, this, "the mini player's size check", static (page, timer) => page.OnMiniConvergeTick(timer, timer));
 		_miniConvergeTimer.Interval = TimeSpan.FromMilliseconds(150);
 		_miniConvergeTimer.IsRepeating = false;
-		_miniConvergeTimer.Tick -= OnMiniConvergeTick;
-		_miniConvergeTimer.Tick += OnMiniConvergeTick;
 		_miniConvergeTimer.Stop();
 		_miniConvergeTimer.Start();
 	}
@@ -664,11 +659,9 @@ public sealed partial class VideoPlayerPage
 
 	private void RefitMiniLater(string why, int milliseconds)
 	{
-		_miniRefitTimer ??= DispatcherQueue.CreateTimer();
+		_miniRefitTimer ??= UiDispatch.WeakTimer(DispatcherQueue, this, "the mini player's refit", static (page, timer) => page.OnMiniRefitTick(timer, timer));
 		_miniRefitTimer.Interval = TimeSpan.FromMilliseconds(milliseconds);
 		_miniRefitTimer.IsRepeating = false;
-		_miniRefitTimer.Tick -= OnMiniRefitTick;
-		_miniRefitTimer.Tick += OnMiniRefitTick;
 		_miniRefitReason = why;
 		_miniRefitTimer.Stop();
 		_miniRefitTimer.Start();
@@ -822,27 +815,38 @@ public sealed partial class VideoPlayerPage
 
 	private void StartMiniTimer(TimeSpan delay, Action action)
 	{
+		// Nixie 1.23 (the player page leak): one timer, holding the page weakly; the step waits in a field. A timer made per step
+		// with a lambda of the page's kept the page for good once the mini player had been used
 		_miniTimer?.Stop();
-		_miniTimer = DispatcherQueue.CreateTimer();
+		_miniStep = action;
+		_miniTimer ??= UiDispatch.WeakTimer(DispatcherQueue, this, "a step of the mini player", static (page, timer) => page.OnMiniStepTick(timer));
 		_miniTimer.Interval = delay;
 		_miniTimer.IsRepeating = false;
-		_miniTimer.Tick += (t, _) =>
-		{
-			t.Stop();
-			if (!App.IsClosing)
-			{
-				try
-				{
-					action();
-				}
-				catch (Exception ex)
-				{
-					MiniLog.LogError(ex, "[mini] a step failed");
-					Cloak(false);
-				}
-			}
-		};
 		_miniTimer.Start();
+	}
+
+	/// <summary>The step <see cref="StartMiniTimer"/> waits to run (the newest; a stopped timer's never runs).</summary>
+	private Action? _miniStep;
+
+	private void OnMiniStepTick(DispatcherQueueTimer timer)
+	{
+		timer.Stop();
+		var step = _miniStep;
+		_miniStep = null;
+		if (step is null || App.IsClosing)
+		{
+			return;
+		}
+
+		try
+		{
+			step();
+		}
+		catch (Exception ex)
+		{
+			MiniLog.LogError(ex, "[mini] a step failed");
+			Cloak(false);
+		}
 	}
 
 	/// <summary>Cloaks the window for a change, with a limit that uncloaks it whatever else happens.</summary>
