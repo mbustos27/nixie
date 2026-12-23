@@ -278,6 +278,8 @@ public static class ShortcutCatalog
 			new("Up, Down, mouse wheel", "Volume", ShortcutScope.Player, C(Up), C(Down)),
 			new("M", "Mute", ShortcutScope.Player, C(MpvControlsViewModel.Keys.M)),
 			new("C", "Subtitles on or off", ShortcutScope.Player, C(MpvControlsViewModel.Keys.C)),
+			// 1.22: the gamepad's way to it (not in a menu or list; outside the player X is a notice's Undo)
+			new("X on a gamepad", "Subtitles on or off", ShortcutScope.Player, C(MpvControlsViewModel.Keys.GamepadX)),
 			new("V", "Next subtitle track", ShortcutScope.Player, C(MpvControlsViewModel.Keys.V)),
 			new("B", "Next audio track", ShortcutScope.Player, C(MpvControlsViewModel.Keys.B)),
 			new("Z, X", "Subtitle timing: 0.1 s earlier or later", ShortcutScope.Player, C(MpvControlsViewModel.Keys.Z), C(MpvControlsViewModel.Keys.X)),

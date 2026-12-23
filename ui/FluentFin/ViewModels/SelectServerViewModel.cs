@@ -122,12 +122,23 @@ public partial class SelectServerViewModel(ISettings settings,
 	/// isn't the one it was saved on: the first press asks (true: nothing more happens), the second (not a double click's) is
 	/// the yes, for this network and this run. Any other row, a typed address or leaving the page drops the question.
 	/// </summary>
-	private bool AsksFirst(SavedServer server)
+	private bool AsksFirst(SavedServer server) => AsksFirst(server, out _);
+
+	/// <param name="keptYes">
+	/// The yes was just given for a kept Silo session of a server with no Silo address of its own (<see cref="KeptAway"/>),
+	/// and it is the sign-in the row stands for: the row goes on with it. Null otherwise.
+	/// </param>
+	private bool AsksFirst(SavedServer server, out SavedUser? keptYes)
 	{
+		keptYes = null;
 		var now = NetworkNow();
 		var choice = server.SignInChoice(now);
 		var key = server.AddressKey();
-		if (!choice.AskFirst)
+		// 1.22: a server with no Silo address of its own whose saved sign-in is a kept Silo session: the question is about the
+		// address that session goes to. Its row judged only the server's own address and never asked, so the held sign-in
+		// had no way to a yes
+		var kept = choice.AskFirst || Core.ServerAddressChoice.Allowed(key, now) ? null : KeptAway(server, now);
+		if (!choice.AskFirst && kept is null)
 		{
 			_askedFor = null;
 			return false;
@@ -143,15 +154,41 @@ public partial class SelectServerViewModel(ISettings settings,
 			_askedFor = null;
 			ErrorMessage = "";
 			Core.ServerAddressChoice.Allow(key, now);
+			keptYes = kept is { } held && SavedSignIns.SameUserName(held.User.Username, SavedSignIns.UsernameFor(server)) ? held.User : null;
 			return false;
 		}
 
 		_askedFor = (key, now, Clock());
 		// after the question, on a network with no name of its own: why it is asked each time there
 		var after = Core.ServerAddressChoice.CanRemember(now) ? "" : Core.ServerAddressChoice.AskEachTime(now);
-		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), choice.Url) + after;
+		ErrorMessage = Core.ServerAddressChoice.AskWords(LoginViewModel.ServerNameOf(server), kept?.Url ?? choice.Url) + after;
 		ShowOffer();
 		return true;
+	}
+
+	/// <summary>
+	/// 1.22: a saved server with no Silo address of its own that keeps a native Silo sign-in (its Silo address was dropped
+	/// when a Jellyfin address was typed for it): the kept session, and the address it goes to, when that address may be
+	/// another device on this network (<see cref="SavedServerExtensions.SecretIsAwayAt"/>; the person's yes is not counted
+	/// here). The sign-in the row stands for comes first. Read on this PC: nothing is asked of any address. Null: none.
+	/// </summary>
+	private (SavedUser User, string Url)? KeptAway(SavedServer server, Core.NetworkFacts now)
+	{
+		if (native is null || !string.IsNullOrWhiteSpace(server.SiloUrl))
+		{
+			return null;
+		}
+
+		var first = SavedSignIns.UsernameFor(server);
+		foreach (var user in server.Users.Where(x => x.Kind == ServerSessionKind.Silo && x.Silo.Length > 0).OrderByDescending(x => SavedSignIns.SameUserName(x.Username, first)).ToList())
+		{
+			if (native.ReadSaved(user)?.SiloUrl.Trim().TrimEnd('/') is { Length: > 0 } url && server.SecretIsAwayAt(url, now))
+			{
+				return (user, url);
+			}
+		}
+
+		return null;
 	}
 
 	// ---- 1.22 (the review's M2): the offer to stop asking on this network. NEEDS THE OWNER'S LOOK: its place and words
@@ -171,8 +208,11 @@ public partial class SelectServerViewModel(ISettings settings,
 	internal void ShowOffer()
 	{
 		var now = NetworkNow();
-		_offered = Servers.FirstOrDefault(s => s.OffersToRemember(now) && !Core.ServerAddressChoice.OfferClosed(s.AddressKey(), now)); // (one closed stays closed for this run)
-		RememberOffer = _offered is { } server ? Core.ServerAddressChoice.RememberOffer(LoginViewModel.ServerNameOf(server), server.SignInChoice(now).Url) : "";
+		_offered = Servers.FirstOrDefault(s => s.OffersToRemember(now, KeptAway(s, now)?.Url) && !Core.ServerAddressChoice.OfferClosed(s.AddressKey(), now)); // (one closed stays closed for this run)
+		// (the address named is the one the sign-in goes to: a kept Silo session's own, when the server's own isn't asked about)
+		RememberOffer = _offered is { } server
+			? Core.ServerAddressChoice.RememberOffer(LoginViewModel.ServerNameOf(server), (server.SignInIsAway(now) ? null : KeptAway(server, now)?.Url) ?? server.SignInChoice(now).Url)
+			: "";
 	}
 
 	/// <summary>The offer's button: this network is remembered for that server. Nothing signs in: the row does, without a question now.</summary>
@@ -180,7 +220,7 @@ public partial class SelectServerViewModel(ISettings settings,
 	private void RememberNetwork()
 	{
 		var now = NetworkNow();
-		if (_offered is not { } server || !server.OffersToRemember(now) || !server.TrustNetwork(now))
+		if (_offered is not { } server || !server.OffersToRemember(now, KeptAway(server, now)?.Url) || !server.TrustNetwork(now))
 		{
 			ShowOffer(); // the network changed meanwhile: nothing is remembered
 			return;
@@ -306,12 +346,14 @@ public partial class SelectServerViewModel(ISettings settings,
 		}
 
 		Core.ServerAddressChoice.ForgetTyped(server.AddressKey()); // the row is the saved address, whatever was typed for it before
-		if (AsksFirst(server))
+		if (AsksFirst(server, out var keptYes))
 		{
 			return;
 		}
 
-		if (string.IsNullOrWhiteSpace(server.SiloUrl))
+		// (1.22: the yes just given for a kept Silo session of a server with no Silo address: the row goes on with that
+		// session, as the start would have; on its own network the row opens the server's sign-in page, as it always did)
+		if (string.IsNullOrWhiteSpace(server.SiloUrl) && keptYes is null)
 		{
 			await Connect(server.GetAddressChoice(NetworkNow()).Url, typed: false);
 			return;
@@ -319,7 +361,7 @@ public partial class SelectServerViewModel(ISettings settings,
 
 		var name = SavedSignIns.UsernameFor(server);
 		string? message = null;
-		if (sessions is not null && SavedSignIns.Saved(server, name) is { } saved)
+		if (sessions is not null && (keptYes ?? SavedSignIns.Saved(server, name)) is { } saved)
 		{
 			ErrorMessage = "";
 			IsConnecting = true;
@@ -347,12 +389,27 @@ public partial class SelectServerViewModel(ISettings settings,
 				return;
 			}
 
+			if (keptYes is not null)
+			{
+				// (the review's Major 1: the yes was for this try, and it failed. Kept, the next press found nothing to ask about
+				// and opened the server's other address instead: the kept session had no way back in this run. The next press asks
+				// again, and its yes tries again)
+				Core.ServerAddressChoice.Forget(server.AddressKey());
+			}
+
 			message = sessions.SavedSignInProblem;
 			if (!sessions.NativeSignInNeeded)
 			{
 				ErrorMessage = message ?? $"Couldn't sign in to {LoginViewModel.ServerNameOf(server)}. Try again; if it keeps happening, the app's log has the details.";
 				return; // kept for the next try (the network, a pause): no sign-in is asked for
 			}
+		}
+
+		if (string.IsNullOrWhiteSpace(server.SiloUrl))
+		{
+			// (the kept session ended, and the server has no Silo address to open Silo's sign-in at: its own sign-in page)
+			await Connect(server.GetAddressChoice(NetworkNow()).Url, typed: false);
+			return;
 		}
 
 		OpenSilo(server, name, message);

@@ -245,4 +245,152 @@ public sealed class SignInRemoveAway122Tests : IDisposable
 		Assert.Null(JellyfinAuthenticationService.SavedServerAt(_settings.Object, "http://192.168.1.99:8290"));
 		Assert.Null(JellyfinAuthenticationService.SavedServerAt(_settings.Object, "not an address"));
 	}
+
+	// ---- 1.22: a Silo session kept beside a Jellyfin sign-in ("Sign in to Silo too"), put in use after that sign-in
+	private const string OpenAddress = "https://den.example.org";
+
+	/// <summary>The next run of the app (its yes is in memory only): its Silo sessions, wired by the sign-in service, and the Settings card of the sign-in at <paramref name="jellyfinUrl"/>.</summary>
+	private (SiloSessions Sessions, SettingsViewModel Card) NextRun(string jellyfinUrl)
+	{
+		ServerAddressChoice.Forget(_id);
+		var sessions = new SiloSessions(_settings.Object, null, null)
+		{
+			CreateApi = (url, budget) => new SiloApi(new HttpClient(_silo), url, budget),
+			BudgetFor = _ => SiloBudget.Fresh(),
+			Protect = text => Encoding.UTF8.GetBytes(text),
+			Unprotect = bytes => Encoding.UTF8.GetString(bytes),
+		};
+		_ = new JellyfinAuthenticationService(Mock.Of<IJellyfinClient>(), Mock.Of<ITitleBarViewModel>(), Mock.Of<ILocalSettingsService>(), Mock.Of<INavigationService>(),
+			NullLogger<JellyfinAuthenticationService>.Instance, _settings.Object, sessions);
+		var backend = new Mock<IMpvBackend>();
+		backend.SetupGet(x => x.StatusChanged).Returns(Observable.Never<MpvBackendStatus>());
+		var client = new Mock<IJellyfinClient>();
+		client.SetupGet(x => x.BaseUrl).Returns(jellyfinUrl);
+		client.SetupGet(x => x.UserId).Returns(Alice);
+		var titleBar = new Mock<ITitleBarViewModel>();
+		titleBar.SetupGet(x => x.User).Returns(new Jellyfin.Sdk.Generated.Models.UserDto());
+		return (sessions, new SettingsViewModel(_settings.Object, backend.Object, client.Object, _cache, titleBar: titleBar.Object, silo: sessions));
+	}
+
+	/// <summary>
+	/// A server saved by a public https address, with a Silo session kept beside the Jellyfin sign-in at an http home
+	/// address and no network saved. The Jellyfin sign-in goes on by itself everywhere, and it put the kept Silo session in
+	/// use with no check: every Silo read after it carried the token to whatever has that address. Held now: not in use,
+	/// nothing sent, kept on this PC. The Settings card says why in one sentence and has the yes, which puts it in use at
+	/// once; Remember this network makes the next start there silent, and another network is still held.
+	/// </summary>
+	[Fact]
+	public async Task ASiloSessionKeptBesideAJellyfinSignIn_IsHeld_SendsNothing_IsKept_AndTheCardsYesRestoresIt_AndTheNetworkCanBeRemembered()
+	{
+		var server = new SavedServer
+		{
+			Id = _id, DisplayName = "Den", PublicUrl = OpenAddress, LastUser = "alice",
+			Users = [new SavedUser { Username = "alice", Password = [1, 2, 3] }],
+		};
+		_servers.Add(server);
+		await _sessions.KeepAsync(OpenAddress, Alice, Kept("alice-token"), "alice", remember: true);
+		var key = HomeCache.FileKey(OpenAddress, Alice);
+		var sent = _silo.Requests.Count;
+
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var (sessions, card) = NextRun(OpenAddress);
+		sessions.Restore(server, OpenAddress, Alice, "alice"); // the Jellyfin sign-in went on
+		card.ShowSilo();
+		Assert.False(sessions.Has(key));                      // not in use: no read, no refresh, no events ticket has a session to send
+		Assert.Equal(SiloAddress, sessions.HeldAddress(key));
+		Assert.NotEmpty(server.Users[0].Silo);                // kept
+		Assert.True(card.SiloShown);
+		Assert.True(card.SiloHeld);
+		Assert.False(card.SiloSignedIn);
+		Assert.False(card.SiloSignedOut);                     // no "Sign in to Silo too" in its place (it would end the kept one)
+		Assert.False(card.SiloCanRemember);
+		Assert.Equal("Silo isn't signed in on this network: its address, http://192.168.1.30:8290, isn't encrypted.", card.SiloStatus);
+		Assert.Equal(sent, _silo.Requests.Count);
+
+		card.SignInToSiloHereCommand.Execute(null);           // the yes
+		Assert.True(sessions.Has(key));
+		Assert.True(card.SiloSignedIn);
+		Assert.False(card.SiloHeld);
+		Assert.Null(sessions.HeldAddress(key));
+		Assert.Empty(server.TrustedNetworks);                 // a yes remembers nothing
+		Assert.True(card.SiloCanRemember);
+		Assert.Equal(sent, _silo.Requests.Count);
+
+		card.RememberSiloNetworkCommand.Execute(null);
+		Assert.Equal(["CafeWifi"], Assert.Single(server.TrustedNetworks));
+		Assert.False(card.SiloCanRemember);
+		Assert.EndsWith(SettingsViewModel.SiloNetworkRemembered, card.SiloStatus, StringComparison.Ordinal);
+
+		(sessions, card) = NextRun(OpenAddress);              // the next start there: silent
+		sessions.Restore(server, OpenAddress, Alice, "alice");
+		card.ShowSilo();
+		Assert.True(sessions.Has(key));
+		Assert.False(card.SiloHeld);
+
+		SavedServerExtensions.NetworkForTests.Value = Home;   // another network: held
+		(sessions, card) = NextRun(OpenAddress);
+		sessions.Restore(server, OpenAddress, Alice, "alice");
+		card.ShowSilo();
+		Assert.False(sessions.Has(key));
+		Assert.True(card.SiloHeld);
+		Assert.NotEmpty(server.Users[0].Silo);
+		Assert.Equal(sent, _silo.Requests.Count);
+	}
+
+	/// <summary>
+	/// Everything that would carry a held session's token, tried while it is held: a Collections read, a read with the
+	/// access token run out (a session in use refreshes first), the account and its profiles, an events ticket, a write,
+	/// and both sign-outs. Not one request of any kind reaches the fake, and the session stays on this PC.
+	/// </summary>
+	[Fact]
+	public async Task AHeldSiloSession_SendsNothing_WhateverIsTried()
+	{
+		var server = new SavedServer
+		{
+			Id = _id, DisplayName = "Den", PublicUrl = OpenAddress, LastUser = "alice",
+			Users = [new SavedUser { Username = "alice", Password = [1, 2, 3] }],
+		};
+		_servers.Add(server);
+		await _sessions.KeepAsync(OpenAddress, Alice, Kept("alice-token") with { AccessExpires = DateTimeOffset.UtcNow.AddMinutes(-5) }, "alice", remember: true);
+		var key = HomeCache.FileKey(OpenAddress, Alice);
+		var sent = _silo.Requests.Count;
+
+		SavedServerExtensions.NetworkForTests.Value = Cafe;
+		var (sessions, card) = NextRun(OpenAddress);
+		sessions.Restore(server, OpenAddress, Alice, "alice");
+		Assert.Equal(SiloAddress, sessions.HeldAddress(key));
+
+		await Record.ExceptionAsync(() => sessions.GetAsync(key, "/api/v2/collections?limit=50")); // a Collections read (refreshing first, were it in use)
+		await Record.ExceptionAsync(() => sessions.GetAsync(key, "/api/v2/catalog?limit=1"));
+		await Record.ExceptionAsync(() => sessions.AccountAsync(key));
+		await Record.ExceptionAsync(() => sessions.ProfilesAsync(key));
+		await Record.ExceptionAsync(() => sessions.EventsTicketAsync(key));
+		await Record.ExceptionAsync(() => sessions.WriteAsync(key, HttpMethod.Post, "/api/v2/watchlist/1"));
+		await sessions.SignOutAsync();
+		await sessions.EndNativeAsync();
+		card.ShowSilo();
+		await card.SignOutOfSiloCommand.ExecuteAsync(null);
+		await sessions.LeaveAsync();
+		await Task.Delay(200); // anything sent off without waiting
+
+		Assert.Equal(sent, _silo.Requests.Count); // 0 requests in total
+		Assert.NotEmpty(server.Users[0].Silo);     // kept
+		Assert.Equal(SiloAddress, sessions.HeldAddress(key));
+		Assert.False(sessions.Has(key));
+	}
+
+	/// <summary>On the network saved with the server nothing changes: the kept session is in use after the sign-in, with no question.</summary>
+	[Fact]
+	public async Task ASiloSessionKeptBesideAJellyfinSignIn_OnTheServersSavedNetwork_IsInUseByItself()
+	{
+		var server = await Den(native: false);
+		SavedServerExtensions.NetworkForTests.Value = Home;
+		var (sessions, card) = NextRun(LayerAddress);
+		sessions.Restore(server, LayerAddress, Alice, "alice");
+		card.ShowSilo();
+		Assert.True(sessions.Has(HomeCache.FileKey(LayerAddress, Alice)));
+		Assert.Null(sessions.HeldAddress(HomeCache.FileKey(LayerAddress, Alice)));
+		Assert.False(card.SiloHeld);
+		Assert.True(card.SiloSignedIn);
+	}
 }

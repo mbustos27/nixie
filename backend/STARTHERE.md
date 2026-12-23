@@ -25,6 +25,7 @@ the line you are about to add, so an inline comment cannot warn you.
 | Trickplay, the seek-preview bubble, or anything handing mpv a file to `overlay-add` (`trickplay.py`, `bifdecode.py`, `thumbfast.lua`) | [docs/artwork-pipeline.md](docs/artwork-pipeline.md) §11 |
 | Anything that resolves an audio or subtitle track (`media.py`, `sync/offline_media.py`, `_apply_remembered_tracks`, `configure_streams`) | [docs/track-selection.md](docs/track-selection.md) |
 | Anything that hands mpv a URL or a header, or fetches from the server outside the apiclient | [docs/auth-headers.md](docs/auth-headers.md) |
+| How a stream or a subtitle sidecar reaches mpv (`_load_url`, `_add_external_sub`): the token is not in a file's name | [docs/open-name.md](docs/open-name.md) |
 | Writing a test, or adding/extending a fake | [docs/testing.md](docs/testing.md) |
 | Acting on a review finding, or anything that looks obviously wrong in an old file | [docs/do-not-fix.md](docs/do-not-fix.md) |
 

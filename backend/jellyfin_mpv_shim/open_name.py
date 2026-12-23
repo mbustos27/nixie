@@ -48,6 +48,13 @@ ACK = "user-data/fluentfin/open-name"
 #: How long the script gets to acknowledge an address. It answers in about
 #: a millisecond; past this the real address is loaded, as before.
 ACK_WAIT = 0.5
+#: mpv's "Failed to open <address>." line is its ``stream`` module's, and
+#: names the address it opened, token and all; mpv's console (the backtick)
+#: shows it. Kept off mpv's terminal and console; the backend's own log
+#: still gets it (redacted), since that does not go through ``msg-level``.
+#: After a failed load mpv's ``ytdl_hook`` hands the same address to
+#: yt-dlp where one is installed, and prints what that answers.
+QUIET = {"stream": "no", "ytdl_hook": "no"}
 #: Query parameters that are the access token (Jellyfin reads both).
 TOKEN_KEYS = frozenset({"apikey", "api_key"})
 #: A sidecar larger than this is not ours to hold (text is a few hundred KB).
@@ -175,9 +182,12 @@ class OpenName:
             self._folder = path
         return path
 
-    def sidecar_path(self, url, index):
-        """Where sidecar ``index`` of the item goes: its extension is the
-        address's (mpv reads the format from it), its name says nothing."""
+    def sidecar_path(self, url, index, play=0):
+        """Where sidecar ``index`` of play ``play`` goes: its extension is
+        the address's (mpv reads the format from it), its name says nothing.
+        The play is in the name because a fetch outlives its play (a server
+        can take minutes to answer), and the next item's sidecar of the same
+        index must not be written to the same file."""
         with self._lock:
             folder = self._folder
         if folder is None:
@@ -186,8 +196,25 @@ class OpenName:
         ext = os.path.splitext(tail)[1].lower()
         if not (1 < len(ext) <= 6 and ext[1:].isalnum()):
             ext = ".srt"
-        return os.path.join(folder, "subtitle-%s%s" % (index, ext)).replace(
+        return os.path.join(
+            folder, "subtitle-%s-%s%s" % (play, index, ext)).replace(
             "\\", "/")
+
+
+def quiet(read, write):
+    """`QUIET` added to mpv's ``msg-level``, the rest of it kept (it is one
+    option: mpv has no "append" for it). ``read()`` answers the option as a
+    map, ``write(map)`` sets it. A refusal is logged: the name still holds,
+    and only mpv's console after a failed load would name the address."""
+    try:
+        levels = dict(read() or {})
+        levels.update(QUIET)
+        write(levels)
+        return True
+    except Exception:
+        log.warning("mpv did not take msg-level %s.", sorted(QUIET),
+                    exc_info=True)
+        return False
 
 
 def fetch_sidecar(url, path, verify=True, get=None):

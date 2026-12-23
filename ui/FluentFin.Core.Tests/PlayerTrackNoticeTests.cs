@@ -56,6 +56,33 @@ public sealed class PlayerTrackNoticeTests
 		Assert.Equal("Subtitles: English", Press(C));
 	}
 
+	/// <summary>
+	/// Nixie 1.22: a gamepad's X is C, by the same action (the key map sends both to it, so they cannot drift apart): the same
+	/// lines, the same commands to the backend, in the full window and in the mini player; and with no subtitles the same words.
+	/// </summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void XOnAGamepad_DoesWhatCDoes_AndSaysTheSame(bool mini)
+	{
+		const int X = MpvControlsViewModel.Keys.GamepadX;
+		Assert.Equal(0xC5, X); // VK_GAMEPAD_X
+		Assert.Equal(MpvControlsViewModel.ActionFor(C, false, false, false), MpvControlsViewModel.ActionFor(X, false, false, false));
+		Tracks([Japanese51], [Spanish, English, EnglishCaptions]);
+		Playing(audio: 1, subtitle: -1);
+		_vm.IsMini = mini;
+
+		Assert.Equal("Subtitles: English", Press(X));
+		Assert.Equal("Subtitles: off", Press(X));
+		// mixed with the keyboard: one state, whichever turned it
+		Assert.Equal("Subtitles: English", Press(C));
+		Assert.Equal("Subtitles: off", Press(X));
+		Assert.Equal(new[] { 4, -1, 4, -1 }, _sent.Where(x => x.Command == Bridge.Commands.SetSubtitle).Select(x => (int)x.Args!["index"]!).ToArray());
+
+		Tracks([Japanese51], []);
+		Assert.Equal("This title has no subtitles", Press(X));
+	}
+
 	[Fact]
 	public void V_NamesEachTrackItPasses_SoTwoOfOneLanguageReadApart()
 	{

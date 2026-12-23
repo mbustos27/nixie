@@ -40,13 +40,23 @@ key, so none of these can be reached there.
   loaded with no hook behind it would be refused by the server (401).
 - **A sidecar.** `sub-add` runs no hook. A sidecar whose address carries a
   token is fetched by the backend on a thread of its own and mpv is given the
-  file (`<config folder>/sidecars/subtitle-<index>.<ext>`, emptied at each
+  file (`<config folder>/sidecars/subtitle-<play>-<index>.<ext>`, emptied at each
   start). The fetch sends no header of ours and uses the server's certificate
   setting (`auth.ssl`). A sidecar with no token in its address goes to mpv as
   before.
 
+- **A load that fails.** mpv's `stream` module prints "Failed to open
+  <address>." with the address it opened, and the console shows mpv's
+  messages. `open_name.quiet` adds `stream=no` and `ytdl_hook=no` to mpv's
+  `msg-level`, which keeps that line, and whatever yt-dlp answers when mpv
+  hands it the failed address, off mpv's terminal and console. The backend's log still gets it
+  (redacted): its copy of mpv's messages does not go through `msg-level`.
+
 ## What it does not cover
 
+- An mpv with no Lua, or older than 0.36, or whose script did not answer:
+  the address is loaded as it is and every page above shows it, as before.
+  The log says so ("it is told the address as it is").
 - `stream-open-filename` and `stream-path` still hold the address. No page of
   mpv's prints them; a script of the user's own in mpv's config folder can
   read them (before, it could read `path` and `http-header-fields`).

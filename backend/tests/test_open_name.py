@@ -165,6 +165,9 @@ class ShownNameTest(unittest.TestCase):
         self.assertFalse(same("d/sub/x.srt", "d/sub/y.srt"))
 
 
+ATTACHED = [("load-script", "open_name.lua")]
+
+
 class _Player:
     """Records commands; ``acks`` decides what the script would answer."""
 
@@ -251,7 +254,24 @@ class LoadNameTest(unittest.TestCase):
         names = self.names(player)
         self.assertEqual(self.NAME, names.load_name(
             player, self.NAME, lambda: player.ack))
-        self.assertEqual([("load-script", "open_name.lua")], player.commands)
+        self.assertEqual(ATTACHED, player.commands)
+
+    def test_the_quiet_keeps_the_rest_of_msg_level(self):
+        """mpv's console shows its ``stream`` module's "Failed to open
+        <address>." (`MpvNameTest` measures it)."""
+        wrote = []
+        self.assertTrue(open_name.quiet(lambda: {"all": "warn"},
+                                        wrote.append))
+        self.assertEqual([{"all": "warn", "stream": "no",
+                           "ytdl_hook": "no"}], wrote)
+        self.assertTrue(open_name.quiet(lambda: None, wrote.append))
+        self.assertEqual({"stream": "no", "ytdl_hook": "no"}, wrote[-1])
+
+    def test_a_refused_quiet_is_not_an_error(self):
+        def refuse(_levels):
+            raise RuntimeError("no such option")
+
+        self.assertFalse(open_name.quiet(dict, refuse))
 
     def test_the_player_loads_the_name(self):
         """`PlayerManager._load_url`, the one place a stream is loaded."""
@@ -288,11 +308,14 @@ class SidecarTest(unittest.TestCase):
 
     def test_the_file_has_a_name_that_says_nothing(self):
         path = self.names.sidecar_path(self.url, 2)
-        self.assertTrue(path.endswith("/sidecars/subtitle-2.srt"), path)
+        self.assertTrue(path.endswith("/sidecars/subtitle-0-2.srt"), path)
+        # the next play's sidecar of the same index is another file
+        self.assertTrue(self.names.sidecar_path(self.url, 2, 7).endswith(
+            "/sidecars/subtitle-7-2.srt"))
         self.assertNotIn(TOKEN, path)
         odd = self.names.sidecar_path(
             "http://h/Stream.%s?ApiKey=x" % ("a" * 30), 3)
-        self.assertTrue(odd.endswith("subtitle-3.srt"), odd)
+        self.assertTrue(odd.endswith("subtitle-0-3.srt"), odd)
         # each start empties it
         with open(path, "w") as handle:
             handle.write("old")
@@ -407,6 +430,35 @@ class MpvNameTest(unittest.TestCase):
             time.sleep(0.05)
         self.fail("mpv did not open the file (refused: %d)"
                   % len(self.server.refused))
+
+    def test_a_failed_open_is_not_named_on_mpvs_terminal(self):
+        """What mpv's console (the backtick) shows is what its terminal
+        gets. A load that fails prints "Failed to open <address>." with the
+        address mpv opened, the token in it; with `open_name.QUIET` it does
+        not. The first half is the measurement: the day it fails, mpv no
+        longer prints the address and the quiet can go."""
+        gone = "%s/Videos/gone/stream.mkv?ApiKey=%s" % (self.server_url, TOKEN)
+
+        def said(*options):
+            done = subprocess.run(
+                [shutil.which("mpv"), "--no-config", "--vo=null", "--ao=null",
+                 "--force-window=no", "--ytdl=no", "--network-timeout=5",
+                 "--idle=no"] + list(options) + [gone],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, timeout=60, check=False)
+            return done.stdout.decode("utf-8", "replace")
+
+        self.assertIn(TOKEN, said(), "mpv no longer names the address")
+        self.assertNotIn(TOKEN, said("--msg-level=" + ",".join(
+            "%s=%s" % pair for pair in open_name.QUIET.items())))
+
+    def test_the_real_mpv_takes_the_quiet(self):
+        self.player.command("set_property", "msg-level", {"ffmpeg": "error"})
+        self.assertTrue(open_name.quiet(
+            lambda: self.read("msg-level"),
+            lambda v: self.player.command("set_property", "msg-level", v)))
+        self.assertEqual({"ffmpeg": "error", "stream": "no",
+                          "ytdl_hook": "no"}, self.read("msg-level"))
 
     def held(self):
         """Every property one of mpv's own pages prints."""

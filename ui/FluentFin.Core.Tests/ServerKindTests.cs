@@ -4,6 +4,7 @@ using Jellyfin.Sdk.Generated.Models;
 namespace FluentFin.Core.Tests;
 
 /// <summary>Nixie 1.9.1 (silo): the stand-in paths tell a Silo server (jellycompat-api.md 495-500); a real Jellyfin's do not.</summary>
+[Collection(SessionInfoCollection.Name)] // (signs in through SiloFake.SignIn, which sets SessionInfo's statics: one at a time with the other tests that do, or its token turns up in theirs)
 public sealed class ServerKindTests
 {
 	[Fact]

@@ -383,6 +383,24 @@ class TokenNowhereTest(unittest.TestCase):
             self.assertTrue(any(t.get("external") and t.get("selected")
                                 for t in tracks),
                             "item %d: the sidecar is loaded and shown" % step)
+            if step == 0:
+                # mpv's console would name an address that failed to open
+                levels = mpv.get("msg-level") or {}
+                self.assertEqual(("no", "no"), (levels.get("stream"),
+                                                levels.get("ytdl_hook")))
+                # a seek still lands: the name is not what mpv reads from
+                self.assertTrue((bridge.request(
+                    "seek", {"positionTicks": 10 * 10_000_000})
+                    or {}).get("ok"), "seek")
+                deadline = time.monotonic() + 20
+                at = None
+                while time.monotonic() < deadline:
+                    at = mpv.get("time-pos")
+                    if isinstance(at, (int, float)) and 9 <= at <= 19:
+                        break
+                    time.sleep(0.1)
+                self.assertTrue(isinstance(at, (int, float))
+                                and 9 <= at <= 19, "the seek landed")
             for name in ("filename", "path", "playlist", "track-list",
                          "media-title", "filename/no-ext"):
                 held["%d %s" % (step, name)] = json.dumps(mpv.get(name))

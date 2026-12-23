@@ -201,6 +201,14 @@ public static class PlayerKeyRouter
 			return PlayerKeyDecision.Swallow;
 		}
 
+		if (key == MpvControlsViewModel.Keys.GamepadX && focus == PlayerFocus.List)
+		{
+			// Nixie 1.22: a gamepad's X turns subtitles on or off (as C), but not from inside an open menu, a list or Cinematic's
+			// panel: there a face button that changed the video behind the menu would be a surprise. It stays the focused
+			// element's (which has no use for it), as in a text box or under a dialog, so a notice with the keyboard on it keeps its Undo
+			return PlayerKeyDecision.Element;
+		}
+
 		if (MpvControlsViewModel.ActionFor(key, control, shift, alt) is not { } action)
 		{
 			return PlayerKeyDecision.Element;

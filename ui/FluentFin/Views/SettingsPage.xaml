@@ -933,7 +933,28 @@
                         Header="Silo"
                         HeaderIcon="{ui:FontIcon Glyph=&#xE77B;}"
                         Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.SiloShown), Mode=OneWay}">
-                        <Grid MinWidth="150">
+                        <Grid MinWidth="150" RowSpacing="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <!--  Nixie 1.22: a kept Silo session Nixie did not use on this network (its address isn't encrypted): the yes,
+                                  in the same slot; after it, on a network with a name of its own, Remember this network below  -->
+                            <Button
+                                x:Name="SiloSignInHereButton"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.Name="Sign in to Silo here"
+                                Command="{x:Bind ViewModel.SignInToSiloHereCommand}"
+                                Content="Sign in to Silo here"
+                                Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.SiloHeld), Mode=OneWay}" />
+                            <Button
+                                x:Name="SiloRememberNetworkButton"
+                                Grid.Row="1"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.Name="Remember this network"
+                                Command="{x:Bind ViewModel.RememberSiloNetworkCommand}"
+                                Content="Remember this network"
+                                Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.SiloCanRemember), Mode=OneWay}" />
                             <Button
                                 x:Name="SiloSignInButton"
                                 HorizontalAlignment="Stretch"

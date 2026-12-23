@@ -124,6 +124,50 @@ public sealed class SiloPinGateTests
 		Assert.Equal(1, Prompts);
 	}
 
+	// the 1.22 stopper "a dialog over a playing video", its other half: the prompt never OPENED over a video, but one that was open
+	// stayed when a video STARTED under it (another device's Play, or a SyncPlay group's, over the Jellyfin socket of a sign-in that
+	// has "Sign in to Silo too": WebSocketMessageHandler navigates to the player with no click)
+	[Fact]
+	public async Task AVideoStartsUnderTheOpenPrompt_ItCloses_WaitsForThePlayerToBeLeft_ThenOpensOnce()
+	{
+		await Refused();
+		Assert.Equal(1, Prompts);
+		using var hides = _closed[0].Register(() => _prompts[0].TrySetResult(SiloPinAnswer.NotShown)); // the dialog hides when its token is cancelled
+
+		_gate.OverVideo(true); // the player page shows under the prompt
+		Assert.True(_closed[0].IsCancellationRequested);
+		Assert.False(_gate.IsOpen);
+		Assert.True(_gate.IsWaiting);
+		await Refused(); // refused again while it plays, and the queue's next video
+		_gate.OverVideo(true);
+		Assert.Equal(1, Prompts);
+
+		_gate.OverVideo(false); // the player is left: the prompt again, once
+		Assert.Equal(2, Prompts);
+		Assert.True(_gate.IsOpen);
+		Assert.False(_gate.IsWaiting);
+		_gate.OverVideo(false);
+		Assert.Equal(2, Prompts);
+
+		// one the person asked for (a page's Enter PIN, the Account menu) is no different
+		_prompts[1].SetResult(SiloPinAnswer.Declined);
+		var asked = _gate.AskNowAsync(Key);
+		Assert.Equal(3, Prompts);
+		using var hidesToo = _closed[2].Register(() => _prompts[2].TrySetResult(SiloPinAnswer.NotShown));
+		_gate.OverVideo(true);
+		Assert.Equal(SiloPinAnswer.NotShown, await asked);
+		Assert.True(_gate.IsWaiting);
+		_gate.OverVideo(false);
+		Assert.Equal(4, Prompts);
+
+		// and Not now on that one is still Not now: nothing opens by itself after the next video
+		_prompts[3].SetResult(SiloPinAnswer.Declined);
+		_gate.OverVideo(true);
+		_gate.OverVideo(false);
+		Assert.Equal(4, Prompts);
+		Assert.False(_gate.IsWaiting);
+	}
+
 	[Fact]
 	public async Task APromptThatCouldNotBeShown_IsAskedForAtTheNextPage_NotLost()
 	{

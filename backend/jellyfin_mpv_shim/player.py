@@ -1448,6 +1448,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # FluentFin MPV (1.22.1): the hook that lets a file's name differ
         # from the address mpv opens (open_name).
         self._names().attach(self._player, get_resource(open_name.SCRIPT))
+        open_name.quiet(lambda: self._mpv_option("msg-level"),
+                        lambda v: self._mpv_option("msg-level", v))
 
         # The menu object must survive mpv re-creation (crash recovery,
         # idle-quit): its is_menu_shown state gates idle_quit, and callers
@@ -5340,10 +5342,19 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             names = self._open_names = open_name.OpenName()
         return names
 
-    def _read_open_ack(self):
+    def _mpv_option(self, name, *value):
+        """Read (or with a value, write) a property as mpv's own type, on
+        either backend."""
         if is_using_ext_mpv:
-            return self._player.command("get_property", open_name.ACK)
-        return self._player._get_property(open_name.ACK)
+            if value:
+                return self._player.command("set_property", name, value[0])
+            return self._player.command("get_property", name)
+        if value:
+            return self._player._set_property(name, value[0])
+        return self._player._get_property(name)
+
+    def _read_open_ack(self):
+        return self._mpv_option(open_name.ACK)
 
     def _load_url(self, url, options):
         """FluentFin MPV: ``loadfile`` with per-file ``options`` where this
@@ -5530,7 +5541,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 names.folder(conffile.confdir(APP_NAME))
             except Exception:
                 log.warning("no folder for subtitle sidecars", exc_info=True)
-        path = names.sidecar_path(url, sub_id)
+        path = names.sidecar_path(url, sub_id, epoch)
         try:
             verify = bool(video.client.config.data.get("auth.ssl", True))
         except Exception:
