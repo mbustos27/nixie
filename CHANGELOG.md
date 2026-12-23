@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.23.2 - 2026-12-23
+
+Fixes for 1.23.1: an episode resumed or moved into its credits no longer jumps to the next one, a watch party ends properly when the
+PC goes to sleep, and Nixie's log no longer holds the ids of your plays.
+
+- **Up next**
+  - An episode resumed, or moved, more than ten seconds into its marked credits no longer moves on to the next episode at once.
+    The prompt (in Drive-in, the Up next board too) appears with a full ten-second countdown from where you landed, in all four
+    themes, on Jellyfin and on Silo. Moving again while it counts starts the count again; moving back out of the credits ends it.
+  - Playing into the credits counts from their start, as before. With auto-play off nothing is counted and nothing advances, as before.
+- **Watch together**
+  - When the PC goes to sleep, the party is ended and your friend is told before Windows is given the go-ahead (Nixie waits one
+    second at most). Since 1.23.1 a PC that suspended at once could leave a friend with an invite that could not be joined.
+- **Privacy**
+  - Nixie's log names a play by a short name made from its id (p- and eight characters), not by the id itself, in its own lines and
+    in any address or player message it writes down. What Nixie tells the server is unchanged.
+- **Fixes**
+  - Back from the player puts the keyboard on Play when Play was what you pressed, also after a touch or a pen moved a row by one
+    of its posters first, and when the mouse wheel was turned after a poster was pressed. The poster could get the keyboard instead.
+  - A page you came back to within a moment of leaving keeps reacting to changes (a row whose card is added or removed, a setting
+    that changes). Read in the code in 1.23.1, not seen happening; the same fix Home's rows had there.
+
+**Not checked:** real servers, a real gamepad, a real touch screen or pen (the touch and pen fix is tested on its rule, not with a
+finger), a PC really going to sleep (the handler is tested, with a stand-in for the relay), and two real PCs. The redirect change of
+1.23.1 was still not run against a real Silo server. The full basics gate was not run.
+
+**Known, not fixed:** memory still rises a little with every Settings visit (about 2 to 3 MB after the first few) and every play
+(about 8 to 10 MB). Both are outside the .NET heap, and the cause is not found. The first Play after starting Nixie still holds the
+window for about a quarter of a second. On Silo, a subtitle's signed address can still show on mpv's own stats page. The known
+issues of 1.22.0 still stand, except the token on mpv's pages and the sign-in sent along with a redirect. There is no matching TV
+release yet.
+
 ## 1.23.1 - 2026-12-23
 
 Play starts without freezing the window, Drive-in has an Up next board in the player, Play on a show starts the episode that is
