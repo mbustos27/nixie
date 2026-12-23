@@ -83,13 +83,16 @@ if ($plParts -contains 'player') {
     # a part-watched film's entry in Home's Continue watching row (Classic's and Drive-in's card; Cinematic's and Editorial's Up
     # next), in view or not: the first one, whichever film it is (a native Silo's row is Silo's own list, a Jellyfin's the
     # films with a saved spot); a press on it plays it at once
+    # Classic's, Drive-in's and Cinematic's entry says "45% watched"; Editorial's Up next line says what is left ("1h 12m left",
+    # "in progress"), and "next episode" for one not started, which is left out
+    $plWatched = ', \d+% watched|, [^,]* left$|, in progress$'
     function Pl-Entry {
         $kinds = New-Object System.Windows.Automation.OrCondition(
             (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)),
             (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
         foreach ($list in @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::List))) |
                 Where-Object { try { $_.Cached.Name -in @('Continue watching', 'Up next') } catch { $false } })) {
-            $hit = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $kinds) | Where-Object { try { $_.Current.Name -match ', \d+% watched' } catch { $false } }) | Select-Object -First 1
+            $hit = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $kinds) | Where-Object { try { $_.Current.Name -match $plWatched } catch { $false } }) | Select-Object -First 1
             if ($hit) { return $hit }
         }
         $null
