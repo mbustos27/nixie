@@ -362,19 +362,23 @@ public sealed class WatchFlow : IDisposable
 			Said?.Invoke(PartyText.NotNow(arrival.From.Name));
 		}
 
-		if (shown is not null && shown.From.Id == arrival.From.Id && note.What == WatchNote.Off && note.IsAbout(shown.Invite))
+		// taken back: the invite goes, wherever it waits. One behind another friend's card has no card yet, and would get one later for a party that is off
+		if (note.What == WatchNote.Off && _inbox.WaitingInvites.FirstOrDefault(a => a.From.Id == arrival.From.Id && note.IsAbout(WatchInvite.TryParse(a.WatchCode))) is { WatchCode: { } off })
 		{
-			_inbox.WatchDone(shown.Code);
-			bool wasUp;
+			_inbox.WatchDone(off);
+			var wasUp = false;
 			lock (_lock)
 			{
-				wasUp = _visible == shown.Code;
-				_unseen = null; // taken back: nothing was missed
+				if (shown is not null && shown.Code == off)
+				{
+					wasUp = _visible == off;
+					_unseen = null; // taken back: nothing was missed
+				}
 			}
 
 			if (wasUp)
 			{
-				Said?.Invoke(PartyText.TookBack(shown.From.Name));
+				Said?.Invoke(PartyText.TookBack(arrival.From.Name));
 			}
 
 			Look();
