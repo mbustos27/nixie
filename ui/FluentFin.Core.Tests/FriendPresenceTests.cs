@@ -680,18 +680,26 @@ public sealed class FriendPresenceTests : IDisposable
 		var page = sam.Page();
 		var row = page.Friends.Single();
 		await Until(() => row.Sharing == "Sees when you're online");
+		// The page is told (Changed) and reads again. In the app that is one thread; here each reload runs on the thread that raised it, and
+		// one that began earlier can finish later with what it read then. So: that it was told, and then what a read says.
+		var told = 0;
+		sam.Status.Changed += () => Interlocked.Increment(ref told);
 		_w.Relay.Hook = r => r.RequestUri!.AbsolutePath.StartsWith("/box", StringComparison.Ordinal) ? null : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
-		await Until(() => row.Sharing == FriendRow.NoLineText);
+		await Until(() => sam.Status.NoLine && told > 0);
+		page.Load();
 		Assert.Equal("Not shared right now: Nixie can't reach the friend inbox's server", row.Sharing);
 		_w.Skew += TimeSpan.FromMinutes(20); // what Bob's Nixie held has run out by now
 		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Offline);
 		await Task.Delay(300);
-		Assert.Equal((FriendRow.NoLineText, true), (row.Sharing, sam.Status.NoLine));
+		page.Load();
+		Assert.Equal((FriendRow.NoLineText, true, false), (row.Sharing, sam.Status.NoLine, sam.Status.Reaches(bob.Me)));
 
+		told = 0;
 		_w.Relay.Hook = null; // back
 		_w.Skew += TimeSpan.FromMinutes(20);
-		await Until(() => row.Sharing == "Sees when you're online");
-		Assert.False(sam.Status.NoLine);
+		await Until(() => !sam.Status.NoLine && sam.Status.Reaches(bob.Me) && told > 0);
+		page.Load();
+		Assert.Equal("Sees when you're online", row.Sharing);
 	}
 
 	/// <summary>The check on the limit was on its way when another profile signed in (or the limits changed): its answer, "no limit", named the new profile's title.</summary>
