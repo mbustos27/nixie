@@ -137,6 +137,7 @@ public sealed class FriendPresence : IAsyncDisposable
 	private int _profile; // goes up when the profile or its limits change: an answer asked for before that is not this profile's
 	private bool _asking;
 	private bool _wasOn; // IsOn as ApplyAsync last saw it: the limit is asked when status comes on
+	private volatile bool _noLine; // the last step didn't get through to the relay
 	private readonly Dictionary<string, int> _unsaved = []; // under _lock: by friend, a choice of less that couldn't be written down; it outlives a reread of the file
 
 	public FriendPresence(FriendInbox inbox, IStatusStore store, ILocalSettingsService settings, ILogger? log = null)
@@ -331,6 +332,12 @@ public sealed class FriendPresence : IAsyncDisposable
 	/// this key in (an older Nixie, friend status off there, their 16 places taken), nor while the relay has no status at all.
 	/// </summary>
 	public bool Reaches(InboxAddress friend) => IsOn && _sync?.Reaches(friend) == true;
+
+	/// <summary>
+	/// This PC's status isn't getting to the friend inbox's server now: the last step failed, or the inbox has no connection. What friends hold
+	/// of it runs out, and that is this PC's side, not a friend who hasn't let it in: a page says which.
+	/// </summary>
+	public bool NoLine => IsOn && _sync is not null && (_noLine || _inbox.State == InboxLiveState.Stopped);
 
 	// ---- what this PC does
 
@@ -879,6 +886,12 @@ public sealed class FriendPresence : IAsyncDisposable
 				// the relay is out, or asked for time (Retry-After): nothing brings the next request forward, not a change of focus, not a
 				// status about to run out. A choice of the person's does while the relay is only out; never when it said "slow down".
 				var held = tick.Failure != InboxFailure.None;
+				if (_noLine != held)
+				{
+					_noLine = held;
+					Changed?.Invoke(); // a card says whether this PC's status gets out
+				}
+
 				Volatile.Write(ref _slowUntil, tick.Failure == InboxFailure.Busy ? (now + wait).ToUnixTimeMilliseconds() : 0);
 				if (!held)
 				{

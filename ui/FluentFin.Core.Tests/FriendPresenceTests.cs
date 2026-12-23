@@ -669,6 +669,31 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Equal(calls, _w.Relay.StatusCallsBy(sam.Me));
 	}
 
+	/// <summary>
+	/// With the relay out, what a friend held of this PC ran out after four minutes and the card said "Shared once Bob's Nixie allows it":
+	/// Bob's Nixie allows it. It is this PC that can't get through.
+	/// </summary>
+	[Fact]
+	public async Task With_the_relay_out_the_card_says_so_and_does_not_put_it_on_the_friend()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		var page = sam.Page();
+		var row = page.Friends.Single();
+		await Until(() => row.Sharing == "Sees when you're online");
+		_w.Relay.Hook = r => r.RequestUri!.AbsolutePath.StartsWith("/box", StringComparison.Ordinal) ? null : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+		await Until(() => row.Sharing == FriendRow.NoLineText);
+		Assert.Equal("Not shared right now: Nixie can't reach the friend inbox's server", row.Sharing);
+		_w.Skew += TimeSpan.FromMinutes(20); // what Bob's Nixie held has run out by now
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Offline);
+		await Task.Delay(300);
+		Assert.Equal((FriendRow.NoLineText, true), (row.Sharing, sam.Status.NoLine));
+
+		_w.Relay.Hook = null; // back
+		_w.Skew += TimeSpan.FromMinutes(20);
+		await Until(() => row.Sharing == "Sees when you're online");
+		Assert.False(sam.Status.NoLine);
+	}
+
 	/// <summary>The check on the limit was on its way when another profile signed in (or the limits changed): its answer, "no limit", named the new profile's title.</summary>
 	[Fact]
 	public async Task An_answer_on_the_limit_that_was_asked_for_another_profile_sends_no_title()

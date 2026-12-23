@@ -78,6 +78,14 @@ public sealed partial class FriendRow(string id, string name, string note = "") 
 	[NotifyPropertyChangedFor(nameof(Sharing), nameof(FullName))]
 	public partial bool Reaches { get; set; }
 
+	/// <summary>This PC's status isn't getting to the friend inbox's server now (<see cref="FriendPresence.NoLine"/>): the card says that, and doesn't put it on the friend.</summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(Sharing), nameof(FullName))]
+	public partial bool NoLine { get; set; }
+
+	/// <summary>Said on a friend's card while this PC's status can't get out.</summary>
+	public const string NoLineText = "Not shared right now: Nixie can't reach the friend inbox's server";
+
 	/// <summary>Status can be shared with them: added on both sides, with status on.</summary>
 	[ObservableProperty]
 	public partial bool CanShare { get; set; }
@@ -91,6 +99,7 @@ public sealed partial class FriendRow(string id, string name, string note = "") 
 	public string Sharing => Share switch
 	{
 		ShareLevel.Nothing => "",
+		_ when NoLine => NoLineText,
 		_ when !Reaches => $"Shared once {Name}'s Nixie allows it",
 		ShareLevel.Online => "Sees when you're online",
 		ShareLevel.Watching when NoTitles => "Sees when you're online and that you're watching, never the title",
@@ -638,12 +647,13 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 					Share = isMutual && statusOn ? presence!.ShareWith(f.Id) : ShareLevel.Nothing,
 					Reaches = isMutual && statusOn && presence!.Reaches(f),
 					NoTitles = statusOn && presence!.TitlesLimited,
+					NoLine = isMutual && statusOn && presence!.NoLine,
 				};
 			}))
 			.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 		RowsInPlace.Update(Friends, rows, r => (r.Id, r.Name), (old, now) =>
 		{
-			(old.Note, old.Status, old.Kind, old.Watching, old.CanShare, old.Share, old.Reaches, old.NoTitles) = (now.Note, now.Status, now.Kind, now.Watching, now.CanShare, now.Share, now.Reaches, now.NoTitles);
+			(old.Note, old.Status, old.Kind, old.Watching, old.CanShare, old.Share, old.Reaches, old.NoTitles, old.NoLine) = (now.Note, now.Status, now.Kind, now.Watching, now.CanShare, now.Share, now.Reaches, now.NoTitles, now.NoLine);
 			return true;
 		});
 		RowsInPlace.Update(Asking, [.. (inbox?.Book?.Asking() ?? []).Select(q => new AskingRow(q))], r => r.Question.Person?.Fingerprint, (old, now) => old.ToString() == now.ToString());
