@@ -26,6 +26,41 @@ public sealed class DriveInPlayerUpNextTests
 	public void TheBoardStands_OnlyWithThePrompt_AndOnlyWhereThereIsRoom(bool pill, bool mini, bool asking, double width, double height, bool stands) =>
 		Assert.Equal(stands, DriveInNext.Stands(pill, mini, asking, width, height));
 
+	// Nixie 1.24 (Play's start): the board was built as every player opened, in this theme alone, to stay hidden all episode
+	[Fact]
+	public void TheBoardIsBuiltWhenItFirstStands_NotAsThePlayerOpens()
+	{
+		var code = Code("Themes", "DriveIn", "Controls", "DriveInPlayer.UpNext.cs");
+		var hook = code[code.IndexOf("private static void HookNext(", StringComparison.Ordinal)..code.IndexOf("private static void BindNext(", StringComparison.Ordinal)];
+		Assert.DoesNotContain("new UpNextMarquee", hook);
+		Assert.DoesNotContain("Children.Insert", hook);
+		Assert.DoesNotContain("RaiseBoard(", hook);
+		var update = code[code.IndexOf("private static void UpdateNext(", StringComparison.Ordinal)..];
+		// after the test of whether it stands at all
+		Assert.True(update.IndexOf("DriveInNext.Stands(", StringComparison.Ordinal) < update.IndexOf("dress.Board ??= RaiseBoard(row, host);", StringComparison.Ordinal));
+		Assert.Contains("dress.Board ??= RaiseBoard(row, host);", update);
+	}
+
+	// Nixie 1.24 (the owner: "scale the board on large screens"): the board stayed 410 wide with 23 px words in any player
+	[Theory]
+	[InlineData(1280, 800, 1.0)]
+	[InlineData(1920, 1080, 1.0)]
+	[InlineData(2560, 1392, 1.29)]
+	[InlineData(2560, 1440, 1.33)]
+	[InlineData(3840, 2160, 2.0)]
+	[InlineData(5120, 2880, 2.0)]   // no more than twice
+	[InlineData(3840, 1080, 1.0)]   // a wide, low player: by its height
+	[InlineData(double.NaN, 1080, 1.0)]
+	public void InALargePlayer_TheBoardShowsLarger_ByTheTighterSide(double width, double height, double zoom)
+	{
+		Assert.Equal(zoom, DriveInNext.Zoom(width, height));
+		var code = Code("Themes", "DriveIn", "Controls", "DriveInPlayer.UpNext.cs");
+		Assert.Contains("board.Zoom(DriveInNext.Zoom(host.ActualWidth, host.ActualHeight));", code);
+		// grown from the corner the player places over the prompt, so it never moves onto the buttons
+		var marquee = Code("Themes", "DriveIn", "Controls", "UpNextMarquee.xaml.cs");
+		Assert.Contains("Board.RenderTransformOrigin = new Windows.Foundation.Point(1, 1);", marquee);
+	}
+
 	[Fact]
 	public void TheBoardNamesWhatPlaysNext_AndFallsBackToThePromptsWords()
 	{

@@ -26,9 +26,21 @@ public sealed record DriveInLayout(
 	double SunRadius,
 	IReadOnlyList<CarRow> Cars,
 	double RowsTop,
-	int Legs = 3)
+	int Legs = 3,
+	double SignZoom = 1)
 {
 	public const double WideFrom = 1600, SignFrom = 1000;
+
+	/// <summary>
+	/// Nixie 1.24 (the owner: "scale the board on large screens"): how much larger than drawn the sign (NOW SHOWING and the UP
+	/// NEXT board) shows at a window width: as drawn up to 1920, then with the window up to <see cref="MaxSignZoom"/> (from
+	/// 2592 on). The board stayed 444 wide with 17 px titles in a 2560 or a 3840 window. No more than that: the screen beside it
+	/// stops at <see cref="MaxScreenWidth"/>, and the board ends above the ground the screen stands on (<see cref="Home"/>).
+	/// </summary>
+	public static double SignZoomFor(double width) => Math.Round(Math.Clamp(width / 1920, 1, MaxSignZoom), 2);
+
+	/// <summary>The most the sign grows (<see cref="SignZoomFor"/>).</summary>
+	public const double MaxSignZoom = 1.35;
 
 	/// <summary>Compact Home's strip, the top bar included (the concept: "folds it into a 200 px strip").</summary>
 	public const double CompactHeight = 200;
@@ -65,7 +77,8 @@ public sealed record DriveInLayout(
 		var wide = width >= WideFrom;
 		var sign = width >= SignFrom;
 		var right = Math.Max(24, margin - 8);
-		var boardWidth = sign ? (wide ? 444 : 352) : 0;
+		var zoom = wide ? SignZoomFor(width) : 1; // Nixie 1.24: the sign grows with a large window
+		var boardWidth = sign ? Math.Round((wide ? 444 : 352) * zoom) : 0;
 		var boardX = sign ? width - right - boardWidth : width - margin;
 		var gap = sign ? 36 : 0;
 		var maxScreen = Math.Min(MaxScreenWidth, Math.Max(640, Math.Round(width * 0.5209)));
@@ -77,11 +90,12 @@ public sealed record DriveInLayout(
 		var sceneHeight = groundY + (wide ? 50 : 40);
 
 		var entries = Core.ViewModels.DriveInHome.SignEntries(wide);
-		var arrowHeight = wide ? 74 : 58;
-		var arrow = sign ? new Rect(boardX - (wide ? 24 : 20), screenTop, boardWidth + (wide ? 24 : 20), arrowHeight) : Rect.Empty;
+		var arrowHeight = Math.Round((wide ? 74 : 58) * zoom);
+		var lead = Math.Round((wide ? 24 : 20) * zoom);
+		var arrow = sign ? new Rect(boardX - lead, screenTop, boardWidth + lead, arrowHeight) : Rect.Empty;
 		var boardTop = arrow.IsEmpty ? 0 : arrow.Bottom + (wide ? 10 : 16);
 		// the art pass: the concept's 136 left the link "All of Up next" on the last entry; room for it below the entries
-		var board = sign ? new Rect(boardX, boardTop, boardWidth, entries * (wide ? 76 : 60) + (wide ? 160 : 150)) : Rect.Empty;
+		var board = sign ? new Rect(boardX, boardTop, boardWidth, Math.Round((entries * (wide ? 76 : 60) + (wide ? 160 : 150)) * zoom)) : Rect.Empty;
 
 		var s = screenWidth / 1000;
 		var sunRadius = Math.Round(Math.Clamp(60 + (screenWidth - 640) / 360 * 56, 52, 150));
@@ -98,7 +112,7 @@ public sealed record DriveInLayout(
 			Row(groundY + 52 * s, nearK, margin - 36 * s, screen.Right - 100 * s + 220 * nearK, 370 * s, near: true),
 		};
 
-		return new DriveInLayout(width, false, wide, margin, sceneHeight, groundY, screen, board, arrow, sun, sunRadius, cars, sceneHeight + (wide ? 20 : 14));
+		return new DriveInLayout(width, false, wide, margin, sceneHeight, groundY, screen, board, arrow, sun, sunRadius, cars, sceneHeight + (wide ? 20 : 14), SignZoom: zoom);
 	}
 
 	/// <summary>

@@ -99,10 +99,7 @@ public static partial class DriveInPlayer
 		dress.Hooked = true;
 		dress.Host = host;
 		dress.Player = player;
-		dress.Board = new UpNextMarquee { Visibility = Visibility.Collapsed };
-		Canvas.SetZIndex(dress.Board, Canvas.GetZIndex(row));
-		// under the row in the same layer: the prompt's buttons and their focus rings are never under the board
-		host.Children.Insert(host.Children.IndexOf(row), dress.Board);
+		// (the board itself is built when it first stands, RaiseBoard: nothing of it is made while a play starts)
 
 		// the player's view model can come a moment after its row is loaded, and another one with another player page
 		dress.ControlsToken = player.RegisterPropertyChangedCallback(MpvPlayerControls.ControlsProperty, (_, _) => BindNext(dress));
@@ -180,9 +177,22 @@ public static partial class DriveInPlayer
 		dress.Stood = false;
 	}
 
+	/// <summary>
+	/// Nixie 1.24 (Play's start): the board, built the first time it stands (near an item's end), not as the player opens: a
+	/// letter board with its bulbs and tubes was made on every play's start, in this theme alone, to stay hidden for the whole
+	/// episode. Under the row in the same layer: the prompt's buttons and their focus rings are never under the board.
+	/// </summary>
+	private static UpNextMarquee RaiseBoard(FrameworkElement row, Panel host)
+	{
+		var board = new UpNextMarquee { Visibility = Visibility.Collapsed };
+		Canvas.SetZIndex(board, Canvas.GetZIndex(row));
+		host.Children.Insert(Math.Max(0, host.Children.IndexOf(row)), board);
+		return board;
+	}
+
 	private static void UpdateNext(NextDress dress)
 	{
-		if (dress.Board is not { } board || dress.Host is not { } host)
+		if (!dress.Hooked || dress.Host is not { } host)
 		{
 			return;
 		}
@@ -191,12 +201,19 @@ public static partial class DriveInPlayer
 		if (dress.Controls is not { } c || row.Visibility != Visibility.Visible
 			|| !DriveInNext.Stands(c.ShowsNextPill, c.IsMini, c.IsSuggestionVisible, host.ActualWidth, host.ActualHeight))
 		{
-			board.Visibility = Visibility.Collapsed;
+			if (dress.Board is { } down)
+			{
+				down.Visibility = Visibility.Collapsed;
+			}
+
 			dress.Stood = false;
 			return;
 		}
 
+		var board = dress.Board ??= RaiseBoard(row, host);
+
 		board.Show(DriveInNext.Title(c.NextItemTitle, c.NextButtonName), c.NextCountdown, c.IsPaused);
+		board.Zoom(DriveInNext.Zoom(host.ActualWidth, host.ActualHeight)); // Nixie 1.24: larger in a large player (the host's SizeChanged comes here)
 		var margin = new Thickness(0, 0, row.Margin.Right, row.Margin.Bottom + row.ActualHeight + NextGap);
 		if (board.Margin != margin)
 		{

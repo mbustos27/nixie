@@ -277,6 +277,17 @@ public static class DriveInNext
 	public static bool Stands(bool showsPill, bool mini, bool asking, double width, double height) =>
 		showsPill && !mini && !asking && width >= MinWidth && height >= MinHeight;
 
+	/// <summary>
+	/// Nixie 1.24 (the owner: "scale the board on large screens"): how much larger than its drawn size the board shows in a player
+	/// of this size: as drawn up to 1920 x 1080 (and in anything smaller, 1280 x 800 too), then with the player, by the tighter of
+	/// its width and height, up to twice (a 3840 x 2160 player). It stayed 410 wide with 23 px words at any size: small from a couch.
+	/// </summary>
+	public static double Zoom(double width, double height) =>
+		double.IsFinite(width) && double.IsFinite(height) ? Math.Round(Math.Clamp(Math.Min(width / 1920, height / 1080), 1, MaxZoom), 2) : 1;
+
+	/// <summary>The most the board grows (<see cref="Zoom"/>).</summary>
+	public const double MaxZoom = 2;
+
 	/// <summary>What plays next: the next item's name ("S2 E1 · The Return") once it is known, until then the prompt's own words ("Next episode").</summary>
 	public static string Title(string? nextTitle, string promptWords) =>
 		string.IsNullOrWhiteSpace(nextTitle) ? promptWords : nextTitle.Trim();

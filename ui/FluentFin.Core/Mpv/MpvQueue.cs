@@ -14,7 +14,7 @@ public sealed class MpvQueueException(string message) : Exception(message);
 /// resume point; an episode, a season or a series is the series' episodes in play order from
 /// <see cref="IJellyfinClient.GetSeriesEpisodes"/>, the type and series read from the page's item. It starts where
 /// FluentFin's own player starts: a movie or an episode at itself (with the streams picked on its page), a season or a
-/// series at the first episode of the series not played (as FluentFin's playlist does, a season's too).
+/// series at the episode up next in the series (ItemPlay.StartIndex; as FluentFin's playlist does, a season's too).
 /// </summary>
 public static class MpvQueue
 {
@@ -54,10 +54,29 @@ public static class MpvQueue
 			}
 
 			var whole = BridgePlayRequest.FromPlaylist(list.Select(x => x.Id!.Value), start, fromBeginning ? 0 : list[start].UserData?.PlaybackPositionTicks ?? 0, selection);
+			return FirstThenRest(whole);
+		}
+
+		return await BuildAsync(client, item, selection, fromBeginning) is { } request ? FirstThenRest(request) : null;
+	}
+
+	/// <summary>
+	/// Nixie 1.24 (Play on a long series): a queue read whole that starts at its first item goes out as that item alone, saying
+	/// <c>queueFollows</c>, with the rest right behind it (<c>set_queue</c>, docs/BRIDGE.md §4; no new message). The backend puts
+	/// the earlier episodes in for an item with nothing behind it in a queue that is not the UI's (its Previous), and for that it
+	/// read the series' episodes again: all 400 of a long show a second time on every Play of the show from its first episode,
+	/// one request per season on Silo. Said to be the UI's queue, it asks nothing. A queue that starts further in (something is
+	/// behind it), or of one item, goes out as it is.
+	/// </summary>
+	private static MpvQueueStart FirstThenRest(BridgePlayRequest whole)
+	{
+		if (whole.StartIndex != 0 || whole.ItemIds.Count < 2)
+		{
 			return new MpvQueueStart(whole, null);
 		}
 
-		return await BuildAsync(client, item, selection, fromBeginning) is { } request ? new MpvQueueStart(request, null) : null;
+		var rest = new MpvQueueRest(whole.ItemIds, 0, null);
+		return new MpvQueueStart(whole with { ItemIds = [whole.ItemIds[0]], QueueFollows = true }, Task.FromResult(rest));
 	}
 
 	/// <summary>
@@ -232,7 +251,7 @@ public static class MpvQueue
 				}
 				else
 				{
-					start = Math.Max(0, episodes.FindIndex(x => x.UserData?.Played is false or null));
+					start = ItemPlay.StartIndex(episodes); // Nixie 1.24: the one rule the page's Play label reads too
 				}
 
 				return BridgePlayRequest.FromPlaylist(episodes.Select(x => x.Id!.Value), start, episodes[start].UserData?.PlaybackPositionTicks ?? 0, selection);

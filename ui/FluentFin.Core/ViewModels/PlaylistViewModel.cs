@@ -63,6 +63,15 @@ public partial class PlaylistViewModel : ObservableObject
 			return;
 		}
 
+		// Nixie 1.24: a series' episodes start where every Play of the series does (FluentFin.Core.ItemPlay.StartIndex: the one in
+		// progress first); any other list as upstream had it
+		if (Items[0].Dto.SeriesId is { } series && Items.All(x => x.Dto.Type == BaseItemDto_Type.Episode && x.Dto.SeriesId == series))
+		{
+			SelectedItem = Items[FluentFin.Core.ItemPlay.StartIndex([.. Items.Select(x => x.Dto)])];
+			return;
+		}
+		// end Nixie 1.24
+
 		SelectedItem = Items.FirstOrDefault(x => x.Dto.UserData?.Played is false or null) ?? Items.First();
 	}
 

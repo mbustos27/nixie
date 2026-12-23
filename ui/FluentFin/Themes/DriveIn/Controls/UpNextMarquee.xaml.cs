@@ -41,6 +41,24 @@ public sealed partial class UpNextMarquee : UserControl
 		}
 	}
 
+	private double _zoom = 1;
+
+	/// <summary>
+	/// Nixie 1.24: the board <paramref name="zoom"/> times its drawn size (<see cref="DriveInNext.Zoom"/>), grown from its bottom
+	/// right corner, which stays where the player put it over the prompt. Its words are drawn again at that size (sharp).
+	/// </summary>
+	public void Zoom(double zoom)
+	{
+		if (zoom == _zoom)
+		{
+			return;
+		}
+
+		_zoom = zoom;
+		Board.RenderTransformOrigin = new Windows.Foundation.Point(1, 1);
+		Board.RenderTransform = zoom == 1 ? null : new Microsoft.UI.Xaml.Media.ScaleTransform { ScaleX = zoom, ScaleY = zoom };
+	}
+
 	/// <summary>One burst of the marquee's bulbs, as the board comes up (only while motion is allowed).</summary>
 	public void Chase() => Board.Bulbs?.Chase();
 }

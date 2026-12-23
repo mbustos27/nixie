@@ -216,10 +216,18 @@ G4-Part 'finale' {
 
 # ---- sizes: on the finale's held countdown ------------------------------------------------------------------------------------
 G4-Part 'sizes' {
+    $small = $null
     foreach ($size in @(@(1280, 800), @(2560, 1392), @(620, 560))) {
         [OffscreenUi]::Resize($script:hwnd, $script:ui.Id, $size[0], $size[1]); Start-Sleep -Milliseconds 1800
         $b = Un-Board; $pill = Un-Shown 'NextPill'
         Shot "$(G4-Id)-$($size[0])"
+        # Nixie 1.24 (the owner: "scale the board on large screens"): in a 2560 x 1392 player the board's words are larger than at
+        # 1280 x 800 (by the player's height over 1080: about 1.25), when the window really is that large here
+        if ($unDriveIn -and $b -and $size[0] -eq 1280) { $small = $b.HeadingRect.Height }
+        if ($unDriveIn -and $b -and $size[0] -eq 2560 -and $small) {
+            if ((G4-Client)[3] -lt 1300 * (G4-Dpi) / 96.0) { Say "$(G4-Id): the window does not reach 2560 x 1392 here (client $((G4-Client) -join ',')): the larger board is DriveInPlayerUpNextTests' alone" }
+            else { G4-Check '2560 x 1392' 'the board shows larger than at 1280 x 800 (it grows with a large player)' ($b.HeadingRect.Height -ge 1.15 * $small) "heading $([int]$b.HeadingRect.Height) px high, $([int]$small) at 1280 x 800" }
+        }
         if ($size[0] -lt 640) {
             if ((G4-Client)[2] -ge 640) { Say "$(G4-Id): the window does not go under 640 wide here (client $((G4-Client)[2])): the small-player case is DriveInPlayerUpNextTests' alone"; continue }
             G4-Check "$($size[0]) x $($size[1])" 'a player too small for a board shows the prompt alone' ([bool]$pill -and -not $b) "prompt $([bool]$pill); $(Un-Text $b)"
@@ -288,6 +296,162 @@ G4-Part 'last' {
     }
     Shot "$(G4-Id)-last"
     G4-Check 'last episode' "S$($end.season) E$($end.index), the show's last: through its credits no prompt and no board ever show" (-not $sawPill -and -not $sawBoard) "prompt seen $sawPill, board seen $sawBoard"
+}
+
+# ---- series: what a show's Play names is what its list marks and what plays (Nixie 1.24: one rule, ItemPlay.StartIndex) ----------
+# From the player back to the season's page, then the series' page. With S1 E3 part watched and E1, E2 never marked, Play said
+# "Play S1 E1" beside E3's time left and E3's "Up next", and started E1.
+# (the page asks the server again first, R: a change made on another device, as the harness makes it, is not pushed into an
+# open page's Play label)
+function Un-PlayName([string]$Like, [double]$Seconds = 15) {
+    Key 0x52; Start-Sleep -Seconds 2
+    $b = Wait-Until { $x = Find-Ui -Id 'PlayButton'; if ($x -and $x.Current.Name -match $Like) { $x } } -Seconds $Seconds -PollMs 250
+    if (-not $b) { $b = Find-Ui -Id 'PlayButton' }
+    if ($b) { $b.Current.Name } else { '' }
+}
+function Un-Row($Episode) {
+    $r = Find-Ui -Name $Episode.name -Type 'ListItem' -Contains -OffscreenToo
+    if (-not $r) { $r = [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, '', $Episode.name) }
+    if ($r) { $r.Current.Name } else { '' }
+}
+function Un-LeftSaid { $e = Find-Ui -Name 'left' -Contains; if ($e -and -not $e.Current.IsOffscreen -and $e.Current.Name -match '^\d+ (minutes?|hours?)\b.* left$') { $e.Current.Name } else { '' } }
+G4-Part 'series' {
+    KM-SetPaused $false
+    Key 0xA6
+    [void](Wait-Until { Find-EpisodeRow } -Seconds 15 -PollMs 200)
+    $script:page = 'season'
+    $e3 = $unS1[2]
+    $at = [int]($unRuntime * 0.4)
+    $minutes = [int][math]::Ceiling(($unRuntime - $at) / 60)
+    [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false })
+    $none = Un-PlayName '^Play S1 E1\b'
+    G4-Check 'nothing watched' 'the season''s page: Play names the first episode (Play S1 E1)' ($none -match '^Play S1 E1\b') "Play is named '$none'"
+    [void](Invoke-Server '/__harness/position' 'POST' @{ id = $e3.id; seconds = $at })
+    $season = Un-PlayName '^Resume S1 E3\b'
+    Shot "$(G4-Id)-season-resume"
+    G4-Check 'E3 in progress' 'the season''s page: Play names the episode in progress (Resume S1 E3), not the first never marked' ($season -match '^Resume S1 E3\b') "Play is named '$season'"
+    G4-Check 'E3 in progress' 'the season''s page marks that episode Up next, and no other' ((Un-Row $e3) -match ', up next$' -and (Un-Row $unS1[0]) -notmatch 'up next') "E3 row '$(Un-Row $e3)'; E1 row '$(Un-Row $unS1[0])'"
+    # the series' page
+    Key 0xA6
+    [void](Wait-Until { Find-Ui -Name "$($fixture.season.name) details" -Type 'Hyperlink' -OffscreenToo } -Seconds 15 -PollMs 200)
+    $script:page = 'series'
+    $name = Un-PlayName '^Resume S1 E3\b'
+    Start-Sleep -Milliseconds 800
+    $left = Un-LeftSaid
+    Shot "$(G4-Id)-series-resume"
+    G4-Check 'E3 in progress' 'the series'' page: Play names the episode in progress (Resume S1 E3)' ($name -match '^Resume S1 E3\b') "Play is named '$name'"
+    G4-Check 'E3 in progress' 'its list marks that episode Up next, and no other' ((Un-Row $e3) -match ', up next$' -and (Un-Row $unS1[0]) -notmatch 'up next') "E3 row '$(Un-Row $e3)'; E1 row '$(Un-Row $unS1[0])'"
+    if ($unDriveIn) { G4-Check 'E3 in progress' "Drive-in: the time left beside Play is that episode's ($minutes minutes left)" ($left -eq "$minutes minutes left") "said '$left'" }
+    # Play resumes it where it was
+    $play = Find-Ui -Id 'PlayButton'
+    if ($play) { [void](Invoke-Element $play) }
+    $script:page = 'player'
+    $on = Wait-Until { $t = Un-Episode; if ($t) { $t } } -Seconds 40 -PollMs 300
+    $pos = Wait-Until { $p = Un-Pos; if ($null -ne $p -and $p -gt 1) { $p } } -Seconds 15 -PollMs 300
+    KM-SetPaused $true
+    Shot "$(G4-Id)-series-played"
+    G4-Check 'E3 in progress' 'Play starts that episode, at its point' ($on -like "*$($e3.name)" -and $pos -ge $at - 12 -and $pos -le $at + 40) "shown '$on' at $([int]$pos) s (its point: $at s)"
+    KM-SetPaused $false
+    Key 0xA6
+    [void](Wait-Until { Find-Ui -Name "$($fixture.season.name) details" -Type 'Hyperlink' -OffscreenToo } -Seconds 15 -PollMs 200)
+    $script:page = 'series'
+    Start-Sleep -Seconds 2
+    # the last one watched finished: the next one, with no time left beside it
+    [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false })
+    foreach ($e in $unS1[0..2]) { [void](Invoke-Server '/__harness/played' 'POST' @{ id = $e.id; played = $true }) }
+    $name = Un-PlayName '^Play S1 E4\b'
+    Start-Sleep -Milliseconds 800
+    G4-Check 'E1 to E3 watched' 'Play names the next one (Play S1 E4), marks it, and no time left stands beside it' ($name -match '^Play S1 E4\b' -and (Un-Row $unS1[3]) -match ', up next$' -and -not (Un-LeftSaid)) "Play is named '$name'; E4 row '$(Un-Row $unS1[3])'; left '$(Un-LeftSaid)'"
+    # one watched further on: Play goes on from there, the gap behind it does not pull it back
+    [void](Invoke-Server '/__harness/played' 'POST' @{ id = $unS1[5].id; played = $true })
+    $name = Un-PlayName '^Play S1 E7\b'
+    G4-Check 'E6 watched too' 'Play goes on after the last one watched (Play S1 E7), not back to the gap (E4)' ($name -match '^Play S1 E7\b') "Play is named '$name'"
+    # everything watched, then nothing
+    [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $true })
+    $name = Un-PlayName '^Play from the start\b'
+    $marked = @($unS1 | Where-Object { (Un-Row $_) -match 'up next' }).Count
+    G4-Check 'all watched' 'Play says Play from the start, and no episode is marked Up next' ($name -match '^Play from the start\b' -and $marked -eq 0) "Play is named '$name'; $marked marked"
+    [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false })
+    $name = Un-PlayName '^Play S1 E1\b'
+    G4-Check 'nothing watched' 'the series'' page: Play names the first episode again (Play S1 E1)' ($name -match '^Play S1 E1\b') "Play is named '$name'"
+}
+
+# ---- long: a next episode with a really long name (FAKESERVER_LONG_EPISODE: S1 E6), at 1280 x 800, 1920 x 1080 and 2560 x 1392 ----
+G4-Part 'long' {
+    $long = $fixture.long_episode
+    if (-not $long) { Say "$(G4-Id): no long episode in this fixture (FAKESERVER_LONG_EPISODE): skipped"; return }
+    if ($script:page -ne 'series') { throw 'the long part follows the series part (on the series'' page)' }
+    # S1 E5 in progress near its end, so Play resumes it; E6 (the long name) is next
+    $e5 = $unS1[4]
+    [void](Invoke-Server '/__harness/position' 'POST' @{ id = $e5.id; seconds = [int]($unRuntime * 0.5) })
+    $name = Un-PlayName '^Resume S1 E5\b'
+    $play = Find-Ui -Id 'PlayButton'
+    if ($play) { [void](Invoke-Element $play) }
+    $script:page = 'player'
+    $on = Wait-Until { $t = Un-Episode; if ($t -like "*$($e5.name)") { $t } } -Seconds 40 -PollMs 300
+    if (-not $on) { throw "S1 E5 did not start from Play (named '$name'; shown '$(Un-Episode)')" }
+    Start-Sleep -Seconds 3
+    KM-Ready $true
+    Un-NearEnd 5
+    $pill = Un-Countdown -Hold
+    foreach ($size in @(@(1920, 1080), @(1280, 800), @(2560, 1392))) {
+        [OffscreenUi]::Resize($script:hwnd, $script:ui.Id, $size[0], $size[1]); Start-Sleep -Milliseconds 1800
+        $b = Un-Board; $pill = Un-Shown 'NextPill'
+        Shot "$(G4-Id)-long-$($size[0])"
+        $case = "long name, $($size[0]) x $($size[1])"
+        G4-Check $case 'the prompt stands, inside the window' ([bool]$pill -and (Un-Rect $pill).X -ge (G4-Client)[0] -and (Un-Rect $pill).X + (Un-Rect $pill).Width -le (G4-Client)[0] + (G4-Client)[2]) "prompt $(Un-Rect $pill); client $((G4-Client) -join ',')"
+        if ($unDriveIn) {
+            G4-Check $case 'the board names the whole long name to Narrator' ([bool]$b -and $b.Title -like "S1 E6 *" -and $b.Title -like "*$($long.name)") (Un-Text $b)
+            if ($b) {
+                Un-Placed $case $b
+                # two lines at most: the title is no taller than two of its lines (29 px each at the drawn size; the board grows
+                # with the player: x min(w/1920, h/1080) from 1920 x 1080 up) and no wider than the board's most (480)
+                $c = G4-Client
+                $dpi = (G4-Dpi) / 96.0
+                $zoom = [math]::Max(1.0, [math]::Min(2.0, [math]::Min($c[2] / $dpi / 1920.0, $c[3] / $dpi / 1080.0))) * $dpi
+                G4-Check $case 'the long name is cut to two lines of the board, not run past it' ($b.TitleRect.Height -le 2 * 29 * $zoom + 6 -and $b.TitleRect.Width -le 480 * $zoom) "title $($b.TitleRect); zoom $([math]::Round($zoom, 2))"
+            }
+        }
+    }
+    [OffscreenUi]::Resize($script:hwnd, $script:ui.Id, 1920, 1080); Start-Sleep -Milliseconds 1500
+    KM-SetPaused $false
+}
+
+# ---- home: Drive-in's UP NEXT board on Home grows with a large window (Nixie 1.24), and stays inside it ---------------------------
+G4-Part 'home' {
+    if (-not $unDriveIn) { return }
+    if ($script:page -eq 'player') {
+        KM-SetPaused $false
+        Key 0xA6
+        [void](Wait-Until { Find-Ui -Id 'PlayButton' } -Seconds 15 -PollMs 200)
+    }
+    Open-Nav 'Home'
+    $script:page = 'home'
+    $seen = @{}
+    foreach ($size in @(@(1920, 1080), @(1280, 800), @(2560, 1392))) {
+        [OffscreenUi]::Resize($script:hwnd, $script:ui.Id, $size[0], $size[1]); Start-Sleep -Milliseconds 2500
+        $h = Wait-Until { $x = Find-Ui -Name 'Up next' -Type 'Text'; if ($x -and -not $x.Current.IsOffscreen) { $x } } -Seconds 20 -PollMs 300
+        Shot "$(G4-Id)-home-$($size[0])"
+        $r = Un-Rect $h; $c = G4-Client
+        $seen[$size[0]] = $r
+        G4-Check "Home, $($size[0]) x $($size[1])" 'the UP NEXT board stands, inside the window' ([bool]$r -and $r.X -ge $c[0] -and $r.X + $r.Width -le $c[0] + $c[2] - 8 -and $r.Y -ge $c[1]) "heading $r; client $($c -join ',')"
+        # the entry of the episode with the really long name (it is up next after the long part): its name ends inside its entry
+        # (cut with an ellipsis), not under the entry's edge
+        if ($fixture.long_episode) {
+            $entry = Find-Ui -Name $fixture.long_episode.name -Type 'Button' -Contains
+            $text = Find-Ui -Name $fixture.long_episode.name -Type 'Text'
+            if ($entry -and $text) {
+                $er = Un-Rect $entry; $tr = Un-Rect $text
+                G4-Check "Home, $($size[0]) x $($size[1])" 'the long episode name ends inside its entry on the board' ($tr.X + $tr.Width -le $er.X + $er.Width - 8 -and $tr.Width -gt 20) "name $tr; entry $er"
+            }
+            else { Say "$(G4-Id): Home at $($size[0]): the long episode's entry $([bool]$entry) or its text $([bool]$text) is not on the board: not checked here" }
+        }
+    }
+    if ($seen[2560] -and $seen[1920]) {
+        if ((G4-Client)[2] -lt 2400 * (G4-Dpi) / 96.0) { Say "$(G4-Id): the window does not reach 2560 wide here (client $((G4-Client) -join ',')): the larger sign is DriveInThemeTests' alone" }
+        else { G4-Check 'Home, 2560 x 1392' 'the board shows larger than at 1920 x 1080 (about a third)' ($seen[2560].Height -ge 1.2 * $seen[1920].Height) "heading $([int]$seen[2560].Height) px high, $([int]$seen[1920].Height) at 1920" }
+    }
+    [OffscreenUi]::Resize($script:hwnd, $script:ui.Id, 1920, 1080); Start-Sleep -Milliseconds 1200
 }
 
 [KeysMatrix]::Close()

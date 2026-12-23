@@ -115,12 +115,19 @@ public sealed partial class ComingUpSign : UserControl
 		Height = board.Bottom - arrow.Y;
 		Root.Width = Width;
 		Root.Height = Height;
+		// Nixie 1.24: in a large window the sign shows larger (layout.SignZoom): the arrow and the board are laid out at their
+		// drawn size and shown that many times it, each from its top left corner, in the places the layout gives them
+		var zoom = layout.SignZoom > 0 ? layout.SignZoom : 1;
+		var scale = zoom == 1 ? null : new ScaleTransform { ScaleX = zoom, ScaleY = zoom };
+		Arrow.RenderTransform = scale;
+		Board.RenderTransform = zoom == 1 ? null : new ScaleTransform { ScaleX = zoom, ScaleY = zoom };
+		arrow = new Windows.Foundation.Rect(arrow.X, arrow.Y, arrow.Width / zoom, arrow.Height / zoom);
 		Arrow.Width = arrow.Width;
 		Arrow.Height = arrow.Height;
 		Canvas.SetLeft(Board, board.X - arrow.X);
 		Canvas.SetTop(Board, board.Y - arrow.Y);
-		Board.Width = board.Width;
-		Board.Height = board.Height;
+		Board.Width = board.Width / zoom;
+		Board.Height = board.Height / zoom;
 		Board.Padding = layout.Wide ? new Thickness(20, 34, 20, 30) : new Thickness(16, 30, 16, 24);
 		Heading.FontSize = layout.Wide ? 26 : 20;
 		Heading.Margin = new Thickness(0, 0, 0, layout.Wide ? 12 : 8);
@@ -273,14 +280,18 @@ public sealed partial class ComingUpSign : UserControl
 			TextTrimming = TextTrimming.CharacterEllipsis,
 			TextWrapping = TextWrapping.NoWrap,
 		});
-		var second = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+		// Nixie 1.24 (a long episode name): the tubes, then the name in the room that is left. In a horizontal StackPanel the
+		// name was given all the width it asked for, so a long one never got its "…": it ran under the chevron and was cut there
+		var second = new Grid { ColumnSpacing = 8 };
+		second.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+		second.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 		var code = DriveInText.NixieCode(dto);
 		if (code.Length > 0)
 		{
 			second.Children.Add(new NixieReadout { Text = code, DigitHeight = 22, Spoken = Core.ItemLabels.EpisodeCode(dto) });
 		}
 
-		second.Children.Add(new TextBlock
+		var detail = new TextBlock
 		{
 			Text = DriveInHome.EntryDetail(dto),
 			FontSize = 14,
@@ -288,7 +299,10 @@ public sealed partial class ComingUpSign : UserControl
 			Foreground = (Brush)Application.Current.Resources["DriveInBoardTextSecondaryBrush"],
 			TextTrimming = TextTrimming.CharacterEllipsis,
 			TextWrapping = TextWrapping.NoWrap,
-		});
+		};
+		Grid.SetColumn(detail, code.Length > 0 ? 1 : 0);
+		Grid.SetColumnSpan(detail, code.Length > 0 ? 1 : 2);
+		second.Children.Add(detail);
 		words.Children.Add(second);
 		grid.Children.Add(words);
 

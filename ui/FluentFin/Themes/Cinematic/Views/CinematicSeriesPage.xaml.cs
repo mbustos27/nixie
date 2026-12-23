@@ -52,9 +52,12 @@ public sealed partial class CinematicSeriesPage : Page
 	public static string KickerFor(BaseItemDto? dto, List<BaseItemViewModel>? seasons) =>
 		CinematicLabels.ItemKicker(dto, seasons?.Count(s => s.Dto.IndexNumber is not 0) ?? 0);
 
-	/// <summary>"44 min left" for the episode in progress on the season shown (what Resume continues), else nothing.</summary>
-	public static string LeftFor(List<BaseItemDto>? episodes) =>
-		episodes?.FirstOrDefault(e => e.UserData?.Played != true && CinematicLabels.TimeLeft(e) is not null) is { } episode ? CinematicLabels.TimeLeft(episode)! : "";
+	/// <summary>
+	/// "44 min left" of the episode Play resumes, else nothing. Nixie 1.24: Play's own episode (<see cref="FluentFin.Core.PlayTarget.Episode"/>):
+	/// it was the first episode in progress on the season shown, whatever Play said beside it ("Play S1 E1 · 9 min left" with episode 3 half watched).
+	/// </summary>
+	public static string LeftFor(FluentFin.Core.PlayTarget? play) =>
+		play?.Episode is { UserData.Played: not true } episode ? CinematicLabels.TimeLeft(episode) ?? "" : "";
 
 	/// <summary>The seasons as tabs (a show of one season has none: the summary says what there is).</summary>
 	private void ShowTabs()
