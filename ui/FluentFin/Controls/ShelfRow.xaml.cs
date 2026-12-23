@@ -58,10 +58,50 @@ public sealed partial class ShelfRow : UserControl
 	internal static IEnumerable<ShelfRow> Shown => s_rows.Where(r => r.IsShown);
 
 	/// <summary>
-	/// 1.23.1: whether an Unloaded event is one left behind: the row is loaded now, so the event is of an earlier leaving and the
-	/// row has come back since (WinUI raises Loaded and Unloaded late, and not always in the order things happened).
+	/// 1.23.1: an Unloaded event takes <paramref name="row"/> out of the rows on screen, unless the row is loaded now: the event is
+	/// then of an earlier leaving and the row has come back since (WinUI raises Loaded and Unloaded late, and not always in the
+	/// order things happened). True when the row left.
 	/// </summary>
-	internal static bool LeftBehind(bool loadedNow) => loadedNow;
+	internal static bool Leaves<T>(List<T> shown, T row, bool loadedNow)
+	{
+		if (loadedNow)
+		{
+			return false;
+		}
+
+		shown.Remove(row);
+		return true;
+	}
+
+	/// <summary>
+	/// 1.23.1 (the review's M1): when a card of a row was last pressed by a pointer (Environment.TickCount64; 0: never). The press
+	/// does not move the keyboard, so Back's card is known by this and not by where the keyboard is (ReturnFocus).
+	/// </summary>
+	internal static long CardPressedAt { get; private set; }
+
+	/// <summary>A dev build's harness click on a card (HarnessPointer): what the row's own press handler does on a real press.</summary>
+	internal static void HarnessPressed(DependencyObject hit)
+	{
+		for (var node = hit; node is not null; node = VisualTreeHelper.GetParent(node))
+		{
+			if (node is ShelfRow row)
+			{
+				row.CardPressed(hit);
+				return;
+			}
+		}
+	}
+
+	// Seaglass 1.1.4: a card clicked (which does not take the focus) is the row's remembered card too: Back comes back to it
+	private void CardPressed(DependencyObject? source)
+	{
+		if (IndexOf(source) is >= 0 and var index)
+		{
+			_memory.Remember(index, ItemAt(index));
+			LastUsed = this;
+			CardPressedAt = Environment.TickCount64;
+		}
+	}
 
 	/// <summary>The item of the row's remembered card (the last focused or pressed), or null.</summary>
 	internal object? LastItem => ItemAt(_memory.Index);
@@ -151,15 +191,14 @@ public sealed partial class ShelfRow : UserControl
 		};
 		Unloaded += (_, _) =>
 		{
-			if (LeftBehind(IsLoaded))
+			// 1.23.1: a page kept whole that comes back within a moment (Back pressed as a Play opened) has its rows loaded again
+			// before the Unloaded of their leaving arrives. That late Unloaded took every row of Home out of the rows on screen:
+			// Back's card did not get the keyboard (it went to the first See all), and Up and Down found no row
+			if (!Leaves(s_rows, this, IsLoaded))
 			{
-				// 1.23.1: a page kept whole that comes back within a moment (Back pressed as a Play opened) has its rows loaded again
-				// before the Unloaded of their leaving arrives. That late Unloaded took every row of Home out of the rows on screen:
-				// Back's card did not get the keyboard (it went to the first See all), and Up and Down found no row
 				return;
 			}
 
-			s_rows.Remove(this);
 			StopTimers(); // Nixie 1.9.1 (fix2): what the row had under way for the keyboard ends with it
 		};
 
@@ -172,15 +211,7 @@ public sealed partial class ShelfRow : UserControl
 		List.AddHandler(KeyDownEvent, new KeyEventHandler(Scroller_KeyDown), false);
 		Scroller.GettingFocus += Scroller_GettingFocus;
 		Scroller.GotFocus += Scroller_GotFocus;
-		// Seaglass 1.1.4: a card clicked (which does not take the focus) is the row's remembered card too: Back comes back to it
-		List.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) =>
-		{
-			if (IndexOf(e.OriginalSource as DependencyObject) is >= 0 and var index)
-			{
-				_memory.Remember(index, ItemAt(index));
-				LastUsed = this;
-			}
-		}), true);
+		List.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) => CardPressed(e.OriginalSource as DependencyObject)), true);
 
 		Repeater.ElementPrepared += (_, e) =>
 		{

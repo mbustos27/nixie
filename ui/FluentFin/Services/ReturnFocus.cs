@@ -27,6 +27,24 @@ public static class ReturnFocus
 	/// </summary>
 	public static bool Remembers(bool homeKeptWhole, bool focusInPage, bool inARowOrList) => homeKeptWhole && focusInPage && !inARowOrList;
 
+	/// <summary>How long after a card's press the window's own note of that press may come (the same press, heard twice).</summary>
+	public const long PressSlackMs = 50;
+
+	/// <summary>
+	/// The review's M1: whether the user's last act was a pointer's press on a row's card. A press there does not move the
+	/// keyboard (it stays on Play, say, while the page is wheeled down and a poster clicked), so the keyboard does not say where
+	/// the page is left from: the card does, and the row puts it back (HomePlace). Nothing is remembered then.
+	/// </summary>
+	/// <param name="cardPressedAt">When a row's card was last pressed (ShelfRow.CardPressedAt; 0: never).</param>
+	/// <param name="userActedAt">When the user last pressed a key, clicked or turned the wheel (<see cref="ArrivalFocus.UserActedAt"/>).</param>
+	public static bool LeftByACardPress(long cardPressedAt, long userActedAt) => cardPressedAt > 0 && userActedAt <= cardPressedAt + PressSlackMs;
+
+	/// <summary>
+	/// The review's m2: whether the page's rows leave their remembered card alone on this return: the control took the keyboard
+	/// back, or XAML had already put it there (the page was left from it either way, not from a row used earlier).
+	/// </summary>
+	public static bool KeepsCardsOut(bool tookIt, bool alreadyOnIt) => tookIt || alreadyOnIt;
+
 	/// <summary>
 	/// Whether the control remembered takes the keyboard as its page comes back: it is still in the page, the keyboard is not in
 	/// the page already (XAML's own focus, or a card the page put back), the user did not move since the page came
@@ -52,7 +70,8 @@ public static class ReturnFocus
 		_control = null;
 		_took = null;
 		var focused = page.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
-		if (focused is null || !Remembers(true, IsInside(focused, page), InARowOrList(focused, page)))
+		if (focused is null || !Remembers(true, IsInside(focused, page), InARowOrList(focused, page))
+			|| LeftByACardPress(Controls.ShelfRow.CardPressedAt, ArrivalFocus.UserActedAt))
 		{
 			return;
 		}
@@ -101,6 +120,8 @@ public static class ReturnFocus
 		if (!Takes(true, IsInside(control, page), focused is DependencyObject at && IsInside(at, page), typingBeforeBack, moved, ArrivalFocus.OpenPopups(root), ArrivalFocus.Shown(page)))
 		{
 			Forget();
+			// the review's m2: XAML's own focus already put the keyboard on the control: the rows' cards stay out as if it had taken it
+			_took = KeepsCardsOut(false, ReferenceEquals(focused, control)) ? new WeakReference<Page>(page) : null;
 			App.GetService<ILogger<NavigationService>>().LogDebug("[focus] {Page}: {Control} leaves the keyboard on {Was} (in a text box before Back: {Typing}; the user moved: {Moved})",
 				page.GetType().Name, UiTrail.Describe(control), UiTrail.Describe(focused), typingBeforeBack, moved ?? "no");
 			return;

@@ -75,6 +75,24 @@
         Fails173 = 'the keyboard check on the build before the fix (491dcef1, a Debug build, the fake Silo, 2026-12-23): 5 of 5 runs in Drive-in left the keyboard in the top bar''s Search box, not on the screen''s Play; with only the first half of the fix (ReturnFocus, the search box still hidden late) 3 of 8. In Classic and Cinematic, with those two in and the rows'' late Unloaded not yet ignored, the keyboard went to the first See all: 3 of 3 runs in Classic, 1 of 1 in Cinematic. The other checks of the case are not revert-run (the way out of a start, new with the start moved off the UI thread)'
     }
     @{
+        Id       = 'home-card-back'
+        Class    = 6
+        Owner    = 'playstart124'
+        What     = 'The mouse first on Home (1.23.1): the page moved down with no key, a poster of a lower row clicked, Back from its page: the keyboard on that card and Home as far down as it was (the keyboard had stayed on Home''s Play, which then took it back and the page jumped). Then, where Home has a Play button: a row''s card used with the keyboard, Up to Play, Enter, Back from the player: the keyboard on Play'
+        Kind     = 'then'
+        Before   = 'tools\gate\checks\2-silo111-add.ps1'
+        Then     = 'tools\gate\checks\6-play-start.ps1'
+        Steps    = 'wait:1'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; NIXIE_LOG_LEVEL = 'debug'; PS124_CASE = 'card' }
+        Themes   = @('Classic', 'DriveIn')
+        Sizes    = 'none'
+        Dev      = $true   # the click is the dev build's pointer hook
+        Minutes  = 8
+        Fails173 = 'with ReturnFocus''s two fixes edited out (a Debug build, the fake Silo, 2026-12-23), Drive-in 14 of 17: after Back from the film''s page the keyboard was on the screen''s Play and the page at its top (0% down, from 55%); and in the second part a card took the keyboard from Play. Classic passes either way (its Home has no control of its own to go back to): there it holds what was already so'
+    }
+    @{
         Id       = 'trim-window'
         Class    = 6
         Owner    = 'playstart124'

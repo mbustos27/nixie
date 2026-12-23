@@ -361,6 +361,13 @@ public sealed class ThemeAnchors
 	public static bool RowsDone(int rows, int placed, bool settled) => settled || (rows > 0 && placed >= rows);
 
 	/// <summary>
+	/// 1.23.1 (the review's m1): with no row to place, a page whose view model says nothing of loading (<see cref="IsLoading"/> is
+	/// null: a grid of items, the diary) never comes to "settled". Waiting for it ran the restore to its whole time with R joined
+	/// to it and doing nothing. Such a page is done at once, as it was before.
+	/// </summary>
+	public static bool NothingToWaitFor(int rows, bool? loading) => rows == 0 && loading is null;
+
+	/// <summary>
 	/// Nixie 1.4.0 (bug hunt m1): whether a refresh's page is still coming in: loading (or not saying), not yet seen loaded by the
 	/// restore, or seen loaded less than <see cref="SettleAfterLoad"/> before <paramref name="now"/>.
 	/// </summary>
@@ -414,7 +421,7 @@ public sealed class ThemeAnchors
 		if (!HadFocus)
 		{
 			_gone = settled && placed < RowPlaces.Count;
-			return RowsDone(RowPlaces.Count, placed, settled);
+			return RowsDone(RowPlaces.Count, placed, settled || NothingToWaitFor(RowPlaces.Count, IsLoading(page)));
 		}
 
 		if (Focused is not null && FindItem(page, Focused) is { } control && control.Focus(FocusState.Keyboard))

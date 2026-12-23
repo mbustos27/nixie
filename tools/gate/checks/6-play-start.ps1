@@ -14,6 +14,9 @@
 #   now   Play pressed the moment Home shows it (libmpv may still be being probed): the film starts, no [freeze] line
 #   back  a cold Play and the Back key 300 ms later (the start under way): Home again, the window answering, starts and stops
 #         even; then Play again plays, and Back leaves with one stop.
+#   card  (1.23.1) the mouse first: Home moved down with no key, a poster of a lower row clicked, Back from its page: the
+#         keyboard on that card, Home as far down as it was. Then, where Home has a Play button: a row's card used with the
+#         keyboard, Up to Play, Enter, Back from the player: the keyboard on Play.
 # The numbers (press to backend started to playing, the longest gap) are in each check's detail.
 #   NIXIE_FAKE_PROFILE=silo-native NIXIE_LOG_LEVEL=debug; run-offscreen.ps1 ... -Script wait:1 -NoA11y
 #       -Before tools\gate\checks\2-silo111-add.ps1 -Then tools\gate\checks\6-play-start.ps1   (a dev build: the pointer hook)
@@ -315,6 +318,120 @@ elseif ($psCase -eq 'back') {
     $psGoneSw = [Diagnostics.Stopwatch]::StartNew()
     $psGone = Wait-Until { if (@(Ps-Backends).Count -eq 0) { $true } } -Seconds 150 -PollMs 2000
     S111-Check $psCase 'then, with nothing played, the backend is ended: no process of it left' ([bool]$psGone) "$(@(Ps-Backends).Count) backend process(es) $([int]$psGoneSw.Elapsed.TotalSeconds) s after the last Back"
+}
+elseif ($psCase -eq 'card') {
+    # 1.23.1 (the review's M1): the mouse first. Home as it arrived (the keyboard where Home put it: on Play in Drive-in), the page
+    # moved down with no key, a poster of a lower row clicked (the dev build's pointer: the row's own press, then the card opens),
+    # then Back from the ITEM page. The keyboard is on the clicked card, and Home is as far down as it was.
+    $psA = [System.Windows.Automation.AutomationElement]
+    function Ps-PageAt {
+        # how far down the page's main scroller is, in percent (read only); -1: none
+        $psBest = $null; $psArea = 0
+        foreach ($psE in @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($psA::IsScrollPatternAvailableProperty, $true))))) {
+            try {
+                $psSp = $psE.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+                $psRc = $psE.Current.BoundingRectangle
+                if ($psSp.Current.VerticallyScrollable -and -not $psRc.IsEmpty -and ($psRc.Width * $psRc.Height) -gt $psArea) { $psArea = $psRc.Width * $psRc.Height; $psBest = $psSp }
+            } catch { }
+        }
+        if ($psBest) { [double]$psBest.Current.VerticalScrollPercent } else { -1 }
+    }
+    function Ps-LowerCard {
+        # the first card of the row nearest the middle of the window (a row at the window's edge is moved into view when its card
+        # takes the keyboard, which is the row's own doing), never a row whose card plays (Continue watching, Up next)
+        $psW = New-Object OffscreenUi+RECT; [void][OffscreenUi]::GetWindowRect($script:hwnd, [ref]$psW)
+        $psPick = $null; $psTop = -1
+        $psItem = New-Object System.Windows.Automation.PropertyCondition($psA::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+        foreach ($psList in @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition($psA::ControlTypeProperty, [System.Windows.Automation.ControlType]::List))))) {
+            try {
+                $psName = [string]$psList.Current.Name
+                if (-not $psName -or $psName -match '^(Continue watching|Up next)$') { continue }
+                $psCard = $psList.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $psItem)
+                if (-not $psCard -or $psCard.Current.IsOffscreen) { continue }
+                $psRc = $psCard.Current.BoundingRectangle
+                if ($psRc.IsEmpty -or $psRc.Top -lt ($psW.T + 120) -or $psRc.Bottom -gt ($psW.B - 10)) { continue }
+                $psOff = [Math]::Abs(($psRc.Top + $psRc.Height / 2) - ($psW.T + $psW.B) / 2)
+                if ($psTop -lt 0 -or $psOff -lt $psTop) { $psTop = $psOff; $psPick = [pscustomobject]@{ Card = $psCard; Row = $psName; Name = [string]$psCard.Current.Name; X = [int]($psRc.Left + $psRc.Width / 2); Y = [int]($psRc.Top + $psRc.Height / 2) } }
+            } catch { }
+        }
+        $psPick
+    }
+    function Ps-FocusedY {
+        # the middle of the element that has the keyboard, on the screen; -1: none
+        $psCond = New-Object System.Windows.Automation.PropertyCondition($psA::HasKeyboardFocusProperty, $true)
+        $psEl = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $psCond) | Where-Object { try { $_.Cached.ControlType -ne [System.Windows.Automation.ControlType]::Window } catch { $false } })[0]
+        if ($psEl) { try { $psRc = $psEl.Current.BoundingRectangle; [int]($psRc.Top + $psRc.Height / 2) } catch { -1 } } else { -1 }
+    }
+    $psWas = Ps-Focused
+    $psLow = $null
+    foreach ($psPercent in 55, 75, 35, 100) {
+        # UI Automation's scroll: no key. (In Classic, where Home arrives with the keyboard on the top bar's tab, the scroller it
+        # moves takes the keyboard to the page's first control, a row's See all: still not a card, and not the poster clicked.)
+        [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $psPercent)
+        Start-Sleep -Milliseconds 1200
+        $psLow = Ps-LowerCard
+        if ($psLow) { break }
+    }
+    $psDown = Ps-PageAt
+    $psBefore = Ps-Focused
+    S111-Check $psCase 'Home moved down with no key: a poster of a lower row is in view, and the keyboard is not on it' ([bool]$psLow -and $psDown -gt 1 -and -not $psBefore.StartsWith("'" + $psLow.Name + "'")) `
+        $(if ($psLow) { "the first card of '$($psLow.Row)'; the page $([int]$psDown)% down; the keyboard on $psBefore (Home arrived with it on $psWas)" } else { "no card of a lower row in view; the page $([int]$psDown)% down" })
+    Shot "ps124-$psCase-down"
+    if ($psLow) {
+        $psFrom = Ps-Count
+        [void][PsProbe]::Pointer($script:hwnd, 1, $psLow.X, $psLow.Y)
+        $psOpened = Wait-Until { @(Ps-Since $psFrom | ForEach-Object { if ($_ -match '\[nav\] (\w+Page) \(' -and $Matches[1] -notmatch 'HomePage$') { $Matches[1] } }) | Select-Object -First 1 } -Seconds 20 -PollMs 300
+        S111-Check $psCase 'a click on the poster opens its page (not the player)' ([bool]$psOpened -and $psOpened -ne 'VideoPlayerPage') "opened: $(if ($psOpened) { $psOpened } else { 'nothing in 20 s' }); the press at $($psLow.X),$($psLow.Y)"
+        if ($psOpened -and $psOpened -ne 'VideoPlayerPage') {
+            Start-Sleep -Milliseconds 2500   # the item page's own arrival is done (its Play has the keyboard)
+            $psOnItem = Ps-Focused
+            $psFrom = Ps-Count
+            Key 0xA6
+            $psHomeAgain = Wait-Until { @(Ps-Since $psFrom | Where-Object { $_ -match '\[nav\] \w*HomePage \(.*Back\)' }) | Select-Object -First 1 } -Seconds 20 -PollMs 250
+            $psWant = "'" + $psLow.Name + "'"
+            $psOnCard = Wait-Until { if ((Ps-Focused).StartsWith($psWant)) { $true } } -Seconds 6 -PollMs 250
+            Start-Sleep -Milliseconds 1500
+            $psNow = Ps-Focused
+            $psBackAt = Ps-PageAt
+            $psCardY = Ps-FocusedY
+            S111-Check $psCase 'Back from the item page: the keyboard is on the clicked card, and stays' ([bool]$psHomeAgain -and [bool]$psOnCard -and $psNow.StartsWith($psWant)) `
+                ("Home again {0}; the card is {1}; the keyboard on {2} (on the item page it was on {3})" -f [bool]$psHomeAgain, $psWant, $psNow, $psOnItem)
+            # (where the card is on the screen, not the scroller's percent: rows that load later make the page longer)
+            S111-Check $psCase 'and the card is where it was clicked: Home did not jump' ($psNow.StartsWith($psWant) -and $psCardY -ge 0 -and [Math]::Abs($psCardY - $psLow.Y) -le 24) `
+                ("the card's middle was {0} px down the screen when clicked, and is {1} px after Back; the page {2:0.0}% down, then {3:0.0}%" -f $psLow.Y, $psCardY, $psDown, $psBackAt)
+            Shot "ps124-$psCase-back"
+        }
+    }
+
+    # the review's m2 (a theme whose Home has a Play button): a row's card used with the keyboard, Up to Play, Enter, Back from
+    # the player: the keyboard is on Play and stays there (the card used earlier does not take it)
+    $psBtn = $null
+    $psPlayId = try { [string]$psPlay.Current.AutomationId } catch { '' }
+    if ($psPlayId -in 'PlayButton', 'HeroPlayButton') {
+        [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0)
+        Start-Sleep -Milliseconds 800
+        $psBtn = Ps-HomePlay 20
+        if ($psBtn -and [string]$psBtn.Current.AutomationId -notin 'PlayButton', 'HeroPlayButton') { $psBtn = $null }
+    }
+    if ($psBtn) {
+        [void][OffscreenUi]::SetFocus($psBtn)
+        Start-Sleep -Milliseconds 500
+        $psPlayHas = Ps-Focused
+        Key 0x28
+        Start-Sleep -Milliseconds 700
+        $psCardHas = Ps-Focused
+        Key 0x26
+        Start-Sleep -Milliseconds 700
+        $psUp = Ps-Focused
+        $psP = Ps-Play $psBtn
+        $psL = Ps-Leave $psP.At
+        $psOnPlay = Wait-Until { if ((Ps-Focused) -eq $psPlayHas) { $true } } -Seconds 6 -PollMs 250
+        Start-Sleep -Milliseconds 1500
+        $psNow = Ps-Focused
+        S111-Check $psCase "a row's card used with the keyboard, Up to Play, Enter, Back from the player: the keyboard is on Play and stays" `
+            ($psCardHas -ne $psPlayHas -and $psUp -eq $psPlayHas -and [bool]$psP.Start -and $psL.Home -and [bool]$psOnPlay -and $psNow -eq $psPlayHas) `
+            ("Play is {0}; Down put the keyboard on {1}, Up on {2}; played {3}; after Back it is on {4}" -f $psPlayHas, $psCardHas, $psUp, [bool]$psP.Start, $psNow)
+    }
 }
 
 $psAllFreezes = @(Ps-Lines | Where-Object { $_ -match "\[freeze\] the window (didn't answer|hasn't answered)" })

@@ -53,9 +53,9 @@ really next, and the player no longer passes your sign-in on when a server redir
     then pass over Home's rows too.
   - R pressed twice in a row on a page whose rows are all at their start loads it once. The second R could load it again.
 
-**Checked:** 11,586 Core tests and 2,890 app tests passed, 0 failed. 961 of the player's bridge, window, token and sign-in tests passed.
+**Checked:** 11,586 Core tests and 2,891 app tests passed, 0 failed. 961 of the player's bridge, window, token and sign-in tests passed.
 Off-screen against test servers and a copy of the relay on the build PC: Up next in Classic and Drive-in, on a test Jellyfin and a
-test Silo; Play's start, and Back during a start, in all four themes;
+test Silo; Play's start, and Back during a start, in all four themes; a clicked poster and Back, in Classic and Drive-in;
 the player's controls and the countdown in Classic and Drive-in; R on Home in all four
 themes; memory after six visits (Classic, Editorial, Drive-in), and after six plays, six countdowns and six library rounds (all
 four themes); seek-bar previews; Friends, Watch together, the friend inbox and Settings.
@@ -70,7 +70,9 @@ and 150% scaling, as in 1.23.0. The full basics gate was not run.
 window for about a quarter of a second.
 An episode resumed or moved more than ten seconds into its marked credits moves on to the next
 episode at once; found in this release's tests, and there before it. On Silo, a subtitle's signed address can still show on mpv's
-own stats page. A play's own id is still in Nixie's log, so a log you send to someone holds the ids of the plays in it; each
+own stats page. After Back pressed in the first moment of
+opening a page, a row on the page you came back to can stop reacting when one of its cards is added or removed, until that
+page is opened again; read in the code, not seen happening. A play's own id is still in Nixie's log, so a log you send to someone holds the ids of the plays in it; each
 is of use only while that play lasts. The known issues of 1.22.0 still stand, except the token on mpv's pages and the sign-in sent along with a
 redirect. There is no matching TV release yet.
 

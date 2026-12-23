@@ -200,14 +200,66 @@ public sealed class ArrivalFocusTests
 	[Fact]
 	public void ARowThatCameBackBeforeItsUnloadedArrived_StaysAmongTheRowsOnScreen()
 	{
-		Assert.True(FluentFin.Controls.ShelfRow.LeftBehind(loadedNow: true));
-		Assert.False(FluentFin.Controls.ShelfRow.LeftBehind(loadedNow: false));
+		// the rows on screen, as the row's own handlers keep them: gone and back, then the Unloaded of the leaving arrives
+		var home = new object();
+		var other = new object();
+		var shown = new List<object> { home, other };
+		Assert.False(FluentFin.Controls.ShelfRow.Leaves(shown, home, loadedNow: true)); // the late one: the row is on screen
+		Assert.Equal(new[] { home, other }, shown);
+		// a row that did leave is taken out, and only that row
+		Assert.True(FluentFin.Controls.ShelfRow.Leaves(shown, home, loadedNow: false));
+		Assert.Equal(new[] { other }, shown);
+		Assert.True(FluentFin.Controls.ShelfRow.Leaves(shown, home, loadedNow: false)); // (already out: nothing else goes)
+		Assert.Equal(new[] { other }, shown);
+
+		// and the row's Unloaded goes through it, its timers left running when the event was a late one
 		var row = Source("Controls", "ShelfRow.xaml.cs").Replace("\r\n", "\n");
 		var unloaded = row[row.IndexOf("\t\tUnloaded += (_, _) =>", StringComparison.Ordinal)..];
-		var guard = unloaded.IndexOf("if (LeftBehind(IsLoaded))", StringComparison.Ordinal);
-		var leaves = unloaded.IndexOf("return;", StringComparison.Ordinal);
-		var removed = unloaded.IndexOf("s_rows.Remove(this);", StringComparison.Ordinal);
-		Assert.True(guard > 0 && guard < leaves && leaves < removed && removed < unloaded.IndexOf("};", StringComparison.Ordinal), "a late Unloaded leaves the row listed, and its timers running");
+		unloaded = unloaded[..unloaded.IndexOf("};", StringComparison.Ordinal)];
+		var guard = unloaded.IndexOf("if (!Leaves(s_rows, this, IsLoaded))\n\t\t\t{\n\t\t\t\treturn;\n\t\t\t}", StringComparison.Ordinal);
+		Assert.True(guard > 0 && guard < unloaded.IndexOf("StopTimers();", StringComparison.Ordinal));
+		Assert.DoesNotContain("s_rows.Remove(this);", unloaded);
+	}
+
+	/// <summary>
+	/// Nixie 1.23.1 (the review's M1 and m2). M1: a pointer's press on a row's card does not move the keyboard. Home arrived with
+	/// the keyboard on Play, the user wheeled down and clicked a poster: the control noted as Home was left was Play, so Back from
+	/// the film's page gave Play the keyboard (the page jumping to it) and the clicked card none. When the last thing the user did
+	/// was press a card, nothing is noted: the row puts its card back. m2: when XAML had already put the keyboard on the control
+	/// Home was left from, a card used earlier took it away.
+	/// </summary>
+	[Fact]
+	public void HomeLeftByAPressOnACard_GoesBackToThatCard_AndACardUsedEarlierLeavesPlayTheKeyboard()
+	{
+		// the card pressed, and the window's own note of the same press a moment after it
+		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 10_000));
+		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 10_000 + ReturnFocus.PressSlackMs));
+		// a touch's press is not noted by the window at all: what the user did before it is older
+		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 4_000));
+		// a card pressed a while ago, then a key (Up to Play, Enter) or a click elsewhere: Home is left from where the keyboard is
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 10_000 + ReturnFocus.PressSlackMs + 1));
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 25_000));
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 0, userActedAt: 0)); // no card pressed yet
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 0, userActedAt: 25_000));
+
+		var rule = Source("Services", "ReturnFocus.cs").Replace("\r\n", "\n");
+		var left = rule[rule.IndexOf("public static void Left(Page page)", StringComparison.Ordinal)..];
+		left = left[..left.IndexOf("_page = new WeakReference<Page>(page);", StringComparison.Ordinal)];
+		Assert.Contains("|| LeftByACardPress(Controls.ShelfRow.CardPressedAt, ArrivalFocus.UserActedAt))\n\t\t{\n\t\t\treturn;", left);
+		// the row notes the time in its one press handler, which a real press and the harness's both go through
+		var row = Source("Controls", "ShelfRow.xaml.cs").Replace("\r\n", "\n");
+		var pressed = row[row.IndexOf("private void CardPressed(DependencyObject? source)", StringComparison.Ordinal)..];
+		pressed = pressed[..pressed.IndexOf("\n\t}", StringComparison.Ordinal)];
+		Assert.Contains("LastUsed = this;\n\t\t\tCardPressedAt = Environment.TickCount64;", pressed);
+		Assert.Contains("List.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) => CardPressed(e.OriginalSource as DependencyObject)), true);", row);
+		var hook = Source("Services", "HarnessPointer.cs").Replace("\r\n", "\n");
+		Assert.Contains("ShelfRow.HarnessPressed(hit);\n\t\t\tPageRefresh.UserActed(\"a click\");\n\t\t\tArrivalFocus.UserActed();\n\t\t\tcardInvoke.Invoke();", hook);
+
+		// m2: the rows' cards stay out when the control took the keyboard, and when it was on it already
+		Assert.True(ReturnFocus.KeepsCardsOut(tookIt: true, alreadyOnIt: false));
+		Assert.True(ReturnFocus.KeepsCardsOut(tookIt: false, alreadyOnIt: true));
+		Assert.False(ReturnFocus.KeepsCardsOut(tookIt: false, alreadyOnIt: false)); // the user is elsewhere: the page's own place stands
+		Assert.Contains("_took = KeepsCardsOut(false, ReferenceEquals(focused, control)) ? new WeakReference<Page>(page) : null;", rule);
 	}
 
 	/// <summary>Review of wip/140-fix2, 4: the 10 s undo notice is not a menu; a page opened while it shows still takes the keyboard.</summary>

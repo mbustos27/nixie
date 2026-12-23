@@ -404,6 +404,11 @@ public static class HarnessPointer
 			&& FrameworkElementAutomationPeer.CreatePeerForElement(card)?.GetPattern(PatternInterface.Invoke) is Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider cardInvoke)
 		{
 			// (a press on a row's card does not take the keyboard to it: the keyboard stays where it was, as the row's own press handler leaves it)
+			// 1.23.1 (the review's M1): and what a real press does before the card opens: the row notes the card and the time of the
+			// press (its PointerPressed handler), and the window notes that the user acted (WindowShortcuts' own)
+			ShelfRow.HarnessPressed(hit);
+			PageRefresh.UserActed("a click");
+			ArrivalFocus.UserActed();
 			cardInvoke.Invoke();
 		}
 

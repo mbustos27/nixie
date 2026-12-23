@@ -63,6 +63,13 @@ public sealed class PageRefreshTests
 		// the restore runs until the page has settled, and an R pressed again in that load joins it instead of loading again
 		Assert.False(ThemeAnchors.RowsDone(rows: 0, placed: 0, settled: false));
 		Assert.True(ThemeAnchors.RowsDone(rows: 0, placed: 0, settled: true));
+		// (the review's m1) but a page whose view model says nothing of loading (a grid of items, the diary) never settles: with no
+		// row it is done at once, as before, not at the restore's whole time with every R joined to it
+		Assert.True(ThemeAnchors.NothingToWaitFor(rows: 0, loading: null));
+		Assert.False(ThemeAnchors.NothingToWaitFor(rows: 0, loading: true));
+		Assert.False(ThemeAnchors.NothingToWaitFor(rows: 0, loading: false)); // loaded: it settles half a second on
+		Assert.False(ThemeAnchors.NothingToWaitFor(rows: 2, loading: null));  // rows to place are waited for, as before
+		Assert.True(ThemeAnchors.RowsDone(rows: 0, placed: 0, settled: ThemeAnchors.NothingToWaitFor(0, null)));
 		// the keyboard's item gone from every list (watched elsewhere, finished on a phone): the Primary at once
 		Assert.True(ThemeAnchors.ItemGone(settled: true, inLists: false));
 		Assert.False(ThemeAnchors.ItemGone(settled: true, inLists: true));
@@ -75,7 +82,7 @@ public sealed class PageRefreshTests
 		var tick = anchors[anchors.IndexOf("public RefreshRestore RestoreAfterRefresh", StringComparison.Ordinal)..];
 		Assert.Contains("var done = TryRestoreByPlace(page, last, settled);", tick);
 		var tryRestore = anchors[anchors.IndexOf("private bool TryRestoreByPlace", StringComparison.Ordinal)..];
-		Assert.Contains("return RowsDone(RowPlaces.Count, placed, settled);", tryRestore);
+		Assert.Contains("return RowsDone(RowPlaces.Count, placed, settled || NothingToWaitFor(RowPlaces.Count, IsLoading(page)));", tryRestore);
 		Assert.Contains("ItemGone(settled, sources.Any(", tryRestore);
 	}
 
