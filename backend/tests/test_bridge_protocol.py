@@ -197,7 +197,7 @@ class WriterTest(unittest.TestCase):
         # two ways, and a line of them with no closing quote took time that
         # doubled with every two of them.
         import time
-        tail = "\\" * 48
+        tail = "\\" * 36  # about 6 s a pattern in the old shape
         began = time.monotonic()
         for key in ("accessToken", "token", "playSessionId"):
             line = '{"%s": "%s' % (key, tail)
