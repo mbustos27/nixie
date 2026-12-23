@@ -98,7 +98,7 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 
 	/// <summary>
 	/// The address the main core plays from, null when none or the core is gone. Never logged, never shown: it may hold the
-	/// access token. 1.22.1: <c>path</c> is the file's name, without the token, and the main core is handed no header, so the
+	/// access token. 1.23.1: <c>path</c> is the file's name, without the token, and the main core is handed no header, so the
 	/// address it opens (<c>stream-open-filename</c>) is read too (<see cref="FrameStreamRules.OpenedAddress"/>).
 	/// </summary>
 	public static string? PathOf(MpvInProcessCore core)

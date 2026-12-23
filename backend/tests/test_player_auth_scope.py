@@ -101,6 +101,43 @@ def _headers(pm):
     return " ".join(pm._player.http_header_fields or [])
 
 
+class StaticAddressTest(unittest.TestCase):
+    """1.23.1: with no Authorization header handed to mpv, the static
+    address names the play (PlaySessionId) when the server gave one. A Silo
+    server reached through its Jellyfin-compatible layer knows a request by
+    a sign-in token, a PlaySessionId or a tag; nothing says it reads ApiKey.
+    Nothing else of the address changes."""
+
+    OURS = {"SupportsDirectPlay": False, "SupportsDirectStream": True}
+
+    def _url(self, info):
+        v = _video(self.OURS)
+        v.playback_info = info
+        v.auth_via_header = False
+        return v._get_url_from_source()
+
+    def test_the_static_address_names_the_play_when_the_server_gave_one(self):
+        url = self._url({"PlaySessionId": "play one/2", "MediaSources": []})
+        self.assertEqual(
+            SERVER + "/Videos/item1/stream?static=true&MediaSourceId=src"
+            "&ApiKey=" + TOKEN + "&PlaySessionId=play+one%2F2", url)
+
+    def test_without_one_the_address_is_as_it_was(self):
+        plain = (SERVER + "/Videos/item1/stream?static=true"
+                 "&MediaSourceId=src&ApiKey=" + TOKEN)
+        for info in (None, {}, {"PlaySessionId": None},
+                     {"PlaySessionId": ""}, ["not", "a", "dict"]):
+            self.assertEqual(plain, self._url(info), info)
+
+    def test_the_name_mpv_shows_keeps_the_play_and_loses_only_the_token(self):
+        from jellyfin_mpv_shim import open_name
+
+        url = self._url({"PlaySessionId": "p1"})
+        self.assertEqual(
+            SERVER + "/Videos/item1/stream?static=true&MediaSourceId=src"
+            "&PlaySessionId=p1", open_name.shown_name(url))
+
+
 class ForeignMediaHostTest(unittest.TestCase):
 
     FOREIGN = {"Protocol": "Http",
@@ -218,7 +255,7 @@ class ForeignMediaHostTest(unittest.TestCase):
                          "a third-party subtitle host was handed our token")
 
 
-# FluentFin MPV (1.22, redirects): this module tests the header's own path.
+# FluentFin MPV (1.23.1, redirects): this module tests the header's own path.
 # As shipped mpv is handed no header (`PlayerManager.AUTH_HEADER_TO_MPV`,
 # tests/test_redirect_token.py), so it is switched on for these tests.
 _HEADER_PATH = []

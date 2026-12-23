@@ -114,8 +114,8 @@ public static class FrameStreamRules
 	}
 
 	/// <summary>
-	/// 1.22.1: the address the reader opens. Since 1.22.1 the main mpv's <c>path</c> is the playing file's NAME, the address
-	/// without its access token, and mpv is handed no Authorization header; the address it really opens is its
+	/// 1.23.1: the address the reader opens. Since 1.23 the main mpv's <c>path</c> is the playing file's NAME, the address
+	/// without its access token, and since 1.23.1 mpv is handed no Authorization header; the address it really opens is its
 	/// <c>stream-open-filename</c> (backend/docs/open-name.md). A reader given the name asks the server with no credential at all.
 	/// <paramref name="opened"/> is taken only when it is <paramref name="name"/> plus token parameters, so an address another
 	/// hook wrote there (yt-dlp's, a script of the user's) is never read a second time; otherwise <paramref name="name"/>.
@@ -125,7 +125,19 @@ public static class FrameStreamRules
 		!string.IsNullOrEmpty(name) && !string.IsNullOrEmpty(opened) && WithoutToken(opened) == name ? opened : name;
 
 	/// <summary>
-	/// <paramref name="address"/> without its token parameters (<c>ApiKey</c>, <c>api_key</c>, any case), the rest byte for byte:
+	/// The query parameters a name is shown without, lower case: the backend's <c>open_name.HIDDEN_KEYS</c> (the access token in
+	/// every spelling a server or a proxy takes one by, Silo's signed reference, a signed address's signature). The two lists
+	/// are one list: a key the backend hides and this one does not makes <see cref="OpenedAddress"/> take the name for an
+	/// address that is not the name plus credentials, and the reader then asks with none (a test reads both and compares).
+	/// </summary>
+	public static IReadOnlySet<string> HiddenKeys { get; } = new HashSet<string>(StringComparer.Ordinal)
+	{
+		"apikey", "api_key", "access_token", "accesstoken", "x-emby-token", "x-mediabrowser-token", "x-emby-authorization", "authorization",
+		"token", "refresh_token", "x-profile-token", "st", "sig", "signature",
+	};
+
+	/// <summary>
+	/// <paramref name="address"/> without its credential parameters (<see cref="HiddenKeys"/>, any case), the rest byte for byte:
 	/// the backend's <c>open_name.shown_name</c>, which made the name. An address that is not http(s) is itself.
 	/// </summary>
 	public static string WithoutToken(string address)
@@ -139,7 +151,7 @@ public static class FrameStreamRules
 
 		var hash = address.IndexOf('#', mark);
 		var parts = (hash < 0 ? address[(mark + 1)..] : address[(mark + 1)..hash]).Split('&');
-		var kept = parts.Where(part => Uri.UnescapeDataString(part.Split('=')[0]).ToLowerInvariant() is not ("apikey" or "api_key")).ToArray();
+		var kept = parts.Where(part => Uri.UnescapeDataString(part.Split('=')[0]).ToLowerInvariant() is var key && !HiddenKeys.Contains(key)).ToArray();
 		return kept.Length == parts.Length ? address
 			: address[..mark] + (kept.Length > 0 ? "?" + string.Join('&', kept) : "") + (hash < 0 ? "" : address[hash..]);
 	}

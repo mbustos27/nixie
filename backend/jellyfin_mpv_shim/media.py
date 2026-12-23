@@ -803,6 +803,21 @@ class Video(object):
                 query_params["ApiKey"] = (
                     self.client.config.data["auth.token"])
 
+            # FluentFin MPV (1.23.1, redirects): the play's own session id,
+            # when the server gave one, as Nixie's built-in player sends
+            # (JellyfinClient_Media.cs). With no Authorization header a
+            # server that does not read ApiKey has nothing else to know
+            # the request by: a Silo server reached through its
+            # Jellyfin-compatible layer takes a sign-in token, a
+            # PlaySessionId or a tag. Not a credential: it names this play
+            # and is in every progress report. Jellyfin ignores it on a
+            # static stream.
+            info = getattr(self, "playback_info", None)
+            play_session_id = (info.get("PlaySessionId")
+                               if isinstance(info, dict) else None)
+            if play_session_id:
+                query_params["PlaySessionId"] = play_session_id
+
             if "LiveStreamId" in self.media_source:
                 query_params["LiveStreamId"] = self.media_source["LiveStreamId"]
 
@@ -823,7 +838,7 @@ class Video(object):
                 transcoding_url)
 
     def _with_token(self, transcoding_url):
-        """FluentFin MPV (1.22, redirects): the server's transcode url with
+        """FluentFin MPV (1.23.1, redirects): the server's transcode url with
         the token in its query when mpv holds no header and the server wrote
         none there (it normally has). Our own server's url, never another
         host's: the caller joins it to ``auth.server``."""

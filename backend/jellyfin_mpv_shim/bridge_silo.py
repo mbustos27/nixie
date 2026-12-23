@@ -830,7 +830,7 @@ def note_plan(plan):
     return kept
 
 
-#: 1.22.1 (redirects): whether a plan's own stream headers are handed to mpv.
+#: 1.23.1 (redirects): whether a plan's own stream headers are handed to mpv.
 #: Off. mpv (ffmpeg's HTTP) sends every ``http-header-fields`` line again to
 #: the host a redirect names and to every host an HLS playlist names, for the
 #: stream, each segment, every seek and reconnect, and has no option that

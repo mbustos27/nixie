@@ -63,7 +63,7 @@ public sealed class FrameReaderTests
 		public string? LastAuth;
 		public string Address { get; }
 
-		/// <summary>1.22.1: with <c>requires</c>, a request that carries it in neither its address nor its Authorization header gets 401.</summary>
+		/// <summary>1.23.1: with <c>requires</c>, a request that carries it in neither its address nor its Authorization header gets 401.</summary>
 		public int WithCredential, WithoutCredential;
 		public string ContentType = "video/x-matroska";
 		private readonly string? _requires;
@@ -247,7 +247,7 @@ public sealed class FrameReaderTests
 	}
 
 	/// <summary>
-	/// 1.22.1 (the mpv redirect/token fix): mpv's <c>path</c> is the playing file's name, without the access token, and mpv is
+	/// 1.23.1 (the mpv redirect/token fix): mpv's <c>path</c> is the playing file's name, without the access token, and mpv is
 	/// handed no Authorization header. The reader took its address from <c>path</c> and its headers from mpv, so with both it
 	/// asked the server with no credential at all: 401 on a server that wants one, and no seek-bar frames. Here: the real
 	/// libmpv as the main core, the backend's real <c>open_name.lua</c> loaded over the core's pipe as the backend loads it,

@@ -186,15 +186,18 @@ public sealed class FramePreviewsTests
 	[InlineData(null, false)]
 	public void OnlyDirectPlayMayBeReadASecondTime(string? address, bool expected) => Assert.Equal(expected, FrameStreamRules.IsDirectPlay(address));
 
-	// 1.22.1: mpv's `path` is the file's name (no token) and mpv is handed no header, so the reader takes the address mpv
-	// opens (`stream-open-filename`), and only when it is that name plus token parameters
+	// 1.23.1: mpv's `path` is the file's name (no token, 1.23) and mpv is handed no header (1.23.1), so the reader takes the
+	// address mpv opens (`stream-open-filename`), and only when it is that name plus credential parameters
 	[Theory]
 	[InlineData("http://qa.test/Videos/a/stream?static=true&MediaSourceId=s1", "http://qa.test/Videos/a/stream?static=true&MediaSourceId=s1&ApiKey=SECRET", true)]
 	[InlineData("http://qa.test/Videos/a/stream?static=true&Tag=x+y", "http://qa.test/Videos/a/stream?static=true&api_key=SECRET&Tag=x+y", true)]
 	[InlineData("http://qa.test/Videos/a/stream", "http://qa.test/Videos/a/stream?Api%4Bey=SECRET", true)]
 	[InlineData("http://qa.test/Videos/a/stream?a=1#t=5", "http://qa.test/Videos/a/stream?a=1&APIKEY=SECRET#t=5", true)]
 	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true", true)] // no hook, or a server with no token in the address
-	[InlineData("http://qa.test/api/play/a/original?st=tok", "http://qa.test/api/play/a/original?st=tok", true)]
+	[InlineData("http://qa.test/api/play/a/original", "http://qa.test/api/play/a/original?st=tok", true)] // Silo's signed reference is out of the name since 1.23
+	[InlineData("http://qa.test/Videos/a/stream?static=true&PlaySessionId=p1", "http://qa.test/Videos/a/stream?static=true&ApiKey=SECRET&PlaySessionId=p1", true)] // 1.23.1: the play's id stays in the name
+	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true&access_token=SECRET&X-Emby-Token=S2&sig=S3", true)] // every spelling the backend hides
+	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true&Signature=S&refresh_token=R&x-profile-token=P&AccessToken=A", true)]
 	[InlineData("https://video.test/watch?v=1", "https://cdn.test/videoplayback?static=true&sig=x", false)] // another hook's address: not read
 	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://other.test/Videos/a/stream?static=true&ApiKey=SECRET", false)]
 	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true&ApiKey=SECRET&more=1", false)]
@@ -204,6 +207,39 @@ public sealed class FramePreviewsTests
 	[InlineData(null, "http://qa.test/Videos/a/stream?static=true&ApiKey=SECRET", false)]
 	public void TheReaderOpensWhatMpvOpens_OnlyWhenItIsTheNamePlusTheToken(string? name, string? opened, bool takesOpened) =>
 		Assert.Equal(takesOpened ? opened : name, FrameStreamRules.OpenedAddress(name, opened));
+
+	/// <summary>
+	/// 1.23.1 (the redirect fix's review, m1): the reader's list of credential parameters is the backend's, read here from both
+	/// sources. The reader knew only ApiKey and api_key while the backend's name leaves out fourteen: a server whose address
+	/// carried the token as access_token got a name the reader could not match to what mpv opened, and its seek-bar frames
+	/// were asked for with no credential.
+	/// </summary>
+	[Fact]
+	public void TheReadersCredentialParameters_AreTheBackendsNamesOwn()
+	{
+		var root = new DirectoryInfo(AppContext.BaseDirectory);
+		while (root is not null && !File.Exists(Path.Combine(root.FullName, "backend", "jellyfin_mpv_shim", "open_name.py")))
+		{
+			root = root.Parent;
+		}
+
+		Assert.NotNull(root);
+		var python = File.ReadAllText(Path.Combine(root.FullName, "backend", "jellyfin_mpv_shim", "open_name.py"));
+		static string[] SetOf(string source, string name)
+		{
+			var set = System.Text.RegularExpressions.Regex.Match(source, name + @" = frozenset\(\{(?<keys>[^}]*)\}\)", System.Text.RegularExpressions.RegexOptions.Singleline);
+			Assert.True(set.Success, name + " is not a frozenset literal in open_name.py any more: read it the new way here");
+			return [.. System.Text.RegularExpressions.Regex.Matches(set.Groups["keys"].Value, "\"(?<key>[^\"]+)\"").Select(m => m.Groups["key"].Value)];
+		}
+
+		Assert.Contains("HIDDEN_KEYS = TOKEN_KEYS | SIGNED_KEYS", python);
+		var backend = SetOf(python, "TOKEN_KEYS").Concat(SetOf(python, "SIGNED_KEYS")).Order(StringComparer.Ordinal).ToArray();
+		Assert.True(backend.Length >= 14, $"{backend.Length} keys read from open_name.py");
+		Assert.Equal(backend, FrameStreamRules.HiddenKeys.Order(StringComparer.Ordinal).ToArray());
+		Assert.All(FrameStreamRules.HiddenKeys, key => Assert.Equal(key.ToLowerInvariant(), key)); // matched lower case, as the backend does
+		var source = File.ReadAllText(Path.Combine(root.FullName, "ui", "FluentFin.Core", "Mpv", "FramePreviews.cs"));
+		Assert.Contains("!HiddenKeys.Contains(key)", source); // and WithoutToken reads that list, no other
+	}
 
 	[Fact]
 	public async Task TheAddressWithItsToken_IsInNoLogLine_MadeOrRefused()

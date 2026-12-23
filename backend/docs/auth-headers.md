@@ -119,7 +119,7 @@ silently — the download completes and the artwork is simply absent.
 `tests/test_sync_auth_headers.py` enumerates the call sites so a new one
 cannot repeat it. Add a request to that module and add it to that test.
 
-## 5. FluentFin MPV: mpv is handed no header (1.22)
+## 5. FluentFin MPV: mpv is handed no header (1.23.1)
 
 `PlayerManager.AUTH_HEADER_TO_MPV` is off, so decision A answers "no" for
 every item, after its clear, and sections 2 to 4 describe a path that is kept
@@ -160,13 +160,31 @@ What follows from it:
   a secret at `connect`.
 - **What a server can still do**: write the token into a redirect's address
   itself. No client can stop a server giving away what it was sent.
+- **A single sign-on proxy in front of the server** is that case. A login
+  proxy that answers a request it does not know with a redirect to its
+  sign-in page usually writes the whole original address into that
+  redirect's query (`?rd=...`, `?return_to=...`), token and all, so the
+  sign-in host receives the token in the address it is asked for. The
+  header went there before; the address's token goes there now, by the
+  proxy's own hand. Nothing a client does can prevent it: a stream that is
+  behind such a proxy and is asked for without the proxy's own session is
+  given away by the proxy. Nixie follows the redirect as mpv does and plays
+  nothing (the sign-in page is not a video).
+- **The static address names the play** (1.23.1): `PlaySessionId`, when the
+  server's playback info has one, beside `static=true`, `MediaSourceId` and
+  `ApiKey`, as Nixie's built-in player sends. Without the header, a server
+  that does not read `ApiKey` has nothing else to know the request by: a
+  Silo server signed in through its Jellyfin-compatible layer takes a
+  sign-in token, a `PlaySessionId` or a tag. Not a credential (it is in
+  every progress report); it stays in the file's name. Not run against a
+  real Silo server (`tests/test_player_auth_scope.py`, `StaticAddressTest`).
 - **Cookies.** ffmpeg keeps a `Set-Cookie` that names no domain and sends it
   on to the redirect's host (measured). It is the server's cookie, not our
   token, and mpv has no switch for it.
 - **Silo** is not touched by the switch: its client has no token. A stream's
   signed reference (`st`) is in the address and stays with its server. A
   plan's own stream headers are not handed to mpv either
-  (`bridge_silo.PLAN_HEADERS_TO_MPV`, off, 1.22.1): they went along on a
+  (`bridge_silo.PLAN_HEADERS_TO_MPV`, off, 1.23.1): they went along on a
   redirect as any header does. The backend makes no request on a Silo
   server, so nothing could follow the redirect for mpv, and every plan that
   reaches the backend is authorized by `st` (BRIDGE.md section 7).

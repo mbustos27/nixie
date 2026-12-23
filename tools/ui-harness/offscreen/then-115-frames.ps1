@@ -41,6 +41,9 @@ function Fr-Do([int]$High, [double]$Fraction) {
     if ($line -match "preview: shown=(?<shown>\w+) time='(?<time>[^']*)' picture=(?<pic>\w+)") { [pscustomobject]@{ Shown = $Matches.shown -eq 'True'; Time = $Matches.time; Picture = $Matches.pic -eq 'True' } }
 }
 
+# 1.23.1 (the redirect fix's review, m3): the real reader is a libmpv core, so a build with no libmpv beside it would pass the
+# "switch off" rows and never reach the reader's own: said as a failure, not skipped (the gate's frames-reader job: -LibmpvDir)
+Check "115 frames | the build has libmpv beside it (the reader is a libmpv core)" (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $Exe) 'libmpv\libmpv-2.dll')) 'libmpv\libmpv-2.dll beside the exe'
 Key 0x20; Start-Sleep -Milliseconds 600; Key 0x28; Start-Sleep -Milliseconds 250; Key 0x26; Start-Sleep -Milliseconds 500
 $frSeek = Wait-Until { Find-Ui -Id 'SeekBar' } -Seconds 10 -PollMs 200
 Check "115 frames | the seek bar is in the player" ([bool]$frSeek)
@@ -67,7 +70,7 @@ if ($frSeek -and $frMessage) {
     $frPic = Fr-Do 1 0.55
     Check "115 frames | the real frame arrives on a rested hover (the picture shows, the time too)" ($frPic -and $frPic.Picture -and $frPic.Time -match '^\d+:\d\d') ($frPic | ConvertTo-Json -Compress)
     Shot "115-frames-real"
-    # 1.22.1 (the mpv redirect/token fix): mpv's `path` is the file's name, without the token, and mpv is handed no header. The
+    # 1.23.1 (the mpv redirect/token fix): mpv's `path` is the file's name, without the token, and mpv is handed no header. The
     # reader must open the address mpv opens, or it asks as nobody. The fake answers a static stream either way (as Jellyfin
     # 10.11 and 12 do), so the picture alone would not show it: the fake's own "auth" for each read does.
     $frReads = @(Fr-Streams | Select-Object -Skip $frBase)

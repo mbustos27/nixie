@@ -1966,7 +1966,7 @@ class MediaBranchTest(unittest.TestCase):
 
 class LoadHeadersTest(SiloBridgeCase):
     """What the bridge's wrapper of the player's ``_load_url`` does with a
-    plan's stream headers: keeps them from mpv (1.22.1: mpv sends a header
+    plan's stream headers: keeps them from mpv (1.23.1: mpv sends a header
     on to a redirect's host), and, with the switch on, writes them for that
     file as it did before."""
 

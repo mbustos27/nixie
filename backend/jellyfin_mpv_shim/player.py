@@ -3098,7 +3098,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         finally:
             self._start_in_progress = False
 
-    #: FluentFin MPV (1.22, redirects): whether mpv is handed the server's
+    #: FluentFin MPV (1.23.1, redirects): whether mpv is handed the server's
     #: Authorization header at all. Off. mpv (ffmpeg's HTTP) sends every
     #: ``http-header-fields`` line again to the host a redirect names, and to
     #: every host an HLS playlist names, and has no option that scopes a
@@ -3149,7 +3149,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             self._player.http_header_fields = []
         except Exception:
             log.debug("could not clear http-header-fields", exc_info=True)
-        # FluentFin MPV (1.22, redirects): see AUTH_HEADER_TO_MPV. After the
+        # FluentFin MPV (1.23.1, redirects): see AUTH_HEADER_TO_MPV. After the
         # clear, as every other "no".
         if not self.AUTH_HEADER_TO_MPV:
             return False

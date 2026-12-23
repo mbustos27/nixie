@@ -2144,7 +2144,7 @@ class Bridge:
         # global http-header-fields just before its loadfile, for that file:
         # the next start's `_apply_auth_headers` clears them first thing
         # (docs/auth-headers.md). Never logged, only counted.
-        # 1.22.1 (redirects): which of them mpv gets is
+        # 1.23.1 (redirects): which of them mpv gets is
         # `bridge_silo.mpv_header_lines`'s to say, and it says none: mpv
         # would send them on to a redirect's host.
         original_load = getattr(pm, "_load_url", None)

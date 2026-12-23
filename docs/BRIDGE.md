@@ -711,14 +711,14 @@ the URL and the timeline offset as given (S6). `headers` holds only the plan's o
   `DeliveryUrl` with `IsExternalUrl: true`, also used as given. A URL with `token=`, `api_key=`, `ApiKey=` or
   `access_token=` in its query is never used and never logged: the item has no stream (or that subtitle no sidecar),
   and the log says why without the URL.
-- **The headers** are not handed to mpv (1.22.1). mpv sends every `http-header-fields` line again to the host a
+- **The headers** are not handed to mpv (1.23.1). mpv sends every `http-header-fields` line again to the host a
   redirect names and to every host an HLS playlist names, on each request of the file, and has no option that keeps
   a header to its origin; the backend makes no request on a Silo server, so it cannot follow the redirect itself.
   Every plan that reaches the backend is authorized by its URL's own `st` ("Signed stream URLs only", above), which
   mpv sends nowhere else. Each value is still registered with the redactor as the plan is read; the log gets only
   their count, and says they were kept back. An `Authorization`, `Cookie` or `X-Profile-Token` header that arrives
   anyway is dropped and logged as an error, by name. A stream that plays only with one of its plan's headers fails
-  to open, as any refused stream does. Until 1.22.1 they were written to mpv's `http-header-fields` just before its
+  to open, as any refused stream does. Until 1.23.1 they were written to mpv's `http-header-fields` just before its
   `loadfile` and cleared by the next start; that path stays behind `bridge_silo.PLAN_HEADERS_TO_MPV` (off) and stays
   tested.
 - **The timeline offset** (`timelineOffsetSeconds`, seconds): the item's position is mpv's time plus the offset. The

@@ -411,7 +411,7 @@ class PhotoOpensTheAlbumTest(unittest.TestCase):
 # lines, immediately after the success point, and it is manually verified.
 
 
-# FluentFin MPV (1.22, redirects): this module tests the header's own path.
+# FluentFin MPV (1.23.1, redirects): this module tests the header's own path.
 # As shipped mpv is handed no header (`PlayerManager.AUTH_HEADER_TO_MPV`,
 # tests/test_redirect_token.py), so it is switched on for these tests.
 _HEADER_PATH = []

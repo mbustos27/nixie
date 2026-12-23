@@ -561,7 +561,7 @@ class MpvRedirectTest(unittest.TestCase):
     # host as it does any header. They are never the session's credentials
     # (`bridge_silo._FORBIDDEN_HEADERS`; a plan that needs those is
     # refused), and every plan that reaches the backend is authorized by
-    # `st`. Since 1.22.1 they are kept from mpv
+    # `st`. Since 1.23.1 they are kept from mpv
     # (`bridge_silo.PLAN_HEADERS_TO_MPV`).
 
     def test_a_silo_plans_own_headers_stay_with_its_server(self):
