@@ -288,6 +288,7 @@ public static class HarnessPointer
 			if (kind == Kind.Move)
 			{
 				EdgeScroller.HarnessHover(hit);
+				PlayAhead.HarnessHover(hit); // play start (124): a Play control of Home under the pointer starts the backend ahead
 			}
 
 			if (kind == Kind.Drag && EdgeScroller.At(hit) is { } row)

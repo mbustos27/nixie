@@ -80,13 +80,17 @@ public sealed record SiloEventsCapabilities(string State, bool Allowed, bool Dec
 /// </summary>
 public sealed class SiloEventFrame
 {
-	private SiloEventFrame(string type, string? channel, string? name, JsonElement root)
+	private SiloEventFrame(string type, string? channel, string? name, JsonElement root, int size)
 	{
 		Type = type;
 		Channel = channel;
 		Event = name;
 		Root = root;
+		Size = size;
 	}
+
+	/// <summary>The frame's length as it came, in bytes of UTF-8 (for the hourly count of a kind that comes in bursts; never its text).</summary>
+	public int Size { get; }
 
 	public string Type { get; }
 
@@ -120,7 +124,7 @@ public sealed class SiloEventFrame
 			}
 
 			channel = Text(root, "channel");
-			return Text(root, "type") is { Length: > 0 } type ? new SiloEventFrame(type, channel, Text(root, "event"), root.Clone()) : null;
+			return Text(root, "type") is { Length: > 0 } type ? new SiloEventFrame(type, channel, Text(root, "event"), root.Clone(), utf8.Length) : null;
 		}
 		catch (JsonException)
 		{

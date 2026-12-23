@@ -218,6 +218,9 @@ public partial class VideoPlayerViewModel
 	/// <summary>Why libmpv cannot be used, null when it can: the real probe of the libmpv next to FluentFin (tests probe another file).</summary>
 	internal Func<string?> LibmpvUnavailable { get; set; } = FluentFin.Mpv.Libmpv.Unavailable;
 
+	/// <summary>Home's probe of libmpv, under way or done (tests give a slow one); never faults.</summary>
+	internal Func<Task> LibmpvProbe { get; set; } = FluentFin.Controls.PlayIntent.Probe;
+
 	/// <summary>The same answer the video surface gives the backend at connect (<see cref="FluentFin.Mpv.MpvVideoSurfaceChoice"/>).</summary>
 	private (bool Use, string? WhyNot) ChooseControls()
 	{
@@ -312,6 +315,34 @@ public partial class VideoPlayerViewModel
 		// until this page's play is known, every active state belongs to the page before (null = any: the self-test only)
 		_mpvItems = parameter is MpvSelfTestRequest ? null : new HashSet<string>(StringComparer.Ordinal);
 		var generation = _mpvGeneration = mpvPlayback.Begin("a player page opened");
+		// play start (124, review m1): a Play in Home's first second finds libmpv still being probed on the thread pool. The
+		// choice below reads that same answer and would block this thread until it is in: wait for it without blocking. The
+		// start screen is up already; a page left meanwhile does nothing more
+		var probe = LibmpvProbe();
+		if (!probe.IsCompleted)
+		{
+			var waited = Stopwatch.StartNew();
+			if (parameter is not MpvSelfTestRequest)
+			{
+				FluentFin.Controls.PlayIntent.Say(); // the backend's start runs beside this wait too
+			}
+
+			try
+			{
+				await probe;
+			}
+			catch (Exception)
+			{
+				// it never faults; if it did, the choice below asks itself
+			}
+
+			logger.LogInformation("[perf] the player page waited {Ms} ms for Home's probe of libmpv, off the UI thread", waited.ElapsedMilliseconds);
+			if (_mpvLeaving || !mpvPlayback.IsCurrent(generation))
+			{
+				return true;
+			}
+		}
+
 		// fluentfin-mpv player controls: the same answer the video surface gives the backend at connect
 		var (useFluentFinControls, whyNot) = ChooseControls();
 		UsesFluentFinControls = useFluentFinControls;
@@ -328,6 +359,12 @@ public partial class VideoPlayerViewModel
 			ShowMpvNotice($"Nixie's player controls can't be used here ({whyNot}), so mpv's controls are used.");
 		}
 		logger.LogInformation("Player page opened with the mpv player (generation {Generation}): {Request}", generation, DescribeMpvParameter(parameter));
+		if (parameter is not MpvSelfTestRequest)
+		{
+			// play start (124): a cold Play (no item page before it, nothing started ahead from Home): the backend's start begins
+			// now, while this page reads what it plays, not after that read. Nothing when it is started already
+			FluentFin.Controls.PlayIntent.Say();
+		}
 		SubscribeMpv(generation);
 		var opened = Stopwatch.StartNew();
 		MpvStartStep? step = null;

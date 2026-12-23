@@ -70,7 +70,11 @@ public sealed partial class SiloClient : ISiloAudioPrefs
 
 			if (!_audioReads.TryGetValue(key, out read))
 			{
-				read = _audioReads[key] = ReadAudioPrefAsync(session, key, contentId, now);
+				// 124: on the thread pool, whoever asks (a play asks from the UI thread as it goes out). Silo answers 404 for a show
+				// with no kept choice, the usual answer, and that came back up through four awaits on the UI thread, thrown again in
+				// each (four first-chance lines in the log at the first such play). Here nothing of the read, and no exception of
+				// it, runs on the caller's thread; its work starts once this lock is let go
+				read = _audioReads[key] = Task.Run(() => ReadAudioPrefAsync(session, key, contentId, now));
 			}
 		}
 
@@ -80,7 +84,6 @@ public sealed partial class SiloClient : ISiloAudioPrefs
 
 	private async Task<(bool Read, SiloAudioPref? Pref)> ReadAudioPrefAsync(ISiloHomeSession session, (string, Guid) key, string contentId, long now)
 	{
-		await Task.Yield(); // begun under the lock: its work runs once that is let go
 		try
 		{
 			// optional: a play's start doesn't wait out a pause for it (the backend then keeps to this PC's choice)

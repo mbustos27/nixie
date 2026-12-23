@@ -948,6 +948,51 @@ public sealed class SiloUsedMoreTests : IDisposable
 	}
 
 	[Fact]
+	public async Task AudioPref_A404_IsNone_IsNotAskedAgainWhileKept_AndNothingOfItsReadRunsOnTheCallersThread()
+	{
+		// 124 (the owner's log: four first-chance lines just before "Starting the mpv backend"): a play asks from the UI thread. Silo's 404
+		// (no kept choice, the usual answer) was thrown again in each of four methods on that thread. The read runs on the thread pool:
+		// nothing is posted to the caller's context, so no exception of it can cross the caller's thread
+		var show = ItemId("series-tvdb-9");
+		Answers([]); // every path answers 404
+		var callers = new CountingContext();
+		var before = SynchronizationContext.Current;
+		Task<(bool Read, SiloAudioPref? Pref)> ask;
+		SynchronizationContext.SetSynchronizationContext(callers);
+		try
+		{
+			ask = _client.GetAudioPrefAsync(show);
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(before);
+		}
+
+		Assert.Equal((true, (SiloAudioPref?)null), await ask.WaitAsync(TimeSpan.FromSeconds(5)));
+		Assert.Equal(0, callers.Posted);
+
+		// kept as "none" for AudioPrefKept (10 minutes): the next episode's play, and the backend's own ask, send nothing
+		Assert.Equal(TimeSpan.FromMinutes(10), SiloClient.AudioPrefKept);
+		Assert.Equal((true, (SiloAudioPref?)null), await _client.GetAudioPrefAsync(show));
+		Assert.Equal((true, (SiloAudioPref?)null), await _client.GetAudioPrefAsync(show));
+		Assert.Single(_silo.Paths, x => x.StartsWith("GET /api/v2/audio-prefs/series-tvdb-9", StringComparison.Ordinal));
+	}
+
+	/// <summary>A caller's context (the UI thread's stand-in) that counts what is posted back to it.</summary>
+	private sealed class CountingContext : SynchronizationContext
+	{
+		private int _posted;
+
+		public int Posted => Volatile.Read(ref _posted);
+
+		public override void Post(SendOrPostCallback d, object? state)
+		{
+			Interlocked.Increment(ref _posted);
+			base.Post(d, state);
+		}
+	}
+
+	[Fact]
 	public async Task AudioPref_ALanguageSiloWouldRefuse_IsWrittenAsNone_AndTheSignatureKeepsIt()
 	{
 		// Nixie 1.14 (1.13's known issue, BH-113 m4): Silo's audio_language takes an ISO 639 code or a BCP 47 tag only (422 otherwise)

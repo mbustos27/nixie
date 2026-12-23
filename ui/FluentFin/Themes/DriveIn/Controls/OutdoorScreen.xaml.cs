@@ -46,6 +46,7 @@ public sealed partial class OutdoorScreen : UserControl
 	public OutdoorScreen()
 	{
 		InitializeComponent();
+		FluentFin.Controls.PlayAhead.SetPlays(PlayButton, true); // play start (124): the backend starts ahead when the pointer or the keyboard comes here (never on the focus Home gives it on arrival)
 		_timer.Tick += (_, _) =>
 		{
 			// 1.7.3 fix round's re-review (the close crash's class): Drive-in Home's hero (the default theme's) never advances in

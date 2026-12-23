@@ -300,7 +300,10 @@ public partial class App : Application
 			services.AddSingleton(sp => new MpvPrewarm(sp.GetRequiredService<IMpvBackend>(), sp.GetRequiredService<ISettings>(), sp.GetRequiredService<ILogger<MpvPrewarm>>())
 			{
 				PlayerOpen = () => sp.GetRequiredService<PlayerChrome>().IsPlayerOpen, // 1.16 (optimization, stage 0b)
+				// play start (124): libmpv loaded and probed off the UI thread once Home's first rows are in (only with Nixie's own controls)
+				LibmpvProbe = () => sp.GetRequiredService<ISettings>().MpvPlayerControls == Core.Settings.MpvPlayerControls.FluentFin ? FluentFin.Mpv.Libmpv.Unavailable() ?? "" : null,
 			});
+			Core.ViewModels.HomeViewModel.RowsIn = static () => GetService<MpvPrewarm>().HomeShown();
 			// fluentfin-mpv: the nav pane and search hide while a player page is open (docs/research/ux-review.md V9)
 			services.AddSingleton(_ => new PlayerChrome(action => MainWindow.DispatcherQueue.TryEnqueue(() => action())));
 

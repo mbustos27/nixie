@@ -18,8 +18,11 @@ using Windows.System;
 namespace FluentFin.Themes.Cinematic.Controls;
 
 /// <summary>Cinematic's 16:9 still (see CinematicStill.xaml).</summary>
-public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUpNextMarked
+public sealed partial class CinematicStill : UserControl, FluentFin.Controls.IUpNextMarked, FluentFin.Controls.IPlaysOnPress
 {
+	/// <summary>play start (124): the backend starts ahead as the pointer or the keyboard comes to a still whose press plays (<see cref="PressPlays"/>).</summary>
+	public bool PlaysOnPress => PressPlays;
+
 	[GeneratedDependencyProperty]
 	public partial BaseItemViewModel? Model { get; set; }
 

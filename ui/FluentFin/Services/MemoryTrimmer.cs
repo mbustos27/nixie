@@ -38,10 +38,9 @@ internal static class MemoryTrimmer
 	private static DispatcherQueueTimer? s_tick;
 	private static DispatcherQueueTimer? s_background;
 	private static bool s_started;
-	private static DateTime s_last = DateTime.MinValue;
 	private static DateTime s_firstAllowed;
 	private static Func<int?> s_budgetMb = () => null;
-	private static readonly BudgetPace s_pace = new(SpacingSeconds, BudgetMaxSeconds);
+	private static readonly BudgetTrims s_budget = new(SpacingSeconds, BudgetMaxSeconds);
 
 	public static void Start(DispatcherQueue queue, PlayerChrome chrome, ILogger? log, Func<int?>? budgetMb = null)
 	{
@@ -66,7 +65,7 @@ internal static class MemoryTrimmer
 				{
 					if (!App.IsClosing) // nothing runs once the window is closing
 					{
-						TrimIf(chrome, log, "background", workingSet: gate.Paused);
+						TrimIf(chrome, log, "background", TrimReason.Background); // 124: only if the window is still away
 					}
 				};
 				timer.Start();
@@ -80,60 +79,122 @@ internal static class MemoryTrimmer
 			var now = DateTime.UtcNow;
 			if (!App.IsClosing)
 			{
-				TrimForBudget(chrome, log, now);
+				TrimForBudget(queue, chrome, log, now);
 			}
 
-			if (!App.IsClosing && now >= s_firstAllowed && now - s_last >= TimeSpan.FromMinutes(EveryMinutes) && IdleFor() >= TimeSpan.FromSeconds(IdleNeeded))
+			// 124: "idle" is TrimRules': no key or mouse on this PC for the idle time, and no input in Nixie (a gamepad) either
+			if (!App.IsClosing && now >= s_firstAllowed && now - s_budget.LastRun >= TimeSpan.FromMinutes(EveryMinutes))
 			{
-				TrimIf(chrome, log, "idle", workingSet: false);
+				TrimIf(chrome, log, "idle", TrimReason.Idle);
 			}
 		};
 		tick.Start();
 	}
 
+	// 124: a tidy-up runs on the thread pool, one at a time (before: inside this timer's tick, on the window's thread), and which
+	// kind may run is TrimRules': the full one only while nobody is using the app
+	private static TrimRunner? s_runner;
+
+	/// <summary>Since the last key, click, wheel or gamepad button in Nixie, or page opened; null when there was none yet.</summary>
+	private static TimeSpan? AppInputAge()
+	{
+		var last = Math.Max(ArrivalFocus.UserActedAt, ArrivalFocus.ArrivedAt);
+		return last <= 0 ? null : TimeSpan.FromMilliseconds(Math.Max(0, Environment.TickCount64 - last));
+	}
+
+	private static TrimKind? KindFor(TrimReason reason, PlayerChrome chrome, bool emptyToo = false) =>
+		TrimRules.Choose(reason, chrome.IsPlayerOpen, PauseGate.App.Paused, AppInputAge(), IdleFor(), TimeSpan.FromSeconds(IdleNeeded), emptyToo, IsForeground());
+
+	/// <summary>Whether the window in front is one of Nixie's (review m4); true when Windows can't say.</summary>
+	private static bool IsForeground()
+	{
+		try
+		{
+			var front = GetForegroundWindow();
+			if (front == 0)
+			{
+				return false; // nothing in front (the lock screen, a desktop switch): nobody is using Nixie by the keyboard
+			}
+
+			_ = GetWindowThreadProcessId(front, out var pid);
+			return pid == (uint)Environment.ProcessId;
+		}
+		catch (Exception)
+		{
+			return true;
+		}
+	}
+
+	[DllImport("user32.dll")]
+	private static extern nint GetForegroundWindow();
+
+	[DllImport("user32.dll")]
+	private static extern uint GetWindowThreadProcessId(nint window, out uint processId);
+
+	private static TrimRunner Runner(ILogger? log) => s_runner ??= new TrimRunner(MemoryTrim.Run, (why, kind, result) =>
+	{
+		if (why != "budget") // the budget's own line has its numbers (below)
+		{
+			log?.LogInformation("[memory] trimmed ({Why}): {Result}; off the window's thread", why, result);
+		}
+	});
+
 	/// <summary>Nixie 1.17 (memory limiter): the budget's own trim (<see cref="MemoryBudget.Decide"/>), on the tick.</summary>
-	private static void TrimForBudget(PlayerChrome chrome, ILogger? log, DateTime now)
+	private static void TrimForBudget(DispatcherQueue queue, PlayerChrome chrome, ILogger? log, DateTime now)
 	{
 		var budget = s_budgetMb();
 		var low = ProcessMemory.SystemLow();
-		s_pace.Saw(now, low);
-		if (!s_pace.Due(now, budget)) // 1.21: a changed limit is due at once
+		long used = 0;
+		// the order of things (when one is due, which kind, the wait that grows) is BudgetTrims', which the tests drive for an hour
+		var kind = s_budget.Look(now, budget, low, chrome.IsPlayerOpen, s_runner?.Busy == true,
+			() => used = ProcessMemory.PrivateWorkingSetBytes(), emptyToo => KindFor(TrimReason.Budget, chrome, emptyToo));
+		if (kind is null)
 		{
 			return;
 		}
 
-		var used = ProcessMemory.PrivateWorkingSetBytes();
-		var action = MemoryBudget.Decide(used, budget, chrome.IsPlayerOpen, low);
-		if (action == TrimAction.None)
+		var runner = Runner(log);
+		if (kind == TrimKind.Light)
 		{
-			s_pace.Fine();
+			_ = runner.Start("budget", TrimKind.Light);
+			log?.LogInformation("[memory] trimmed lightly (budget {Budget} MB, system low {Low}, the app in use): private {Before} MB, a background collection asked for; the full tidy-up waits until nobody is using the app; next in {Next} s",
+				budget, low, used >> 20, s_budget.Spacing);
 			return;
 		}
 
-		s_last = now;
-		var result = MemoryTrim.Run(workingSet: action == TrimAction.CollectAndEmpty);
-		var after = ProcessMemory.PrivateWorkingSetBytes();
-		s_pace.Trimmed(now, MemoryBudget.Unsettled(after, budget, ProcessMemory.SystemLow()), low); // 1.21: Windows still short counts too
-		log?.LogInformation("[memory] trimmed (budget {Budget} MB, system low {Low}): private {Before} -> {After} MB; {Result}; next in {Next} s",
-			budget, low, used >> 20, after >> 20, result, s_pace.Spacing);
+		var started = System.Diagnostics.Stopwatch.StartNew();
+		if (!runner.Start("budget", kind.Value))
+		{
+			s_budget.Done(now, used, budget, low); // not started after all (never: Look saw it free): as one that freed nothing
+			return;
+		}
+
+		_ = runner.Current.ContinueWith(_ => queue.TryEnqueue(() =>
+		{
+			var after = ProcessMemory.PrivateWorkingSetBytes();
+			s_budget.Done(DateTime.UtcNow, after, budget, ProcessMemory.SystemLow());
+			log?.LogInformation("[memory] trimmed (budget {Budget} MB, system low {Low}): private {Before} -> {After} MB in {Ms} ms, off the window's thread; next in {Next} s",
+				budget, low, used >> 20, after >> 20, started.ElapsedMilliseconds, s_budget.Spacing);
+		}), TaskScheduler.Default);
 	}
 
-	private static void TrimIf(PlayerChrome chrome, ILogger? log, string why, bool workingSet)
+	private static void TrimIf(PlayerChrome chrome, ILogger? log, string why, TrimReason reason)
 	{
-		if (chrome.IsPlayerOpen)
+		if (KindFor(reason, chrome) is not { } kind)
 		{
-			return; // a play's frames never wait on it
+			return; // a play's frames never wait on it, nor does someone using the app
 		}
 
 		var now = DateTime.UtcNow;
-		if (now - s_last < TimeSpan.FromSeconds(SpacingSeconds))
+		if (now - s_budget.LastRun < TimeSpan.FromSeconds(SpacingSeconds))
 		{
 			return;
 		}
 
-		s_last = now;
-		var result = MemoryTrim.Run(workingSet);
-		log?.LogInformation("[memory] trimmed ({Why}): {Result}", why, result);
+		if (Runner(log).Start(why, kind))
+		{
+			s_budget.LastRun = now;
+		}
 	}
 
 	/// <summary>How long since the last key or mouse input anywhere on this PC; zero when Windows can't say.</summary>
