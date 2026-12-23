@@ -49,11 +49,9 @@ public sealed partial class SettingsPage : Page
 			return;
 		}
 
-		_findReadSkipRules = true;
-		if (!SkipRulesExpander.IsExpanded) // open, it has the backend's own list already
-		{
-			ViewModel.SkipRules.ShowFromFile();
-		}
+		// done only once the file was read: a read that failed (the backend was saving just then) is tried again at the next word typed.
+		// Open, the list has the backend's own answer already
+		_findReadSkipRules = SkipRulesExpander.IsExpanded || ViewModel.SkipRules.ReadForFind();
 	}
 
 	// the skip rules' rows came or went (read for the find, or the backend's answer after the list was opened): the words narrow

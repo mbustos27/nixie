@@ -529,6 +529,16 @@ public sealed class FriendPresence : IAsyncDisposable
 		ReadTitleIfShared();
 	}
 
+	/// <summary>A title plays for a friend who gets titles and is held back only because the limit couldn't be told: the loop comes round within <see cref="TitleRetry"/>.</summary>
+	private bool TitleWaitsForTheLimit()
+	{
+		lock (_lock)
+		{
+			return _item is not null && _title is null && _readTitle is not null && _mayName is null && MayNameTitles is not null
+				&& IsOn && Shares().Values.Any(v => Level(v) == ShareLevel.Watching);
+		}
+	}
+
 	private void ReadTitleIfShared()
 	{
 		Func<Task<WatchedTitle?>> read;
@@ -904,6 +914,13 @@ public sealed class FriendPresence : IAsyncDisposable
 							wait = then - now;
 						}
 					}
+				}
+
+				// a title waits for an answer on the limit that told nothing: the step that asks again is no further off than TitleRetry. With the
+				// relay's push up the pace is 90 seconds (and 15 minutes with nothing else to renew), so "asked again every 30 seconds" was untrue
+				if (!held && wait > TitleRetry && TitleWaitsForTheLimit())
+				{
+					wait = TitleRetry;
 				}
 
 				await RestAsync(sync, Every ?? (wait < Shortest ? Shortest : wait), held, tick.Failure == InboxFailure.Busy, unattended && shares, ct).ConfigureAwait(false);

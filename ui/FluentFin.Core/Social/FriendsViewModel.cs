@@ -23,8 +23,11 @@ public sealed record FriendShare(string FriendId, ShareLevel Level)
 		(ShareLevel.Watching, "What I'm watching", "They see Online or Away, and the title that plays here when it has a public id (TMDb, IMDb or TheTVDB)."),
 	];
 
-	/// <summary>Said in the menu, in the notice and on the card while the signed-in profile's titles are held back: "What I'm watching" then shares that something plays, and never what.</summary>
-	public const string NoTitlesText = "Titles are never sent from a profile with an age limit: they see Watching, without the title.";
+	/// <summary>
+	/// Said in the menu, in the notice and on the card while the signed-in profile's titles are held back: "What I'm watching" then shares that something plays, and never what.
+	/// It speaks of friend status only. A Watch together invite made from a title is the person's own act for one chosen friend, and carries that title's public ids from any profile.
+	/// </summary>
+	public const string NoTitlesText = "Friend status never sends a title from a profile with an age limit: they see Watching, without the title.";
 }
 
 /// <summary>A friend in the list: a card with their initial, their name, one status line and the row's actions.</summary>

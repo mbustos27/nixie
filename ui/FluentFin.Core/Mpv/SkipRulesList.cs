@@ -53,8 +53,33 @@ public sealed partial class SkipRulesList(IMpvBackend backend, Func<(string? Ser
 
 		// (none: the find may still open the list, by its Forget all; it then says there are none, as it does opened by hand)
 		Show(rows, rows.Count == 0 ? Empty : "");
+		_fileRead = true;
 		return rows.Count > 0;
 	}
+
+	/// <summary>The file was read for what it holds (rows, or none): not while it was held, too large or not the backend's shape.</summary>
+	private bool _fileRead;
+
+	/// <summary>
+	/// Find a setting's read of the shows (<see cref="ShowFromFile"/>), and whether the page is done with it for this visit: true once the file
+	/// was read, or the backend was asked (its answer is the list). False after a read that failed (the backend was saving at that moment, say):
+	/// the next word typed reads again. Marked done before the read, one failed read hid every skip rule from the find until Settings was left.
+	/// </summary>
+	public bool ReadForFind()
+	{
+		if (_asked || IsBusy || _fileRead)
+		{
+			return true;
+		}
+
+		ShowFromFile();
+		return _fileRead || ++_fileTries >= FindTries; // a file that stays unreadable is not read at every letter typed
+	}
+
+	/// <summary>How often a visit's find reads a file that can't be read before it gives up on it.</summary>
+	public const int FindTries = 3;
+
+	private int _fileTries;
 
 	/// <summary>How long one question to the backend may take (a cold start of the backend included).</summary>
 	public static readonly TimeSpan AskFor = TimeSpan.FromSeconds(20);

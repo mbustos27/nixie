@@ -492,7 +492,10 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Equal((FriendShare.NoTitlesText, "Sees when you're online and that you're watching, never the title"), (sams.ShareNote, sams.Friends.Single().Sharing));
 		await sams.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Watching));
 		Assert.Equal("Bob is set to What I'm watching. " + FriendShare.NoTitlesText, sams.Notice);
-		Assert.Contains("never sent from a profile with an age limit", sams.Notice, StringComparison.Ordinal);
+		// the sentence is about friend status, and true of it. It does not say "titles are never sent": a Watch together invite made from a
+		// title carries that title's ids from any profile, as the person's own act for one chosen friend
+		Assert.Contains("Friend status never sends a title from a profile with an age limit", sams.Notice, StringComparison.Ordinal);
+		Assert.DoesNotContain("Titles are never sent", sams.Notice, StringComparison.Ordinal);
 
 		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online)); // a friend who gets no titles sees Online, as from any profile
 		await Until(() => row.Line == "Online");
@@ -589,6 +592,37 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.All(whats, what => Assert.Null(what));
 
 		answer = true; // it answers again: the same film, not paused, nothing else done
+		await Until(() => bobs.Friends.Single().Line == "Watching Heat");
+	}
+
+	/// <summary>
+	/// The same at the app's own pace (<see cref="SyncPace"/>: 30 seconds, 90 with the relay's push up): the limit was only asked again at the next
+	/// step, so with the push connected a title waited a minute and a half and more for an answer that was there after one retry time.
+	/// </summary>
+	[Fact]
+	public async Task At_the_apps_own_pace_a_title_that_waits_for_the_limit_is_asked_for_again_after_the_retry_time_not_at_the_next_step()
+	{
+		var (sam, bob) = await _w.Friends(samAtRealPace: true);
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Watching));
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+		await Until(() => sam.Inbox.State == InboxLiveState.Live); // the push is up: the pace is the slow one
+		Assert.True(SyncPace.FrontWithPush >= TimeSpan.FromSeconds(60) && SyncPace.Front >= TimeSpan.FromSeconds(20)); // far longer than this test waits
+		bool? answer = null; // the server doesn't answer
+		var asked = 0;
+		sam.Status.MayNameTitles = _ =>
+		{
+			Interlocked.Increment(ref asked);
+			return Task.FromResult(answer);
+		};
+		sam.Status.ProfileChanged();
+		var bobs = bob.Page();
+		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
+		await Until(() => asked >= 1);
+		await Task.Delay(300); // the steps that Playing itself brought forward are done
+		var before = asked;
+
+		answer = true; // it answers again; nothing else happens on this PC
+		await Until(() => asked > before); // asked again within the retry time (and the loop's shortest wait), not in 30 to 90 seconds
 		await Until(() => bobs.Friends.Single().Line == "Watching Heat");
 	}
 

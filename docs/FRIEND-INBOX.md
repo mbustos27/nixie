@@ -206,7 +206,8 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
 - **A profile with an age limit never sends a title:** "What I'm watching" then says that something is watched, without the title, and
   the menu says so. A profile switch drops the title that was read for the profile before. The answer has three values: no limit, a
   limit, can't be told. It is asked when status comes on and for each title. The age-limit text shows only for a known limit; while it
-  can't be told nothing is said about limits, no title goes, and it is asked again every 30 seconds while a title waits. On native Silo,
+  can't be told nothing is said about limits, no title goes, and it is asked again every 30 seconds while a title waits (also with the
+  push connected, when a step otherwise comes every 90 seconds). On native Silo,
   "last known to have no limit" counts for sending only from an answer in this run (`SuggestionNames.MaySendTitlesAsync`), not from what
   the saved index was read under.
 - **The relay out of reach:** the card says "Not shared right now: Nixie can't reach the friend inbox's server" while the last step

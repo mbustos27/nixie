@@ -225,4 +225,43 @@ public sealed class SkipRulesFileTests : IDisposable
 		var noFolder = new SkipRulesList(backend.Object, () => (Server, User), () => null);
 		Assert.False(noFolder.ShowFromFile());
 	}
+
+	/// <summary>
+	/// The page marked the file as read before it read it: one read that failed (the backend saving at that moment holds the file) hid every
+	/// skip rule from Find a setting until Settings was left. The find is done with the file only once it was read; a file that stays
+	/// unreadable is given up on after a few words, not read at every letter.
+	/// </summary>
+	[Fact]
+	public void TheFind_ReadsTheFileAgain_AfterAReadThatFailed_AndIsDoneOnceItWasRead()
+	{
+		File.WriteAllText(FilePath, Fixture());
+		var backend = new Mock<IMpvBackend>(MockBehavior.Strict);
+		var list = new SkipRulesList(backend.Object, () => (Server, User), () => FilePath);
+
+		using (new FileStream(FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) // the first word typed, while the file is held
+		{
+			Assert.False(list.ReadForFind()); // not done: nothing is known yet
+			Assert.Empty(list.Rows);
+		}
+
+		Assert.True(list.ReadForFind()); // the next word: read now
+		Assert.Equal(["harbor Lights", "Zebra Crossing"], list.Rows.Select(r => r.Title));
+		File.WriteAllText(FilePath, "{\"version\": 2, \"shows\": {}}");
+		Assert.True(list.ReadForFind()); // done: not read again for this visit
+		Assert.Equal(2, list.Rows.Count);
+
+		// no file is "none yet", which is an answer: done at once
+		File.Delete(FilePath);
+		Assert.True(new SkipRulesList(backend.Object, () => (Server, User), () => FilePath).ReadForFind());
+
+		// one that stays unreadable is tried a few times, then left alone
+		File.WriteAllText(FilePath, "{ not json");
+		var odd = new SkipRulesList(backend.Object, () => (Server, User), () => FilePath);
+		Assert.Equal([false, false, true, true], Enumerable.Range(0, SkipRulesList.FindTries + 1).Select(_ => odd.ReadForFind()));
+		Assert.Empty(odd.Rows);
+
+		// and the page asks it that way
+		var page = ClearPaths.Text("FluentFin", "Views", "SettingsPage.xaml.cs");
+		Assert.Contains("_findReadSkipRules = SkipRulesExpander.IsExpanded || ViewModel.SkipRules.ReadForFind();", page, StringComparison.Ordinal);
+	}
 }
