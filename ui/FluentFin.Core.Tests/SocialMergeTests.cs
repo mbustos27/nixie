@@ -302,6 +302,40 @@ public sealed class SocialMergeTests : IDisposable
 	}
 
 	/// <summary>
+	/// 1.23.1 (the 1.23.0 review): standby's work never runs under the flow's lock. <see cref="WatchFlow.PowerAsync"/> chains each call behind the
+	/// last one inside that lock; a call that found nothing before it ran straight on, lock held, into the party's own lock (Leave). A direct invite
+	/// that is looking up its address holds the party's lock and asks for the flow's: the two orders could meet at the instant the PC sleeps and
+	/// neither would go on. Seen here from the party's own Changed, which Leave raises on the thread that called it.
+	/// </summary>
+	[Fact]
+	public async Task Standby_never_ends_the_party_while_it_holds_the_flows_lock()
+	{
+		var (sam, bob) = await _w.Friends();
+		var (sams, bobs) = (Watch(sam), Watch(bob));
+		Assert.Null(await sams.Flow.InviteAsync(Friend(sam, bob), Film));
+		await Until(() => bobs.Flow.Pending is not null);
+
+		var flowsLock = (Lock)typeof(WatchFlow).GetField("_lock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(sams.Flow)!;
+		var (changes, underTheLock) = (0, 0);
+		sams.Session.Changed += () =>
+		{
+			Interlocked.Increment(ref changes);
+			if (flowsLock.IsHeldByCurrentThread)
+			{
+				Interlocked.Increment(ref underTheLock);
+			}
+		};
+
+		var asleep = sams.Flow.PowerAsync(sleeps: true); // nothing before it: the case that ran on under the lock
+		Assert.False(flowsLock.IsHeldByCurrentThread);
+		await asleep;
+		Assert.Equal((false, WatchFlow.SleepText), (sams.Session.IsActive, sams.Session.Status));
+		Assert.True(changes > 0, "the party said nothing as it ended, so this test saw nothing");
+		Assert.Equal(0, underTheLock);
+		await sams.Flow.PowerAsync(sleeps: false);
+	}
+
+	/// <summary>
 	/// Closing Nixie, the three steps run one after another as the app runs them (Watch together, friend status, the inbox): the invite that is
 	/// out is taken back, friends read Offline, and nothing of this PC's asks the relay or a room for anything afterwards.
 	/// </summary>

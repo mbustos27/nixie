@@ -309,7 +309,12 @@ public sealed class WatchFlow : IDisposable
 	/// </para>
 	public bool HasCard(InboxArrival arrival) => _inbox.IsMutual(arrival.From) && IsCardKind(WatchInvite.TryParse(arrival.WatchCode));
 
-	/// <summary>The kinds of invite a card's Join may connect to: the room's, and a punched direct one. Never an address somebody wrote.</summary>
+	/// <summary>
+	/// The kinds of invite a card's Join may connect to: the room's, and a punched direct one. Not a plain one, whose host and port its maker typed
+	/// and which is dialed as written. A punched invite names addresses too (up to <see cref="Punch.CandidateRules.Max"/> numeric candidates its
+	/// maker's Nixie gathered, or whatever a changed client put there, home-network addresses included): Join sends each one that
+	/// <see cref="Punch.CandidateRules"/> lets through the punch's small UDP packets, and the party runs only with a peer that holds the invite's secret.
+	/// </summary>
 	internal static bool IsCardKind(WatchInvite? invite) => invite is { IsRoom: true } or { IsPunch: true };
 
 	/// <summary>Join's answer for an invite that names a typed address.</summary>
@@ -612,6 +617,9 @@ public sealed class WatchFlow : IDisposable
 
 		async Task After(Task before)
 		{
+			// Never under the flow's lock: without this, a call that finds nothing before it would run on, lock held, into the party's own lock
+			// (Leave), while a direct invite that holds the party's lock asks for the flow's.
+			await Task.Yield();
 			await before.ConfigureAwait(false);
 			try
 			{

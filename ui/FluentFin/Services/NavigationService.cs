@@ -903,8 +903,13 @@ public class NavigationService : INavigationService
 
 	// ---- Nixie 1.7.5 (review Major 3): the pages still alive, for the harness's leak check ----------------------------------
 
-	/// <summary>Whether the run counts the pages still alive after each navigation (NIXIE_HARNESS_LEAKS=1; never set in a release).</summary>
-	private static readonly bool CountsLivePages = Environment.GetEnvironmentVariable("NIXIE_HARNESS_LEAKS") == "1";
+	public const string LeaksVariable = "NIXIE_HARNESS_LEAKS";
+
+	/// <summary>Nixie 1.23.1: the harness's leak count is a dev build's switch. A release package never reads it as on, whatever the environment says.</summary>
+	public static bool CountsLeaks(string? value, bool releasePackage) => !releasePackage && value == "1";
+
+	/// <summary>Whether the run counts the pages still alive after each navigation (NIXIE_HARNESS_LEAKS=1 in a dev build; a release never counts).</summary>
+	private static readonly bool CountsLivePages = CountsLeaks(Environment.GetEnvironmentVariable(LeaksVariable), Core.AppVersion.IsReleasePackage);
 
 	private static readonly List<WeakReference<Page>> SeenPages = [];
 

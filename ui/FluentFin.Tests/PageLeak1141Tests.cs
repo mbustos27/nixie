@@ -238,6 +238,35 @@ public sealed class PageLeak1141Tests
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static void MakeAndCount(List<WeakReference<object>> seen) => Assert.Equal("Owner 2", NavigationService.CountLive<object>(seen, new Owner()));
 
+	/// <summary>
+	/// 1.23.1: the leak count's switch (NIXIE_HARNESS_LEAKS) was read in a release build too, the one harness switch without the release
+	/// check: with it set, an installed Nixie ran three full collections after every page change. A release never counts, and both
+	/// readers of the variable go through the one rule.
+	/// </summary>
+	[Theory]
+	[InlineData("1", false, true)]
+	[InlineData("1", true, false)]
+	[InlineData(null, false, false)]
+	[InlineData("", false, false)]
+	[InlineData("0", false, false)]
+	[InlineData("true", false, false)]
+	public void TheLeakCount_IsADevBuildsSwitch_AndAReleaseNeverReadsItAsOn(string? value, bool release, bool counts)
+	{
+		Assert.Equal(counts, NavigationService.CountsLeaks(value, release));
+
+		const string Rule = "CountsLeaks(Environment.GetEnvironmentVariable(LeaksVariable), Core.AppVersion.IsReleasePackage)";
+		var navigation = Source("Services", "NavigationService.cs");
+		Assert.Contains("private static readonly bool CountsLivePages = " + Rule + ";", navigation);
+		Assert.Contains("private static readonly bool On = NavigationService." + Rule.Replace("LeaksVariable", "NavigationService.LeaksVariable") + ";", Source("Services", "LiveCount.cs"));
+		// nothing in the app reads the variable by its name any other way
+		var app = Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin");
+		var readers = Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories)
+			.Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar))
+			.Where(f => File.ReadAllText(f).Contains("GetEnvironmentVariable(\"" + NavigationService.LeaksVariable + "\")", StringComparison.Ordinal))
+			.Select(Path.GetFileName);
+		Assert.Empty(readers);
+	}
+
 	private static string Source(params string[] parts) => File.ReadAllText(Path.Combine([FlyleafEngineTests.RepoRoot, "FluentFin", .. parts])).Replace("\r\n", "\n");
 
 	[Theory]

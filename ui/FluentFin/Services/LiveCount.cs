@@ -7,7 +7,7 @@ namespace FluentFin.Services;
 /// </summary>
 public static class LiveCount
 {
-	private static readonly bool On = Environment.GetEnvironmentVariable("NIXIE_HARNESS_LEAKS") == "1";
+	private static readonly bool On = NavigationService.CountsLeaks(Environment.GetEnvironmentVariable(NavigationService.LeaksVariable), Core.AppVersion.IsReleasePackage);
 
 	private static readonly List<WeakReference<object>> Seen = [];
 
