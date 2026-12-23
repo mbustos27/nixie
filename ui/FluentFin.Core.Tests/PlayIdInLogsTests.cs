@@ -43,6 +43,62 @@ public sealed class PlayIdInLogsTests
 		Assert.Equal(logged, BridgeRedaction.Redact(logged)); // twice (the backend's line, then the file's formatter): the same name
 	}
 
+	// Silo carries a play's id in the path
+	[Theory]
+	[InlineData("Stream URL: http://127.0.0.1:8296/api/v2/stream/{0}", "Stream URL: http://127.0.0.1:8296/api/v2/stream/{1}")]
+	[InlineData("http://127.0.0.1:8296/api/v2/stream/{0}?st=abc", "http://127.0.0.1:8296/api/v2/stream/{1}?st=***")]
+	[InlineData("[http] POST /api/v2/playback/{0}/progress 200 in 4 ms, 2 bytes", "[http] POST /api/v2/playback/{1}/progress 200 in 4 ms, 2 bytes")]
+	[InlineData("[http] POST /api/v2/playback/{0}/replan 200", "[http] POST /api/v2/playback/{1}/replan 200")]
+	[InlineData("[http] DELETE /api/v2/playback/{0} 204 in 3 ms", "[http] DELETE /api/v2/playback/{1} 204 in 3 ms")]
+	[InlineData("Opening http://127.0.0.1:8296/api/v2/playback/transcode/{0}/master.m3u8", "Opening http://127.0.0.1:8296/api/v2/playback/transcode/{1}/master.m3u8")]
+	[InlineData("'https://example.test/api/v2/playback/transcode/{0}/seg-4.ts'", "'https://example.test/api/v2/playback/transcode/{1}/seg-4.ts'")]
+	public void A_silo_address_names_the_play_by_its_short_name(string line, string expected)
+	{
+		foreach (var id in new[] { Id, "s-1", "7c9e6679-7425-40de-944b-e07fc1f90ae7" })
+		{
+			var logged = BridgeRedaction.Redact(string.Format(System.Globalization.CultureInfo.InvariantCulture, line, id));
+			Assert.Equal(string.Format(System.Globalization.CultureInfo.InvariantCulture, expected, id, BridgeRedaction.PlayForLog(id)), logged);
+			Assert.Equal(logged, BridgeRedaction.Redact(logged)); // twice: the same name
+		}
+	}
+
+	// the API's own words after /playback/ are no ids
+	[Theory]
+	[InlineData("[http] POST /api/v2/playback/start 200 in 9 ms")]
+	[InlineData("[http] GET /api/v2/playback/capabilities 200")]
+	[InlineData("[http] POST /api/v2/playback/bandwidth-probe/results 204")]
+	[InlineData("GET /Videos/e1/stream.mkv and /Audio/a1/stream")]
+	public void An_address_with_no_play_in_it_stays_as_it_is(string line) => Assert.Equal(line, BridgeRedaction.Redact(line));
+
+	/// <summary>The record of a play that was cut short prints with the play's short name (it is logged whole).</summary>
+	[Fact]
+	public void An_interrupted_play_prints_its_short_name()
+	{
+		var text = new MpvInterruptedPlayback("e1", "m1", Id, 10, "the backend stopped", "http://127.0.0.1:8096", "u1").ToString();
+		Assert.DoesNotContain(Id, text, StringComparison.Ordinal);
+		Assert.Contains($"play session {BridgeRedaction.PlayForLog(Id)}", text, StringComparison.Ordinal);
+	}
+
+	/// <summary>
+	/// A quoted value that never ends, full of backslashes, is given up on at once. The value's pattern let a backslash be taken two
+	/// ways, and such a line (a path in a player message) took a time that doubled with every backslash.
+	/// </summary>
+	[Fact]
+	public void A_line_of_backslashes_with_no_closing_quote_costs_nothing()
+	{
+		var tail = string.Concat(Enumerable.Repeat(@"\", 28));
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		foreach (var key in new[] { "playSessionId", "accessToken" })
+		{
+			var line = "{\"" + key + "\": \"" + tail;
+			Assert.Equal(line, BridgeRedaction.Redact(line));
+		}
+
+		var headers = "http-header-fields: {\"a\": \"" + tail + "}";
+		_ = BridgeRedaction.Redact(headers);
+		Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+	}
+
 	[Fact]
 	public void The_rest_of_such_a_line_stays_readable()
 	{

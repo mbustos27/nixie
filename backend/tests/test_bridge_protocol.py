@@ -192,6 +192,35 @@ class WriterTest(unittest.TestCase):
             {"event": "ended", "data": {"itemId": "a", "reason": "eof"}},
         ])
 
+    def test_a_plays_id_is_logged_by_its_short_name(self):
+        # Nixie 1.23.2: in a query, as a quoted key's value, and in Silo's
+        # paths; the same name the UI's log gives it; the API's own words
+        # after /playback/ stay.
+        sid = "4f1c0ffee9d84b5a9c3b2a1d0e9f8a7b"
+        name = proto.play_for_log(sid)
+        self.assertRegex(name, r"^p-[0-9a-f]{8}$")
+        self.assertEqual(name, "p-66d34a71")
+        self.assertEqual(proto.play_for_log(name), name)
+        self.assertEqual(proto.play_for_log(None), "(none)")
+        for line in (
+                "Playing: http://h/Videos/e1/stream.mkv?static=true"
+                "&PlaySessionId=%s&MediaSourceId=m1",
+                "{'PlaySessionId': '%s', 'ItemId': 'e1'}",
+                '{"playSessionId": "%s"}',
+                "Playing: http://h/api/v2/stream/%s",
+                "http://h/api/v2/playback/transcode/%s/master.m3u8",
+                "POST /api/v2/playback/%s/progress",
+                "DELETE /api/v2/playback/%s"):
+            logged = proto.redact(line % sid)
+            self.assertNotIn(sid, logged)
+            self.assertEqual(logged, line % name)
+            self.assertEqual(proto.redact(logged), logged)
+        for line in ("POST /api/v2/playback/start",
+                     "GET /api/v2/playback/capabilities",
+                     "POST /api/v2/playback/bandwidth-probe/results",
+                     "GET /Videos/e1/stream.mkv"):
+            self.assertEqual(proto.redact(line), line)
+
     def test_an_error_message_is_redacted(self):
         sink = _Sink()
         proto.ProtocolWriter(sink).fail(

@@ -47,6 +47,43 @@ public sealed partial class PlayIdLogSitesTests
 		Assert.True(bare.Count == 0, "a log call reads a play's id without PlayForLog: " + string.Join("; ", bare));
 	}
 
+	// a string a helper builds, which a log call then writes ($"PlaySessionId: {media?.PlaybackSessionId}"): the id read in a hole of
+	// an interpolated string, under either of its names
+	[GeneratedRegex("""\$@?"(?:[^"\\]|\\.)*"(?!")""")]
+	private static partial Regex Interpolated();
+
+	[GeneratedRegex(@"\{(?<hole>[^{}]*\b[Pp]lay(?:back)?SessionId\b[^{}]*)\}")]
+	private static partial Regex IdHole();
+
+	/// <summary>The holes of interpolated strings that read a play's id outside PlayForLog(...).</summary>
+	internal static List<string> BareInStrings(string code) =>
+		[.. Interpolated().Matches(code)
+			.SelectMany(text => IdHole().Matches(text.Value))
+			.Select(hole => hole.Groups["hole"].Value)
+			.Where(hole => !Regex.IsMatch(hole, @"PlayForLog\((?:[^()]|\([^()]*\))*[Pp]lay(?:back)?SessionId"))];
+
+	/// <summary>
+	/// No string the app builds holds a play's id as it is: DescribePlayback's "PlaySessionId: x" went into three error lines, and
+	/// the record of a play cut short printed it. (An address for the server is built from parts, never by such a string.)
+	/// </summary>
+	[Fact]
+	public void NoStringTheAppBuilds_HoldsAPlaysId()
+	{
+		var bare = Sources()
+			.SelectMany(file => BareInStrings(File.ReadAllText(file)).Select(read => $"{Path.GetFileName(file)}: {read}"))
+			.ToList();
+		Assert.True(bare.Count == 0, "a string is built with a play's id and no PlayForLog: " + string.Join("; ", bare));
+	}
+
+	[Theory]
+	[InlineData("return ($\"Item: {item?.Dto.Name}, \" +\n\t$\"PlaySessionId: {media?.PlaybackSessionId}, \" +\n\t$\"x\");", 1)]
+	[InlineData("$\"{ItemId} (play session {PlaySessionId}, media source {MediaSourceId})\"", 1)]
+	[InlineData("$\"PlaySessionId: {FluentFin.Core.Mpv.BridgeRedaction.PlayForLog(media?.PlaybackSessionId)}, \"", 0)]
+	[InlineData("$\"{ItemId} (play session {BridgeRedaction.PlayForLog(PlaySessionId)}, media source {MediaSourceId})\"", 0)]
+	[InlineData("if (e.DataAs<BridgeReported>() is not { PlaySessionId: { Length: > 0 } playSessionId } reported)", 0)]
+	[InlineData("logger.LogDebug(\"Play session {PlaySessionId} opened\", BridgeRedaction.PlayForLog(playSessionId));", 0)]
+	public void TheScanOfStrings_FindsABareId(string code, int expected) => Assert.Equal(expected, BareInStrings(code).Count);
+
 	[Fact]
 	public void TheLinesThatNamedAPlay_UseItsShortName()
 	{
@@ -54,6 +91,8 @@ public sealed partial class PlayIdLogSitesTests
 		Assert.Equal(4, Regex.Matches(host, @"BridgeRedaction\.PlayForLog\(").Count); // opened, done, not finished in time, ended by Windows
 		var journal = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin.Core", "Journal", "JournalAutoLogger.cs"));
 		Assert.Equal(4, Regex.Matches(journal, @"BridgeRedaction\.PlayForLog\(play\.PlaySessionId\)").Count);
+		var player = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "ViewModels", "VideoPlayerViewModel.cs"));
+		Assert.Contains("PlaySessionId: {FluentFin.Core.Mpv.BridgeRedaction.PlayForLog(media?.PlaybackSessionId)}", player); // DescribePlayback
 	}
 
 	/// <summary>The scan sees what it is for, and leaves a template's placeholder and a shortened read alone.</summary>

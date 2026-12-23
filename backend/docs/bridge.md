@@ -20,7 +20,9 @@ file takes only WARNING and up from 45 MB and nothing from 50 MB
 environment) puts the file at DEBUG and asks mpv for `v`, never `debug`
 (FFmpeg's request headers), through `_apply_log_detail`, never saved to
 `conf.json`; the `mpv` logger's lines lose every URL's query and header
-value (`RedactingFormatter`, `redact_mpv`); stderr keeps
+value (`RedactingFormatter`, `redact_mpv`), and any line names a play by
+its short name, never by its `PlaySessionId` (`play_for_log`: in a query, a
+quoted key's value, or one of Silo's paths; Nixie 1.23.2); stderr keeps
 the user's level, and `QUIET_LOGGERS` keeps the apiclient's headers and
 bodies and urllib3's query strings out. FFmpeg's own lines of a broken
 transfer (`ffmpeg: https: Will reconnect at N ...`, a premature end, an HTTP

@@ -13,6 +13,7 @@ is safe to import any of that, and the unit tests have to be able to check
 them without it.
 """
 
+import hashlib  # fluentfin-mpv (Nixie 1.23.2): play_for_log
 import json
 import logging
 import math
@@ -897,7 +898,43 @@ _PATTERNS = (
     (re.compile(r'(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+'),
      lambda m: m.group(1) + _REDACTED),
     # end 1.11 silo (S6)
+    # fluentfin-mpv (Nixie 1.23.2): a play's own id as a log names it, its
+    # short name (`play_for_log`): the id is of use to whoever holds it while
+    # the play lasts (a Silo server takes it alone for that play's video),
+    # and a log is sent to people. In a query, as a quoted key's value, and
+    # where Silo carries it in the path.
+    (re.compile(r'(?i)\b(play_?session_?id=)([^&\s"\'<>,;]+)'),
+     lambda m: m.group(1) + play_for_log(m.group(2))),
+    (re.compile(r'(?i)(["\']play_?session_?id["\']\s*:\s*)(["\'])'
+                r'((?:\\.|(?!\2)[^\\])*)\2'),
+     lambda m: "%s%s%s%s" % (m.group(1), m.group(2),
+                             play_for_log(m.group(3)), m.group(2))),
+    (re.compile(r'(?i)(/api/v2/(?:stream|playback/transcode|playback)/)'
+                r'([^/?#&\s"\'<>,;)\]]+)'),
+     lambda m: m.group(1) + (m.group(2) if m.group(2).lower()
+                             in _PLAYBACK_WORDS
+                             else play_for_log(m.group(2)))),
+    # end fluentfin-mpv (Nixie 1.23.2)
 )
+
+# fluentfin-mpv (Nixie 1.23.2)
+_PLAY_NAME = re.compile(r"^p-[0-9a-f]{8}$")
+# What follows /api/v2/playback/ and is a route of Silo's API, not an id.
+_PLAYBACK_WORDS = ("start", "capabilities", "bandwidth-probe", "transcode")
+
+
+def play_for_log(play_session_id):
+    """A play's own id as a log names it: ``p-`` and eight hex digits of its
+    SHA-256, the same name the UI's log gives it (BridgeRedaction.PlayForLog),
+    so the two logs can be read side by side. A name that is already one stays
+    as it is. Only for logs and error text: every report carries the id."""
+    text = str(play_session_id or "")
+    if not text:
+        return "(none)"
+    if _PLAY_NAME.match(text):
+        return text
+    return "p-" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:8]
+# end fluentfin-mpv (Nixie 1.23.2)
 
 
 def add_secret(value):

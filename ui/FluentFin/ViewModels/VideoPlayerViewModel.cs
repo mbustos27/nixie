@@ -497,7 +497,7 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 
 		// the players repeat the url in their error messages
 		return ($"Item: {item?.Dto.Name} [{item?.Dto.Id}], " +
-			$"PlaySessionId: {media?.PlaybackSessionId}, " +
+			$"PlaySessionId: {FluentFin.Core.Mpv.BridgeRedaction.PlayForLog(media?.PlaybackSessionId)}, " + // 1.23.2: its short name, never the id
 			$"MediaSourceId: {media?.MediaSourceId}, " +
 			$"PlayMethod: {media?.PlayMethod}, " +
 			$"Container: {media?.MediaSourceInfo.Container}, " +

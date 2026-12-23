@@ -134,7 +134,7 @@ public sealed record MpvInterruptedPlayback(string ItemId, string? MediaSourceId
 
 	/// <summary>Never the server URL as given (records print every member by default): it may carry credentials or an api_key.</summary>
 	public override string ToString() =>
-		$"{ItemId} (play session {PlaySessionId}, media source {MediaSourceId}) at {(PositionTicks is { } ticks ? ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) : "no position")}" +
+		$"{ItemId} (play session {BridgeRedaction.PlayForLog(PlaySessionId)}, media source {MediaSourceId}) at {(PositionTicks is { } ticks ? ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) : "no position")}" +
 		$" on {BridgeRedaction.ServerForLog(ServerUrl)} as user {UserId}: {Reason}";
 }
 

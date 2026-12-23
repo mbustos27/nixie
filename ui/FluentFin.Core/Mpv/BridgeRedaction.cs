@@ -45,6 +45,9 @@ public static partial class BridgeRedaction
 		text = PlayIdValue().Replace(text, m => m.Groups["pre"].Value + PlayForLog(m.Groups["id"].Value) + m.Groups["quote"].Value);
 		text = PlayIdQuery().Replace(text, m => PlayForLog(m.Value));
 
+		// and where Silo carries it in the path: /api/v2/stream/x, /api/v2/playback/transcode/x/..., /api/v2/playback/x/progress
+		text = PlayIdPath().Replace(text, m => m.Groups["pre"].Value + (IsPlaybackWord(m.Groups["id"].Value) ? m.Groups["id"].Value : PlayForLog(m.Groups["id"].Value)));
+
 		return text;
 	}
 
@@ -86,7 +89,7 @@ public static partial class BridgeRedaction
 		: Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host) ? $"{uri.Scheme}://{uri.Authority}"
 		: "(unreadable)";
 
-	[GeneratedRegex("""(?<pre>(?<kq>["'])(?:access_?token|api_?key|x-emby-token|x-mediabrowser-token|x-profile-token|profile_?token|refresh_?token|authorization|token|st|sig|signature)\k<kq>\s*:\s*(?<quote>["']))(?:\\.|(?!\k<quote>).)*\k<quote>""", RegexOptions.IgnoreCase)]
+	[GeneratedRegex("""(?<pre>(?<kq>["'])(?:access_?token|api_?key|x-emby-token|x-mediabrowser-token|x-profile-token|profile_?token|refresh_?token|authorization|token|st|sig|signature)\k<kq>\s*:\s*(?<quote>["']))(?:\\.|(?!\k<quote>)[^\\])*\k<quote>""", RegexOptions.IgnoreCase)]
 	private static partial Regex QuotedKeyValue();
 
 	[GeneratedRegex("""(?<pre>\bToken=\\?["']?)[^"'\\,\s]+""", RegexOptions.IgnoreCase)]
@@ -101,12 +104,21 @@ public static partial class BridgeRedaction
 	private static partial Regex QueryValue();
 
 	// 1.23.2: "playSessionId": "x" / 'PlaySessionId': 'x' / "play_session_id": "x"
-	[GeneratedRegex("""(?<pre>(?<kq>["'])play_?session_?id\k<kq>\s*:\s*(?<quote>["']))(?<id>(?:\\.|(?!\k<quote>).)*)\k<quote>""", RegexOptions.IgnoreCase)]
+	[GeneratedRegex("""(?<pre>(?<kq>["'])play_?session_?id\k<kq>\s*:\s*(?<quote>["']))(?<id>(?:\\.|(?!\k<quote>)[^\\])*)\k<quote>""", RegexOptions.IgnoreCase)]
 	private static partial Regex PlayIdValue();
 
 	// 1.23.2: ?PlaySessionId=x / &playSessionId=x
 	[GeneratedRegex("""(?<=\bplay_?session_?id=)[^&\s'"]+""", RegexOptions.IgnoreCase)]
 	private static partial Regex PlayIdQuery();
+
+	// 1.23.2: Silo's addresses with a play's id as a path segment. The segment after /playback/ is an id unless it is one of the
+	// API's own words (IsPlaybackWord)
+	[GeneratedRegex("""(?<pre>/api/v2/(?:stream|playback/transcode|playback)/)(?<id>[^/?#&\s"'<>,;)\]]+)""", RegexOptions.IgnoreCase)]
+	private static partial Regex PlayIdPath();
+
+	/// <summary>A segment after <c>/api/v2/playback/</c> that is a route of Silo's API, not a play's id.</summary>
+	private static bool IsPlaybackWord(string segment) =>
+		segment.ToLowerInvariant() is "start" or "capabilities" or "bandwidth-probe" or "transcode" or "..." || segment.StartsWith('{');
 
 	// 1.23.2: a play's short name, whole
 	[GeneratedRegex("^p-[0-9a-f]{8}$")]
@@ -129,6 +141,6 @@ public static partial class BridgeRedaction
 	private static partial Regex HeadersObject();
 
 	// one value in such an object: "name": "value" (the value masked)
-	[GeneratedRegex("""(?<pre>:\s*)(?<q>["'])(?:\\.|(?!\k<q>).)*\k<q>""")]
+	[GeneratedRegex("""(?<pre>:\s*)(?<q>["'])(?:\\.|(?!\k<q>)[^\\])*\k<q>""")]
 	private static partial Regex HeaderObjectValue();
 }
