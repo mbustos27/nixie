@@ -416,6 +416,11 @@ public sealed class FriendInboxAppTests : IDisposable
 		Assert.Same(asking, page.Asking.Single());
 		Assert.Equal([System.Collections.Specialized.NotifyCollectionChangedAction.Add], moves);
 
+		// The rows are moved by hand from here on. The request to Pat may still be going out; when it has, the inbox says so and the page
+		// would read its rows again on another thread, putting them back in order under this test (it failed about every second run).
+		await Until(() => sam.Inbox.Book!.Due().Count == 0);
+		page.Leave(); // the page no longer follows the inbox
+		await Task.Delay(100); // a reload that had begun is done
 		var pat = page.Friends[1];
 		var told = new List<string?>();
 		pat.PropertyChanged += (_, e) => told.Add(e.PropertyName);
