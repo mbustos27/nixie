@@ -170,7 +170,13 @@ if ($plParts -contains 'library') {
             $plBefore = Pl-Live
             [void](Invoke-Element $plCard)
             $plCard = $null
-            if (-not (Wait-Until { $l = Pl-Live; if ($l -and $l -ne $plBefore) { $true } } -Seconds 15 -PollMs 250)) { throw "round ${i}: the film's page did not open" }
+            $plOpened = Wait-Until { $l = Pl-Live; if ($l -and $l -ne $plBefore) { $true } } -Seconds 4 -PollMs 250
+            if (-not $plOpened) {
+                # Editorial: a card opens the film's drawer in the library; Full details opens its page
+                $plFull = Find-Ui -Name 'Full details' -Type 'Button' -OffscreenToo
+                if ($plFull) { [void](Invoke-Element $plFull); $plFull = $null; $plOpened = Wait-Until { $l = Pl-Live; if ($l -and $l -ne $plBefore) { $true } } -Seconds 15 -PollMs 250 }
+            }
+            if (-not $plOpened) { throw "round ${i}: the film's page did not open" }
             $script:page = 'item'
             Start-Sleep -Seconds 2
             Open-Nav 'Home'; $script:page = 'home'
