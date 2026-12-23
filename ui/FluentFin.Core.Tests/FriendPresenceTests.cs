@@ -650,6 +650,25 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => _w.Relay.Count("PUT slot", sam.Me, bob.Me) == 3);
 	}
 
+	/// <summary>
+	/// With nobody shared with, the moment this PC would turn "away" still ran a step: four requests about every five minutes on a PC left
+	/// alone, to tell nobody. The quiet pace is a read every 15 minutes.
+	/// </summary>
+	[Fact]
+	public async Task With_nobody_shared_with_the_moment_of_away_asks_the_relay_nothing()
+	{
+		var (sam, _) = await _w.Friends(samAtRealPace: true);
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		sam.Status.IdleFor = () => FriendPresence.AwayAfter - TimeSpan.FromSeconds(1.5) + clock.Elapsed; // away in a second and a half
+		sam.Status.Active(false);
+		sam.Status.Active(true); // a step, which sees that
+		await Task.Delay(700);
+		var calls = _w.Relay.StatusCallsBy(sam.Me);
+		await Task.Delay(2500); // past the moment of away, and the looks for someone coming back
+		Assert.Equal(calls, _w.Relay.StatusCallsBy(sam.Me));
+	}
+
 	/// <summary>The check on the limit was on its way when another profile signed in (or the limits changed): its answer, "no limit", named the new profile's title.</summary>
 	[Fact]
 	public async Task An_answer_on_the_limit_that_was_asked_for_another_profile_sends_no_title()

@@ -870,7 +870,8 @@ public sealed class FriendPresence : IAsyncDisposable
 				}
 
 				var wait = tick.NextIn;
-				if (tick.Failure == InboxFailure.None && sync.HasPush && !SharesAnything && wait < QuietWait)
+				var shares = SharesAnything;
+				if (tick.Failure == InboxFailure.None && sync.HasPush && !shares && wait < QuietWait)
 				{
 					wait = QuietWait;
 				}
@@ -882,7 +883,8 @@ public sealed class FriendPresence : IAsyncDisposable
 				if (!held)
 				{
 					// what comes by itself: away, a value at half its time, a box that may be tried again
-					foreach (var at in new[] { awayAt, sync.NextDue })
+					// with nobody shared with, nobody is told "away": that deadline is no reason for a step (a request every 5 minutes for nothing)
+					foreach (var at in new[] { shares ? awayAt : null, sync.NextDue })
 					{
 						if (at is { } then && then - now < wait)
 						{
@@ -891,7 +893,7 @@ public sealed class FriendPresence : IAsyncDisposable
 					}
 				}
 
-				await RestAsync(sync, Every ?? (wait < Shortest ? Shortest : wait), held, tick.Failure == InboxFailure.Busy, unattended, ct).ConfigureAwait(false);
+				await RestAsync(sync, Every ?? (wait < Shortest ? Shortest : wait), held, tick.Failure == InboxFailure.Busy, unattended && shares, ct).ConfigureAwait(false);
 			}
 		}
 		catch (OperationCanceledException) when (ct.IsCancellationRequested)
