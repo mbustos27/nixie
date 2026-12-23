@@ -137,6 +137,7 @@ public sealed class FriendPresence : IAsyncDisposable
 	private int _profile; // goes up when the profile or its limits change: an answer asked for before that is not this profile's
 	private bool _asking;
 	private bool _wasOn; // IsOn as ApplyAsync last saw it: the limit is asked when status comes on
+	private readonly Dictionary<string, int> _unsaved = []; // under _lock: by friend, a choice of less that couldn't be written down; it outlives a reread of the file
 
 	public FriendPresence(FriendInbox inbox, IStatusStore store, ILocalSettingsService settings, ILogger? log = null)
 	{
@@ -277,7 +278,10 @@ public sealed class FriendPresence : IAsyncDisposable
 
 				if ((int)level < (int)Level(before))
 				{
-					return NotKeptText; // less than before counts at once, kept or not; each step tries the file again
+					// less than before counts at once, kept or not; each step tries the file again. Until one is written, the choice also
+					// stands when the file is read again (the inbox turned off and on, another window): Shares() puts it back on top.
+					_unsaved[friend.Id] = (int)level;
+					return NotKeptText;
 				}
 
 				if (had)
@@ -675,6 +679,21 @@ public sealed class FriendPresence : IAsyncDisposable
 		{
 			_loaded = _store.Load();
 			_shares = new(_loaded?.Shares ?? new Dictionary<string, int>());
+			foreach (var (id, less) in _unsaved)
+			{
+				// chosen in this run and never written: the file still says more than the person allows
+				if (_shares.TryGetValue(id, out var file) && file > less)
+				{
+					if (Level(less) == ShareLevel.Nothing)
+					{
+						_shares.Remove(id);
+					}
+					else
+					{
+						_shares[id] = less;
+					}
+				}
+			}
 		}
 
 		return _shares;
@@ -1086,6 +1105,7 @@ public sealed class FriendPresence : IAsyncDisposable
 			return false;
 		}
 
+		_unsaved.Clear();
 		(_kept, _keptStamp, _loaded) = (shape, now.Stamp, now);
 		return true;
 	}

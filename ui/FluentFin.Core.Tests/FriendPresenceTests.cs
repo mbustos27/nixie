@@ -593,6 +593,34 @@ public sealed class FriendPresenceTests : IDisposable
 	}
 
 	/// <summary>
+	/// A choice of less that couldn't be written down counted until the file was read again: the inbox turned off and on did that, with no
+	/// restart, and the friend was shared with again.
+	/// </summary>
+	[Fact]
+	public async Task A_choice_of_nothing_that_couldnt_be_saved_stands_when_the_inbox_is_turned_off_and_on()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Online);
+		var sams = sam.Me;
+		var file = Path.Combine(sam.Folder, FileStatusStore.FileName);
+		using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.Read)) // another program has it: it can't be replaced
+		{
+			Assert.Equal(FriendPresence.NotKeptText, await sam.Status.ShareAsync(bob.Me, ShareLevel.Nothing));
+			await Until(() => bob.Status.Of(sams) is { Known: true, Presence.State: PresenceState.Offline });
+			var states = new ConcurrentBag<PresenceState>();
+			bob.Status.Changed += () => states.Add(bob.Status.Of(sams).Presence.State);
+			await sam.Inbox.SetEnabledAsync(false);
+			await sam.Inbox.SetEnabledAsync(true);
+			await Until(() => sam.Inbox.State == InboxLiveState.Live);
+			await Task.Delay(800); // many steps
+			Assert.Single(new FileStatusStore(file).Load()!.Shares); // the file still says Online
+			Assert.Equal((ShareLevel.Nothing, false), (sam.Status.ShareWith(bob.Me.Id), sam.Status.SharesAnything));
+			Assert.DoesNotContain(states, s => s != PresenceState.Offline);
+		}
+
+		await Until(() => new FileStatusStore(file).Load() is { Shares.Count: 0 }); // written once it can be
+	}
+
+	/// <summary>
 	/// Two waits were kept in one place: the one after a friend's box turned a write away, and the one a box asked for (429, Retry-After).
 	/// Choosing for that friend again clears the first, and cleared the second with it: a write at once, inside the hour the relay asked for.
 	/// </summary>
