@@ -15,15 +15,34 @@ public static class WhileLoaded
 	/// <summary><paramref name="attach"/> now and on each Loaded (after <paramref name="detach"/>, so never twice); <paramref name="detach"/> on Unloaded.</summary>
 	public static void Hold(FrameworkElement page, Action attach, Action detach, Action? onLoaded = null)
 	{
-		page.Loaded += (_, _) =>
+		var (loaded, unloaded) = Handlers(() => page.IsLoaded, attach, detach, onLoaded);
+		page.Loaded += (_, _) => loaded();
+		page.Unloaded += (_, _) => unloaded();
+		attach();
+	}
+
+	/// <summary>
+	/// What <see cref="Hold"/> does on Loaded and on Unloaded. Nixie 1.23.2: an Unloaded that finds the element loaded changes
+	/// nothing. WinUI raises the two late, and not always in the order things happened: when a page kept whole comes back within a
+	/// moment (Back pressed as a page opens), the Loaded of its return comes first and the Unloaded of its leaving after it, and
+	/// that Unloaded detached the page or row that was on screen: it heard nothing of its view model until it was loaded again
+	/// (the rows of Home had the same in 1.23.1: ShelfRow.Leaves). An element that really left is not loaded when its Unloaded
+	/// comes, and is detached as before.
+	/// </summary>
+	internal static (Action Loaded, Action Unloaded) Handlers(Func<bool> isLoaded, Action attach, Action detach, Action? onLoaded = null) =>
+		(() =>
 		{
 			detach();
 			attach();
 			onLoaded?.Invoke();
-		};
-		page.Unloaded += (_, _) => detach();
-		attach();
-	}
+		},
+		() =>
+		{
+			if (!isLoaded())
+			{
+				detach();
+			}
+		});
 
 	/// <summary>
 	/// <paramref name="handler"/> hears <paramref name="source"/> until the page's Unloaded, and again from each Loaded;
