@@ -496,6 +496,22 @@ class MpvRedirectTest(unittest.TestCase):
         self.assertEqual(1, url.count(TOKEN),
                          "the server's own token was doubled")
 
+    def test_a_transcode_address_keeps_the_spelling_the_server_wrote(self):
+        """Decided 2026-12-22 (MR2): a ``TranscodingUrl`` the server wrote
+        with the older ``api_key`` is used as written, and gets no
+        ``ApiKey`` beside it. The server wrote that spelling, so it reads
+        it (its own web client plays from the same address), and it copies
+        the request's query into the playlists and segments it writes, so a
+        second spelling would put the token in each of them twice. A newer
+        server that has the old spelling switched off writes ``ApiKey``."""
+        for spelling in ("api_key", "ApiKey"):
+            with self.subTest(spelling):
+                written = "/videos/item1/master.m3u8?%s=%s&VideoCodec=h264" % (
+                    spelling, TOKEN)
+                _headers, url, _subs, _pm = self._start(
+                    {"SupportsTranscoding": True, "TranscodingUrl": written})
+                self.assertEqual(self.server_url + written, url)
+
     # -- Silo ----------------------------------------------------------------
 
     def _silo(self, headers):
