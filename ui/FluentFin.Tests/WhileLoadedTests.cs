@@ -83,6 +83,19 @@ public sealed class WhileLoadedTests
 	}
 
 	[Fact]
+	public void ALoadedThatComesAfterTheElementHasLeft_AttachesNothing()
+	{
+		var page = new Element();
+		page.Arrives();
+		page.Leaves();
+		Assert.Equal(0, page.Attached);
+
+		// the late Loaded of an arrival, raised when the element is gone again: nothing is attached to what left
+		page.Loaded();
+		Assert.Equal((0, 1), (page.Attached, page.Shown));
+	}
+
+	[Fact]
 	public void Hold_ReadsTheElementsOwnIsLoaded()
 	{
 		var code = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Services", "WhileLoaded.cs")).Replace("\r\n", "\n");

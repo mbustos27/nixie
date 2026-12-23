@@ -27,14 +27,18 @@ public static class WhileLoaded
 	/// moment (Back pressed as a page opens), the Loaded of its return comes first and the Unloaded of its leaving after it, and
 	/// that Unloaded detached the page or row that was on screen: it heard nothing of its view model until it was loaded again
 	/// (the rows of Home had the same in 1.23.1: ShelfRow.Leaves). An element that really left is not loaded when its Unloaded
-	/// comes, and is detached as before.
+	/// comes, and is detached as before. A Loaded that finds the element not loaded changes nothing either.
 	/// </summary>
 	internal static (Action Loaded, Action Unloaded) Handlers(Func<bool> isLoaded, Action attach, Action detach, Action? onLoaded = null) =>
 		(() =>
 		{
-			detach();
-			attach();
-			onLoaded?.Invoke();
+			// (and the other way round: a Loaded that comes after the element has really left attaches nothing to what is gone)
+			if (isLoaded())
+			{
+				detach();
+				attach();
+				onLoaded?.Invoke();
+			}
 		},
 		() =>
 		{
