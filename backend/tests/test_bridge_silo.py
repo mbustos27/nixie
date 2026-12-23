@@ -1965,10 +1965,12 @@ class MediaBranchTest(unittest.TestCase):
 
 
 class LoadHeadersTest(SiloBridgeCase):
-    """The plan's stream headers reach mpv for that file, through the
-    bridge's wrapper of the player's ``_load_url``."""
+    """What the bridge's wrapper of the player's ``_load_url`` does with a
+    plan's stream headers: keeps them from mpv (1.22.1: mpv sends a header
+    on to a redirect's host), and, with the switch on, writes them for that
+    file as it did before."""
 
-    def test_the_headers_are_written_just_before_the_load(self):
+    def _loads(self):
         self.connect_server()
         pm = self.runtime.pm
         loads = []
@@ -1981,7 +1983,24 @@ class LoadHeadersTest(SiloBridgeCase):
         video = tb.FakeVideo(tb.A)
         video.silo_plan = {"headers": {"X-Silo-Stream": "v-123456"}}
         self.bridge._local.start = {"video": video}
+        return pm, loads
+
+    def test_the_headers_are_kept_from_mpv(self):
+        pm, loads = self._loads()
+        pm._player.http_header_fields = []      # as every start leaves it
         with self.assertLogs("bridge", "INFO") as logged:
+            pm._load_url("http://h/s?st=1", {})
+        self.assertEqual(loads, [("http://h/s?st=1", [])])
+        said = " ".join(logged.output)
+        self.assertIn("1 stream header(s); mpv is not handed them", said)
+        self.assertNotIn("v-123456", said)
+        self.assertNotIn("X-Silo-Stream", said)
+
+    def test_the_headers_are_written_just_before_the_load(self):
+        """The path behind `bridge_silo.PLAN_HEADERS_TO_MPV`, kept."""
+        pm, loads = self._loads()
+        with mock.patch.object(bridge_silo, "PLAN_HEADERS_TO_MPV", True), \
+                self.assertLogs("bridge", "INFO") as logged:
             pm._load_url("http://h/s?st=1", {})
         self.assertEqual(loads, [("http://h/s?st=1",
                                   ["X-Silo-Stream: v-123456"])])

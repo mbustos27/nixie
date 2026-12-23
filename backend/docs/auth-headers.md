@@ -165,10 +165,11 @@ What follows from it:
   token, and mpv has no switch for it.
 - **Silo** is not touched by the switch: its client has no token. A stream's
   signed reference (`st`) is in the address and stays with its server. A
-  plan's own stream headers are still handed to mpv and do go along on a
-  redirect; they are never the session's credentials
-  (`bridge_silo._FORBIDDEN_HEADERS`). Open, with an expected failure pinned
-  in the test.
+  plan's own stream headers are not handed to mpv either
+  (`bridge_silo.PLAN_HEADERS_TO_MPV`, off, 1.22.1): they went along on a
+  redirect as any header does. The backend makes no request on a Silo
+  server, so nothing could follow the redirect for mpv, and every plan that
+  reaches the backend is authorized by `st` (BRIDGE.md section 7).
 
 Turn the switch back on only when
 `test_mpv_itself_still_sends_a_header_it_holds_to_the_other_host` fails,

@@ -514,40 +514,96 @@ class MpvRedirectTest(unittest.TestCase):
 
     # -- Silo ----------------------------------------------------------------
 
-    def _silo(self, headers):
-        """What a Silo plan hands mpv (`media.Video._silo_url`,
-        `Bridge.load_url`): the plan's address as given, and its headers."""
+    def _silo(self, headers, path="/stream/p1/original"):
+        """What a Silo plan hands mpv: the plan's address as given
+        (`media.Video._silo_url`), and the header lines the bridge's load
+        writes for it (`Bridge.load_url`, `bridge_silo.mpv_header_lines`).
+        The server refuses any request without the signed reference."""
         from jellyfin_mpv_shim import bridge_silo
 
+        self.server.require = (TICKET,)
+        url = bridge_silo.stream_url(
+            self.server_url, "%s?st=%s" % (path, TICKET))
+        self.assertIsNotNone(url)
+        plan = {"headers": bridge_silo.note_plan({"headers": headers})}
+        self.assertEqual(headers, plan["headers"], "the plan keeps them")
+        return url, bridge_silo.mpv_header_lines(plan)
+
+    def _silo_direct_routes(self):
         self.server.routes["/stream/p1/original"] = (
             "redirect", self.other_url + "/store/clip.mkv")
         self.other.routes["/store/clip.mkv"] = (
             "bytes", self.media["clip.mkv"], "video/x-matroska")
-        url = bridge_silo.stream_url(
-            self.server_url, "/stream/p1/original?st=" + TICKET)
-        self.assertIsNotNone(url)
-        kept = bridge_silo.note_plan({"headers": headers})
-        return url, ["%s: %s" % (k, v) for k, v in kept.items()]
+
+    def _silo_hls_routes(self):
+        """The playlist is the server's and stays there; each segment is a
+        request of its own, answered with a redirect: the request nothing
+        asked once before the load could have seen."""
+        self.server.routes["/transcode/p1/master.m3u8"] = (
+            "bytes", _playlist("segment/0.ts?st=" + TICKET,
+                               "segment/1.ts?st=" + TICKET),
+            "application/vnd.apple.mpegurl")
+        for n in (0, 1):
+            self.server.routes["/transcode/p1/segment/%d.ts" % n] = (
+                "redirect", self.other_url + "/store/%d.ts" % n)
+            self.other.routes["/store/%d.ts" % n] = (
+                "bytes", self.media["seg.ts"], "video/mp2t")
 
     def test_a_silo_streams_signed_reference_stays_with_its_server(self):
+        self._silo_direct_routes()
         url, headers = self._silo({})
         self.assertEqual([], headers)
         self.assertEqual(0, self._mpv(url, headers))
         self._nothing_of_ours_at_the_other_host(["/store/clip.mkv"])
 
-    # OPEN, measured 2026-12-22: a Silo plan's own stream headers are the
-    # one thing mpv is still handed (BRIDGE.md section 7), and mpv sends
-    # them on to a redirect's host as it does any header. They are never the
-    # session's credentials (`bridge_silo._FORBIDDEN_HEADERS`; a plan that
-    # needs those is refused), and the plans the UI asks for are authorized
-    # by `st` and carry none. Nothing but leaving them out, or a local
-    # relay, would stop it. Remove the decorator with that change.
-    @unittest.expectedFailure
+    # A Silo plan's own stream headers were the one thing mpv was still
+    # handed (BRIDGE.md section 7), and mpv sent them on to a redirect's
+    # host as it does any header. They are never the session's credentials
+    # (`bridge_silo._FORBIDDEN_HEADERS`; a plan that needs those is
+    # refused), and every plan that reaches the backend is authorized by
+    # `st`. Since 1.22.1 they are kept from mpv
+    # (`bridge_silo.PLAN_HEADERS_TO_MPV`).
+
     def test_a_silo_plans_own_headers_stay_with_its_server(self):
+        """The stream itself answered with a redirect to another host."""
+        self._silo_direct_routes()
         url, headers = self._silo({"X-Plan-Stream": PLAN_VALUE})
-        self.assertEqual(1, len(headers))
         self.assertEqual(0, self._mpv(url, headers))
+        self.assertEqual([], self.server.refused)
         self._nothing_of_ours_at_the_other_host(["/store/clip.mkv"])
+        self.assertEqual([], headers, "mpv was handed a plan's header")
+
+    def test_a_silo_plans_headers_stay_home_when_segments_are_redirected(self):
+        """The first answer stays on the server, so a look before the load
+        would have found nothing; the segments go elsewhere."""
+        self._silo_hls_routes()
+        url, headers = self._silo({"X-Plan-Stream": PLAN_VALUE},
+                                  "/transcode/p1/master.m3u8")
+        self.assertEqual(0, self._mpv(url, headers))
+        self.assertEqual([], self.server.refused)
+        self._nothing_of_ours_at_the_other_host(["/store/0.ts", "/store/1.ts"])
+        for path, _headers, _body in self.other.seen:
+            self.assertNotIn("st=", path)
+
+    def test_a_silo_plans_headers_would_go_along(self):
+        """The same two plays with the plan's headers handed to mpv, as they
+        were before: the other host gets the value both times. What
+        `bridge_silo.PLAN_HEADERS_TO_MPV` is for."""
+        from jellyfin_mpv_shim import bridge_silo
+
+        for routes, path in (
+                (self._silo_direct_routes, "/stream/p1/original"),
+                (self._silo_hls_routes, "/transcode/p1/master.m3u8")):
+            with self.subTest(path):
+                self.other.seen.clear()
+                routes()
+                with mock.patch.object(
+                        bridge_silo, "PLAN_HEADERS_TO_MPV", True):
+                    url, headers = self._silo(
+                        {"X-Plan-Stream": PLAN_VALUE}, path)
+                self.assertEqual(["X-Plan-Stream: " + PLAN_VALUE], headers)
+                self.assertEqual(0, self._mpv(url, headers))
+                self.assertTrue(_carries_token(self.other.seen))
 
     # -- why ---------------------------------------------------------------
 

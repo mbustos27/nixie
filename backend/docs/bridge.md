@@ -428,9 +428,11 @@ builds the client:
 - **The `media.py` branch** (`Video._silo_url`, BRIDGE.md section 7, "What
   the backend sends"):
   - The plan's `TranscodingUrl` is used as given, and so are its sidecars'.
-    A URL with a token is never used. The plan's headers go to mpv just
-    before its `loadfile` (`Bridge._install_hooks`, `load_url`), and the
-    next start clears them.
+    A URL with a token is never used. The plan's headers are not handed to
+    mpv (`bridge_silo.mpv_header_lines`, `PLAN_HEADERS_TO_MPV` off: mpv
+    sends a header on to a redirect's host, docs/auth-headers.md section 5).
+    With the switch on they go to mpv just before its `loadfile`
+    (`Bridge._install_hooks`, `load_url`), and the next start clears them.
   - Every delivery but `original_http` counts as a transcode for its
     tracks, but a remux isn't called one.
   - **The timeline offset.** The item's position is mpv's time plus the
