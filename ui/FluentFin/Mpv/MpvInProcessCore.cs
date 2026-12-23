@@ -80,6 +80,9 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 			("input-cursor", "no"),
 			("terminal", "no"),
 			("audio-display", "no"),
+			// Nixie 1.23: mpv never hands an address to yt-dlp. After a load that fails, mpv's ytdl hook would start yt-dlp with
+			// the address, sign-in token and all, on its command line (backend/docs/open-name.md). Nothing of Nixie's uses the hook.
+			("ytdl", "no"),
 			("background-color", "#000000"),
 			("input-ipc-server", @"\\.\pipe\" + pipe),
 		};

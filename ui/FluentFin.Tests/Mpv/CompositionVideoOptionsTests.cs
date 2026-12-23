@@ -30,6 +30,20 @@ public sealed class CompositionVideoOptionsTests
 		Assert.False(noConfig.ContainsKey("config-dir"));
 	}
 
+	/// <summary>
+	/// Nixie 1.23: the core is made with mpv's ytdl hook off, with a config folder and without one, so a failed load never
+	/// puts an address (and the token in it) on yt-dlp's command line. The backend's own mpv says the same (mpv_options.py).
+	/// </summary>
+	[Theory]
+	[InlineData("cfg")]
+	[InlineData(null)]
+	public void TheCore_NeverHandsAnAddressToYtDlp(string? configDir)
+	{
+		var options = MpvInProcessCore.Options("p", configDir);
+
+		Assert.Equal("no", Assert.Single(options, x => x.Name == "ytdl").Value);
+	}
+
 	[Fact]
 	public void PipeNames_AreUnique_AndWhatTheProtocolAllows()
 	{
