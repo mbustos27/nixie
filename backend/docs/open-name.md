@@ -60,6 +60,11 @@ key, so none of these can be reached there.
 - `stream-open-filename` and `stream-path` still hold the address. No page of
   mpv's prints them; a script of the user's own in mpv's config folder can
   read them (before, it could read `path` and `http-header-fields`).
+  Nixie's own seek-bar frame reader reads `stream-open-filename` for the same
+  reason mpv does: the name alone carries no credential
+  (`ui\FluentFin\Mpv\MpvFrameReader.cs`, `PathOf`; in memory only, never
+  logged). **Anything that opens the playing file a second time must read
+  `stream-open-filename`, not `path`.**
 - A Silo stream's signed reference (`st`) is left in the name: it is not the
   sign-in token, and a Silo plan's sidecars may need the plan's own headers,
   which a fetch by the backend would not send.
