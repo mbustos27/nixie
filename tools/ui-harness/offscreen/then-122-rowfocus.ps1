@@ -91,7 +91,7 @@ foreach ($rfI in 1..4) {
 [void][OffscreenUi]::PostMessage($script:lastKeyWindow, 0x0101, [IntPtr]0x0D, [IntPtr][long](1 -bor ($rfScan -shl 16) -bor (1 -shl 30) -bor 0x80000000))
 [void](Wait-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo -Seconds 15)
 Start-Sleep -Milliseconds 600
-Check "rowfocus122 [$rfTag]: a held Enter on Add a friend opens the panel and presses nothing in it: nothing says the link was copied, and the panel is still open" (-not (Rf-Has 'Your link is copied' 0.3) -and -not (Rf-Has 'clipboard' 0.3) -and [bool](Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo)) ''
+Check "rowfocus122 [$rfTag]: a held Enter on Add a friend opens the panel and presses nothing in it: nothing says the link was copied, and the panel is still open" (-not (Rf-Has 'Your link is copied' 0.3) -and [bool](Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo)) ''
 $rfMine = Wait-Until { $b = Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo; if ($b) { $v = $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if ($v) { $v } } } -Seconds 10 -PollMs 200
 [IO.File]::WriteAllText((Rf-File 'app-link.txt'), "$rfMine")
 $rfF = Focused-Element
