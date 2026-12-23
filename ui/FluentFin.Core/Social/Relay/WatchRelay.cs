@@ -30,7 +30,7 @@ public sealed class WatchRelay(Func<bool> enabled, Func<Uri?> relay, Func<InboxI
 
 	/// <summary>1.23: the relay of this app: on while the friend inbox is on and <see cref="Settings.SettingKeys.WatchRelay"/> says so, with the inbox's own key and address.</summary>
 	public static WatchRelay FromInbox(FriendInbox inbox, Contracts.Services.ILocalSettingsService settings) =>
-		new(() => inbox.Enabled && Contracts.Services.LocalSettingsServiceExtensions.ReadSetting(settings, Settings.SettingKeys.WatchRelay), () => inbox.Relay, () => inbox.Me);
+		new(() => inbox.Enabled && Contracts.Services.LocalSettingsServiceExtensions.ReadSetting(settings, Settings.SettingKeys.WatchRelay), () => inbox.RelayAddress, () => inbox.Me);
 
 	/// <summary>The friend's end; it opens the room at <see cref="RelayGuestLink.Start"/>.</summary>
 	public RelayGuestLink Guest(byte[] secret, string name, TimeSpan inviteLeft) => new(Peer(secret, false, name, Capped(inviteLeft) + GuestExtra), _time);

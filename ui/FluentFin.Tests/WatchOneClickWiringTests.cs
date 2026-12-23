@@ -64,6 +64,8 @@ public sealed class WatchOneClickWiringTests
 	{
 		var relay = Read("FluentFin.Core", "Social", "Relay", "WatchRelay.cs");
 		Assert.Matches(@"FromInbox\(FriendInbox inbox,[^)]*\) =>\s*new\(\(\) => inbox\.Enabled && ", relay);
+		Assert.Contains("() => inbox.RelayAddress, () => inbox.Me)", relay); // the address by its own name: "Relay" on the inbox is another branch's client
+		Assert.Contains("public Uri? RelayAddress =>", Read("FluentFin.Core", "Social", "Inbox", "FriendInbox.cs"));
 	}
 
 	[Fact]

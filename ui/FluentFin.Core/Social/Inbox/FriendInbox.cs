@@ -382,7 +382,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	public InboxIdentity? Me => Enabled ? _running?.Book.Me : null;
 
 	/// <summary>1.23: the relay's address when it is one Nixie can use, else null.</summary>
-	public Uri? Relay => Uri.TryCreate(_settings.ReadSetting(SettingKeys.FriendInboxRelay), UriKind.Absolute, out var relay) && InboxClient.IsUsable(relay) ? relay : null;
+	public Uri? RelayAddress => Uri.TryCreate(_settings.ReadSetting(SettingKeys.FriendInboxRelay), UriKind.Absolute, out var relay) && InboxClient.IsUsable(relay) ? relay : null;
 
 	/// <summary>Whose names a profile may read; null (tests): anyone's.</summary>
 	public SuggestionNames? Names { get; set; }
