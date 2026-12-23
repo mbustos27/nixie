@@ -173,7 +173,7 @@ if ($plParts -contains 'library') {
             $plOpened = Wait-Until { $l = Pl-Live; if ($l -and $l -ne $plBefore) { $true } } -Seconds 4 -PollMs 250
             if (-not $plOpened) {
                 # Editorial: a card opens the film's drawer in the library; Full details opens its page
-                $plFull = Find-Ui -Name 'Full details' -Type 'Button' -OffscreenToo
+                $plFull = Wait-Ui -Name 'Full details of ' -Type 'Button' -Contains -OffscreenToo -Seconds 5
                 if ($plFull) { [void](Invoke-Element $plFull); $plFull = $null; $plOpened = Wait-Until { $l = Pl-Live; if ($l -and $l -ne $plBefore) { $true } } -Seconds 15 -PollMs 250 }
             }
             if (-not $plOpened) { throw "round ${i}: the film's page did not open" }
