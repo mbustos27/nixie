@@ -75,6 +75,31 @@ public sealed class PageRefreshTests
 		Assert.Contains("ItemGone(settled, sources.Any(", tryRestore);
 	}
 
+	/// <summary>
+	/// Nixie 1.23.1 (in 1.22.0 too; the gate's clicks-resume-silo, 11 of 17): R on Home with two titles newer in Continue watching drew
+	/// the row about 14 cards along, the new titles off its left edge. Every row's first card was noted as its place, the rows at
+	/// their start too, and the refresh scrolled a row to wherever such a card was found. A row at its start has no place: it is
+	/// left out, so it starts at its start with the newest titles leading. A row the person scrolled keeps its place.
+	/// </summary>
+	[Theory]
+	[InlineData(0, true)]
+	[InlineData(0.4, true)]
+	[InlineData(1, false)]
+	[InlineData(212, false)]
+	public void ARowAtItsStart_HasNoPlaceToPutBack_SoARefreshLeavesItAtItsStart(double offset, bool atStart)
+	{
+		Assert.Equal(atStart, ThemeAnchors.AtStart(offset));
+
+		var anchors = Source("Helpers", "ThemeAnchors.cs").Replace("\r\n", "\n");
+		var capture = anchors[anchors.IndexOf("public static ThemeAnchors Capture(Page page)", StringComparison.Ordinal)..];
+		capture = capture[..capture.IndexOf("return new ThemeAnchors", StringComparison.Ordinal)];
+		var skip = capture.IndexOf("if (AtStart(horizontal ? scroller.HorizontalOffset : scroller.VerticalOffset))\n\t\t\t{\n\t\t\t\tcontinue;", StringComparison.Ordinal);
+		Assert.True(skip > 0, "Capture leaves out a row at its start");
+		// before the row's place is noted, and after its place among the lists is counted (a scrolled row below it keeps its position)
+		Assert.True(skip < capture.IndexOf("places.Add((position, key));", StringComparison.Ordinal));
+		Assert.True(skip > capture.IndexOf("position++;", StringComparison.Ordinal));
+	}
+
 	[Fact]
 	public void Refresh_RunsWhileBrowsing_NotInADialogOrMenu_NotInThePlayer_NotSignedOut_NotOverATrailer()
 	{

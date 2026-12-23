@@ -116,6 +116,15 @@ public sealed class ThemeAnchors
 		return -1;
 	}
 
+	/// <summary>
+	/// Nixie 1.23.1: whether a row stands at its start (its scroller within a pixel of 0). Such a row has no place to keep: it starts
+	/// at its start again in the new view. Its first card was noted as its place all the same, and a refresh (R) then scrolled the
+	/// row to wherever that card had gone: with two titles newer in Continue watching the row was drawn past them, and when the
+	/// card was found in another row first (a film that is in two rows), that row was scrolled to it, 14 cards along in the
+	/// gate's run on Silo, the newest titles off the left edge. A row the person scrolled is put back as before.
+	/// </summary>
+	public static bool AtStart(double offset) => offset < 1;
+
 	/// <summary>The place in <paramref name="page"/> before a switch.</summary>
 	public static ThemeAnchors Capture(Page page)
 	{
@@ -141,6 +150,11 @@ public sealed class ThemeAnchors
 			}
 
 			var horizontal = IsHorizontal(scroller);
+			if (AtStart(horizontal ? scroller.HorizontalOffset : scroller.VerticalOffset))
+			{
+				continue; // 1.23.1: a row at its start has no place to put back (AtStart)
+			}
+
 			var viewport = horizontal ? scroller.ViewportWidth : scroller.ViewportHeight;
 			var placed = new List<(object Item, double Start, double End)>();
 			foreach (var (container, item) in Realized(list))
