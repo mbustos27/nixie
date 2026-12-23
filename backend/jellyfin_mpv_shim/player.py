@@ -3098,6 +3098,23 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         finally:
             self._start_in_progress = False
 
+    #: FluentFin MPV (1.22, redirects): whether mpv is handed the server's
+    #: Authorization header at all. Off. mpv (ffmpeg's HTTP) sends every
+    #: ``http-header-fields`` line again to the host a redirect names, and to
+    #: every host an HLS playlist names, and has no option that scopes a
+    #: header to an origin or stops it following redirects -- measured with
+    #: the real binary, tests/test_redirect_token.py. That covers the stream,
+    #: each HLS segment, every seek and reconnect of a direct stream and every
+    #: subtitle sidecar, for as long as the file plays, so nothing asked once
+    #: before the load can rule it out. A token in the url's own query goes
+    #: only where that url goes: mpv sends no Referer, and a redirect's
+    #: address is the server's to write. So the url carries it, as it always
+    #: did for a transcode (the server writes it there), for an item with a
+    #: subtitle on another host, and as jellyfin-web does for everything.
+    #: docs/auth-headers.md section 5. The header's own path below stays, and
+    #: stays tested, for the day mpv can scope it.
+    AUTH_HEADER_TO_MPV = False
+
     def _apply_auth_headers(self, video):
         """Hand mpv this server's Authorization header. True if it took.
 
@@ -3132,6 +3149,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             self._player.http_header_fields = []
         except Exception:
             log.debug("could not clear http-header-fields", exc_info=True)
+        # FluentFin MPV (1.22, redirects): see AUTH_HEADER_TO_MPV. After the
+        # clear, as every other "no".
+        if not self.AUTH_HEADER_TO_MPV:
+            return False
         client = getattr(video, "client", None)
         if client is None:
             return False

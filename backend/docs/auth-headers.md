@@ -118,3 +118,59 @@ silently — the download completes and the artwork is simply absent.
 
 `tests/test_sync_auth_headers.py` enumerates the call sites so a new one
 cannot repeat it. Add a request to that module and add it to that test.
+
+## 5. FluentFin MPV: mpv is handed no header (1.22)
+
+`PlayerManager.AUTH_HEADER_TO_MPV` is off, so decision A answers "no" for
+every item, after its clear, and sections 2 to 4 describe a path that is kept
+and tested but not taken. The url carries the token, as it already did for
+every transcode (the server writes it into `TranscodingUrl`), for every item
+with a subtitle on another host, and as jellyfin-web does for everything.
+
+Why. Measured with the real mpv (0.41-dev, libavformat 62.3) and two
+listeners, `tests/test_redirect_token.py`:
+
+| mpv holds | the request | what the other host receives |
+|---|---|---|
+| the header | the stream, answered with a redirect | the header |
+| the header | an HLS segment, answered with a redirect | the header |
+| the header | an HLS segment the playlist names on another host | the header |
+| the header | a subtitle sidecar, answered with a redirect | the header |
+| a token in the url | any of the four | nothing: no token, no Referer |
+
+ffmpeg's HTTP follows redirects with every header it was given and has no
+option against it (`max_redirects` is not an option of this libavformat, and
+`--stream-lavf-o=max_redirects=0` changes nothing), and mpv's
+`http-header-fields` has no scope smaller than "every request". The header
+would also go along on every later request of a file, not only the first: a
+seek or a reconnect of a direct stream is a new request, and each HLS segment
+is one. So asking the address once before the load cannot rule it out, and
+the only header mpv cannot send elsewhere is one it does not hold.
+
+What follows from it:
+
+- **The url is the credential now**, for the stream and for our own
+  sidecars (`reauthorize_sidecars`, section 3: the invariant was written for
+  exactly this outcome). `ApiKey`, never `api_key`.
+- **A transcode url the server wrote no token into gets ours**
+  (`Video._with_token`), because nothing else would authenticate its
+  playlist. It is our own server's address by construction.
+- **Logs.** A url's query never reaches a log line: `log_utils` and the
+  bridge's redactor remove it, and the bridge registers the token itself as
+  a secret at `connect`.
+- **What a server can still do**: write the token into a redirect's address
+  itself. No client can stop a server giving away what it was sent.
+- **Cookies.** ffmpeg keeps a `Set-Cookie` that names no domain and sends it
+  on to the redirect's host (measured). It is the server's cookie, not our
+  token, and mpv has no switch for it.
+- **Silo** is not touched by the switch: its client has no token. A stream's
+  signed reference (`st`) is in the address and stays with its server. A
+  plan's own stream headers are not handed to mpv either
+  (`bridge_silo.PLAN_HEADERS_TO_MPV`, off, 1.22.1): they went along on a
+  redirect as any header does. The backend makes no request on a Silo
+  server, so nothing could follow the redirect for mpv, and every plan that
+  reaches the backend is authorized by `st` (BRIDGE.md section 7).
+
+Turn the switch back on only when
+`test_mpv_itself_still_sends_a_header_it_holds_to_the_other_host` fails,
+which is the day mpv can keep a header to its origin.

@@ -383,6 +383,12 @@ instead of printed raw to stderr.
 global, and the last server item's token would otherwise go to the file's
 host (docs/auth-headers.md).
 
+1.22: mpv itself is handed no `Authorization` header
+(`PlayerManager.AUTH_HEADER_TO_MPV`, docs/auth-headers.md section 5): it
+would send it on to the host a redirect names. The stream's and the
+sidecars' addresses carry the token in their query (`ApiKey`), which mpv
+sends nowhere else and which no log line keeps.
+
 ## 3a. Silo: no token, every request through the UI (1.11)
 
 With `connect.server.kind` `"silo"` (BRIDGE.md section 7) the backend holds
@@ -422,9 +428,11 @@ builds the client:
 - **The `media.py` branch** (`Video._silo_url`, BRIDGE.md section 7, "What
   the backend sends"):
   - The plan's `TranscodingUrl` is used as given, and so are its sidecars'.
-    A URL with a token is never used. The plan's headers go to mpv just
-    before its `loadfile` (`Bridge._install_hooks`, `load_url`), and the
-    next start clears them.
+    A URL with a token is never used. The plan's headers are not handed to
+    mpv (`bridge_silo.mpv_header_lines`, `PLAN_HEADERS_TO_MPV` off: mpv
+    sends a header on to a redirect's host, docs/auth-headers.md section 5).
+    With the switch on they go to mpv just before its `loadfile`
+    (`Bridge._install_hooks`, `load_url`), and the next start clears them.
   - Every delivery but `original_http` counts as a transcode for its
     tracks, but a remux isn't called one.
   - **The timeline offset.** The item's position is mpv's time plus the

@@ -819,7 +819,28 @@ class Video(object):
             transcoding_url = self.media_source.get("TranscodingUrl")
             self.play_method, self.transcode_reasons = transcode_play_method(
                 self.media_source, transcoding_url, self.aid)
-            return self.client.config.data["auth.server"] + transcoding_url
+            return self.client.config.data["auth.server"] + self._with_token(
+                transcoding_url)
+
+    def _with_token(self, transcoding_url):
+        """FluentFin MPV (1.22, redirects): the server's transcode url with
+        the token in its query when mpv holds no header and the server wrote
+        none there (it normally has). Our own server's url, never another
+        host's: the caller joins it to ``auth.server``."""
+        if self.auth_via_header or not transcoding_url:
+            return transcoding_url
+        try:
+            query = urllib.parse.urlsplit(transcoding_url).query
+            keys = {k.lower() for k, _ in urllib.parse.parse_qsl(
+                query, keep_blank_values=True)}
+            token = self.client.config.data.get("auth.token")
+        except Exception:
+            return transcoding_url
+        if not token or keys & {"apikey", "api_key"}:
+            return transcoding_url
+        sep = "&" if "?" in transcoding_url else "?"
+        return "%s%sApiKey=%s" % (transcoding_url, sep,
+                                  urllib.parse.quote(str(token), safe=""))
 
     def _silo_url(self):
         """1.11 silo (S6): the URL of a Silo plan (BRIDGE.md section 7): its

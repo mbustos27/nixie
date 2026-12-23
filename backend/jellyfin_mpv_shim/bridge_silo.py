@@ -830,6 +830,36 @@ def note_plan(plan):
     return kept
 
 
+#: 1.22.1 (redirects): whether a plan's own stream headers are handed to mpv.
+#: Off. mpv (ffmpeg's HTTP) sends every ``http-header-fields`` line again to
+#: the host a redirect names and to every host an HLS playlist names, for the
+#: stream, each segment, every seek and reconnect, and has no option that
+#: keeps a header to its origin (measured, tests/test_redirect_token.py). The
+#: backend makes no request on a Silo server, so it cannot follow a redirect
+#: itself, and asking once before the load would cover only the first request
+#: anyway. Every plan that gets here is authorized by its address's own
+#: signed reference (``st``; the UI refuses any other, BRIDGE.md section 7,
+#: "Signed stream URLs only"), which mpv sends nowhere else. The path stays,
+#: and stays tested, for the day mpv can scope a header.
+PLAN_HEADERS_TO_MPV = False
+
+
+def mpv_header_lines(plan):
+    """The ``http-header-fields`` lines mpv gets for a Silo ``plan``'s
+    stream: none (`PLAN_HEADERS_TO_MPV`). The log gets the count of what was
+    kept back, never a name's value."""
+    headers = plan.get("headers") if isinstance(plan, dict) else None
+    if not isinstance(headers, dict) or not headers:
+        return []
+    if not PLAN_HEADERS_TO_MPV:
+        log.info("The Silo plan names %d stream header(s); mpv is not handed "
+                 "them (it would send them on to any other host a redirect "
+                 "or a playlist names). The stream's address carries its own "
+                 "signed reference.", len(headers))
+        return []
+    return ["%s: %s" % (name, value) for name, value in headers.items()]
+
+
 def register_plan_secrets(info):
     """Every value of every plan's ``headers`` in a PlaybackInfo answer,
     registered for redaction as the answer arrives -- kept or not, before

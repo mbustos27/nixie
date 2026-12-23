@@ -105,6 +105,11 @@ key, so none of these can be reached there.
 - `stream-open-filename` and `stream-path` still hold the address. No page of
   mpv's prints them; a script of the user's own in mpv's config folder can
   read them (before, it could read `path` and `http-header-fields`).
+  Nixie's own seek-bar frame reader reads `stream-open-filename` for the same
+  reason mpv does: the name alone carries no credential
+  (`ui\FluentFin\Mpv\MpvFrameReader.cs`, `PathOf`; in memory only, never
+  logged). **Anything that opens the playing file a second time must read
+  `stream-open-filename`, not `path`.**
 - A Silo SIDECAR's signed reference (`st`) is still in what mpv holds for
   that track (the stats page's track page): the stream's is out of the name
   from 1.23, but a sidecar is not fetched by the backend unless it carries

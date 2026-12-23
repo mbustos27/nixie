@@ -99,7 +99,8 @@ Jellyfin's relative paths keep their old rule. A subtitle's log line drops `st` 
 - `decisionReason` and `transformations` (their names);
 - the quality rungs (`qualities`: label, name, height, bitrate) and `activeQuality`;
 - `subtitleMode`, `subtitleIndex`, and `subtitleArtifact` (URL, format, timing origin);
-- `headers`, the plan's own stream headers, never `Authorization` or `X-Profile-Token`;
+- `headers`, the plan's own stream headers, never `Authorization` or `X-Profile-Token` (the backend keeps them from mpv
+  since 1.22.1: BRIDGE.md §7, "The headers");
 - `expiresAt`.
 
 ## Replan

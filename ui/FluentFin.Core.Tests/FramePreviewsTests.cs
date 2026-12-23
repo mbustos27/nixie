@@ -186,6 +186,57 @@ public sealed class FramePreviewsTests
 	[InlineData(null, false)]
 	public void OnlyDirectPlayMayBeReadASecondTime(string? address, bool expected) => Assert.Equal(expected, FrameStreamRules.IsDirectPlay(address));
 
+	// 1.22.1: mpv's `path` is the file's name (no token) and mpv is handed no header, so the reader takes the address mpv
+	// opens (`stream-open-filename`), and only when it is that name plus token parameters
+	[Theory]
+	[InlineData("http://qa.test/Videos/a/stream?static=true&MediaSourceId=s1", "http://qa.test/Videos/a/stream?static=true&MediaSourceId=s1&ApiKey=SECRET", true)]
+	[InlineData("http://qa.test/Videos/a/stream?static=true&Tag=x+y", "http://qa.test/Videos/a/stream?static=true&api_key=SECRET&Tag=x+y", true)]
+	[InlineData("http://qa.test/Videos/a/stream", "http://qa.test/Videos/a/stream?Api%4Bey=SECRET", true)]
+	[InlineData("http://qa.test/Videos/a/stream?a=1#t=5", "http://qa.test/Videos/a/stream?a=1&APIKEY=SECRET#t=5", true)]
+	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true", true)] // no hook, or a server with no token in the address
+	[InlineData("http://qa.test/api/play/a/original?st=tok", "http://qa.test/api/play/a/original?st=tok", true)]
+	[InlineData("https://video.test/watch?v=1", "https://cdn.test/videoplayback?static=true&sig=x", false)] // another hook's address: not read
+	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://other.test/Videos/a/stream?static=true&ApiKey=SECRET", false)]
+	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true&ApiKey=SECRET&more=1", false)]
+	[InlineData("http://qa.test/Videos/a/stream?static=true", @"C:\media\a.mkv", false)]
+	[InlineData("http://qa.test/Videos/a/stream?static=true", "", false)]
+	[InlineData("http://qa.test/Videos/a/stream?static=true", null, false)]
+	[InlineData(null, "http://qa.test/Videos/a/stream?static=true&ApiKey=SECRET", false)]
+	public void TheReaderOpensWhatMpvOpens_OnlyWhenItIsTheNamePlusTheToken(string? name, string? opened, bool takesOpened) =>
+		Assert.Equal(takesOpened ? opened : name, FrameStreamRules.OpenedAddress(name, opened));
+
+	[Fact]
+	public async Task TheAddressWithItsToken_IsInNoLogLine_MadeOrRefused()
+	{
+		var log = new CoreListLogger<FramePreviews>();
+		var context = new FrameContext(true, FrameStreamRules.OpenedAddress("http://qa.test:8096/Videos/abc/stream?static=true&MediaSourceId=abc", Direct), false, false);
+		Assert.Equal(Direct, context.StreamAddress);
+		var g = new FakeGrabber();
+		var r = new Rests();
+		long tick = 0;
+		var p = new FramePreviews(g, () => context, log, r.Delay, nowMs: () => Interlocked.Add(ref tick, 10_000));
+		p.Hover(Sec(100));
+		r.PassRests();
+		await Settle(() => p.FramesMade == 1);
+		g.Throws = new InvalidOperationException("a read failed");
+		p.Hover(Sec(200));
+		r.PassRests();
+		await Settle(() => g.Calls == 2);
+		g.Throws = new FrameRefusedException("the server did not open the stream for a preview");
+		p.Hover(Sec(300));
+		r.PassRests();
+		await Settle(() => p.OffReason is not null);
+		p.Reset();
+		Assert.True(log.Entries.Count >= 3, $"{log.Entries.Count} lines");
+		Assert.All(log.Entries, e =>
+		{
+			var line = e.Message + " " + e.Exception;
+			Assert.DoesNotContain("SECRET", line);
+			Assert.DoesNotContain("qa.test", line);
+			Assert.DoesNotContain("ApiKey", line, StringComparison.OrdinalIgnoreCase);
+		});
+	}
+
 	[Fact]
 	public async Task AHoverBurst_MakesNoRequestBeforeTheRest_ThenExactlyOne_ForTheLastPosition()
 	{
