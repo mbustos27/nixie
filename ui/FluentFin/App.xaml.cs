@@ -137,7 +137,7 @@ public partial class App : Application
 		Core.Social.Sync.FriendPresence.App = status;
 		// a profile with an age limit never sends a title: asked for each title, and forgotten when another profile signs in or the limits change
 		var statusNames = GetService<Core.Social.SuggestionNames>();
-		status.MayNameTitles = async cancellationToken => (await statusNames.CheckAsync([], cancellationToken)).Open;
+		status.MayNameTitles = cancellationToken => statusNames.MaySendTitlesAsync(cancellationToken);
 		statusNames.ProfileChanged += status.ProfileChanged;
 		statusNames.LimitsChanged += status.ProfileChanged;
 		// away when nobody has been at the PC for five minutes, also with Nixie in front: Windows' last input, or Nixie's own (a gamepad)

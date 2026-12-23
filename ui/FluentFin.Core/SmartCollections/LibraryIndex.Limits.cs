@@ -112,12 +112,16 @@ public sealed partial class LibraryIndex
 	/// The profile's limits now (one read), and whether the index was read under limits as strict, so that all it holds is the profile's to see.
 	/// A profile last known to have none still has none when they can't be read, or not within <paramref name="wait"/>; else null.
 	/// </summary>
-	internal async Task<(SiloProfileLimits Limits, bool IndexKeepsThem)?> LimitsForNamesAsync(TimeSpan wait, CancellationToken cancellationToken)
+	/// <param name="readInThisRun">
+	/// 1.23 (a title that goes to a friend): "last known" counts only from a read that answered in this run. What the saved index was read
+	/// under is from an earlier run, and a limit added since would not be known: showing a name is one thing, sending one out another.
+	/// </param>
+	internal async Task<(SiloProfileLimits Limits, bool IndexKeepsThem)?> LimitsForNamesAsync(TimeSpan wait, CancellationToken cancellationToken, bool readInThisRun = false)
 	{
 		var key = CurrentKey;
 		var before = await ReadUnder(key).ConfigureAwait(false);
 		var last = LimitsLastRead;
-		var hadNone = last is not null ? !last.Any : before is { Any: false };
+		var hadNone = last is not null ? !last.Any : !readInThisRun && before is { Any: false };
 		var reading = ReadLimitsAsync(key);
 		SiloProfileLimits? now;
 		try

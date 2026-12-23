@@ -136,6 +136,7 @@ public sealed class FriendPresence : IAsyncDisposable
 	private bool? _mayName; // the signed-in profile may send titles (it has no age limit); null: not asked yet
 	private int _profile; // goes up when the profile or its limits change: an answer asked for before that is not this profile's
 	private bool _asking;
+	private bool _wasOn; // IsOn as ApplyAsync last saw it: the limit is asked when status comes on
 
 	public FriendPresence(FriendInbox inbox, IStatusStore store, ILocalSettingsService settings, ILogger? log = null)
 	{
@@ -385,20 +386,24 @@ public sealed class FriendPresence : IAsyncDisposable
 	// ---- a profile with an age limit never sends a title
 
 	/// <summary>
-	/// The app: true when the signed-in profile has no age limit, so the title that plays may go to a friend at <see cref="ShareLevel.Watching"/>.
-	/// False also when that can't be told. Null (a test host): there are no profiles, and titles go. With a limit, such a friend is told that
-	/// something plays ("Watching") and never what: the title isn't even read.
+	/// The app: true when the signed-in profile has no age limit, so the title that plays may go to a friend at <see cref="ShareLevel.Watching"/>;
+	/// false when it has one; null when that can't be told now. Not set (a test host): there are no profiles, and titles go. With a limit, such
+	/// a friend is told that something plays ("Watching") and never what: the title isn't even read. While it can't be told, no title goes
+	/// either, and nothing is said about a limit: it is asked again.
 	/// </summary>
-	public Func<CancellationToken, Task<bool>>? MayNameTitles { get; set; }
+	public Func<CancellationToken, Task<bool?>>? MayNameTitles { get; set; }
 
-	/// <summary>False while the signed-in profile's titles are held back: it has an age limit, or it isn't known yet that it has none.</summary>
-	public bool SendsTitles
+	/// <summary>
+	/// The signed-in profile is known to have an age limit, so its titles are never sent: the menu, the notice and the card say so. False while
+	/// that isn't known (not asked yet, or no answer): a page then says nothing about a limit. No title goes out until it is known that there is none.
+	/// </summary>
+	public bool TitlesLimited
 	{
 		get
 		{
 			lock (_lock)
 			{
-				return MayNameTitles is null || _mayName == true;
+				return MayNameTitles is not null && _mayName == false;
 			}
 		}
 	}
@@ -421,7 +426,7 @@ public sealed class FriendPresence : IAsyncDisposable
 		Changed?.Invoke();
 	}
 
-	/// <summary>Asks whether this profile may send titles, for what the menu says (<see cref="SendsTitles"/>). The Friends page calls it when it opens.</summary>
+	/// <summary>Asks whether this profile may send titles, for what the menu says (<see cref="TitlesLimited"/>). The Friends page calls it when it opens.</summary>
 	public void CheckTitles()
 	{
 		int profile;
@@ -448,9 +453,15 @@ public sealed class FriendPresence : IAsyncDisposable
 					return;
 				}
 
+				_asking = false;
+				if (may is null && _mayName is not null)
+				{
+					return; // no answer now: what is known of this profile stands; each title asks again
+				}
+
 				changed = _mayName != may;
-				(_asking, _mayName) = (false, may);
-				if (!may)
+				_mayName = may;
+				if (may != true)
 				{
 					_title = null;
 				}
@@ -464,7 +475,8 @@ public sealed class FriendPresence : IAsyncDisposable
 		}
 	}
 
-	private async Task<bool> MayNameAsync()
+	/// <summary>True: no limit. False: a limit. Null: it can't be told now, and no title goes.</summary>
+	private async Task<bool?> MayNameAsync()
 	{
 		if (MayNameTitles is not { } ask)
 		{
@@ -478,7 +490,7 @@ public sealed class FriendPresence : IAsyncDisposable
 		catch (Exception ex)
 		{
 			_log?.LogDebug("[status] the profile's limit couldn't be read ({Error})", ex.GetType().Name);
-			return false; // not known: no title
+			return null;
 		}
 	}
 
@@ -502,11 +514,11 @@ public sealed class FriendPresence : IAsyncDisposable
 		async Task ReadAsync()
 		{
 			WatchedTitle? title = null;
-			var may = false;
+			bool? may = null;
 			try
 			{
 				may = await MayNameAsync().ConfigureAwait(false); // asked for each title: the limit may be newer than the last answer
-				if (may)
+				if (may == true)
 				{
 					title = WatchedTitle.Clean(await read().ConfigureAwait(false));
 				}
@@ -524,6 +536,11 @@ public sealed class FriendPresence : IAsyncDisposable
 					return; // another profile, or other limits, since this was asked: neither the answer nor the title is this one's
 				}
 
+				if (may is null && _mayName == false)
+				{
+					may = false; // no answer now, and this profile is known to have a limit
+				}
+
 				changed = _mayName != may;
 				_mayName = may;
 				if (_item != item)
@@ -533,7 +550,7 @@ public sealed class FriendPresence : IAsyncDisposable
 
 				_reading = false;
 				_title = title;
-				if (may && title is null)
+				if (may == true && title is null)
 				{
 					_readTitle = null; // no shared id: not asked again for this item
 				}
@@ -733,6 +750,15 @@ public sealed class FriendPresence : IAsyncDisposable
 		finally
 		{
 			_turn.Release();
+			// status came on (its switch, or the inbox's): whether this profile may send titles is asked now, not at the first title. Until
+			// the answer is in, a page says nothing about a limit.
+			var on = IsOn;
+			if (on && !_wasOn)
+			{
+				CheckTitles();
+			}
+
+			_wasOn = on;
 		}
 
 		if (swapped)

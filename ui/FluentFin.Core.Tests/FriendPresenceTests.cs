@@ -474,7 +474,7 @@ public sealed class FriendPresenceTests : IDisposable
 
 		var whats = new ConcurrentBag<WatchedTitle?>();
 		bob.Status.Changed += () => whats.Add(bob.Status.Of(sam.Me).Presence.What);
-		sam.Status.MayNameTitles = _ => Task.FromResult(!limited);
+		sam.Status.MayNameTitles = _ => Task.FromResult<bool?>(!limited);
 		sam.Status.ProfileChanged();
 		sam.Status.Playing("film", false, Read);
 		var bobs = bob.Page();
@@ -507,6 +507,59 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Equal(1, reads);
 	}
 
+	/// <summary>
+	/// Friend status is off until it is turned on, and the limit was only asked while it was on, when the page opened: so at everyone's first
+	/// use "not asked yet" read as "limited". The menu, the notice and the card said titles are never sent from this profile, and then the
+	/// title of the film that played was sent.
+	/// </summary>
+	[Fact]
+	public async Task Turned_on_from_off_a_profile_without_a_limit_is_told_nothing_about_a_limit_and_no_title_goes_until_that_is_known()
+	{
+		var (sam, bob) = await _w.Friends();
+		await sam.Status.SetEnabledAsync(false);
+		var asked = 0;
+		var answer = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		sam.Status.MayNameTitles = _ =>
+		{
+			Interlocked.Increment(ref asked);
+			return answer.Task; // the server takes its time
+		};
+		var page = sam.Page(); // the Friends page, with friend status off
+		Assert.Equal((0, false), (asked, page.StatusOn));
+
+		page.StatusOn = true;
+		await Until(() => asked >= 1); // asked when it is turned on, not at the first title
+		await Until(() => page.Friends.Single().CanShare);
+		await page.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Watching));
+		Assert.Equal(("Bob is set to What I'm watching.", null, false), (page.Notice, page.ShareNote, sam.Status.TitlesLimited)); // not known yet: nothing about a limit
+		var whats = new ConcurrentBag<WatchedTitle?>();
+		bob.Status.Changed += () => whats.Add(bob.Status.Of(sam.Me).Presence.What);
+		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
+		var bobs = bob.Page();
+		await Until(() => bobs.Friends.Single().Line == "Online");
+		await Until(() => page.Friends.Single().Reaches);
+		await Task.Delay(300);
+		Assert.Equal(("Online", "Sees when you're online and what you're watching"), (bobs.Friends.Single().Line, page.Friends.Single().Sharing));
+		Assert.All(whats, what => Assert.Null(what)); // and no title until it is known that there is no limit
+
+		answer.SetResult(true);
+		await Until(() => bobs.Friends.Single().Line == "Watching Heat");
+		Assert.Equal((null, "Sees when you're online and what you're watching"), (page.ShareNote, page.Friends.Single().Sharing));
+	}
+
+	/// <summary>The same when it is the inbox that comes on, with friend status on from before.</summary>
+	[Fact]
+	public async Task The_limit_is_asked_when_the_inbox_comes_on_with_friend_status_on()
+	{
+		var sam = _w.Make("Sam");
+		var asked = 0;
+		sam.Status.MayNameTitles = _ => Task.FromResult<bool?>(Interlocked.Increment(ref asked) < 0);
+		await Task.Delay(200);
+		Assert.Equal(0, asked); // the inbox is off: nothing to ask for
+		await sam.Inbox.SetEnabledAsync(true);
+		await Until(() => asked >= 1 && sam.Status.TitlesLimited);
+	}
+
 	/// <summary>The check on the limit was on its way when another profile signed in (or the limits changed): its answer, "no limit", named the new profile's title.</summary>
 	[Fact]
 	public async Task An_answer_on_the_limit_that_was_asked_for_another_profile_sends_no_title()
@@ -514,7 +567,7 @@ public sealed class FriendPresenceTests : IDisposable
 		var (sam, bob) = await Sharing(ShareLevel.Watching);
 		var whats = new ConcurrentBag<WatchedTitle?>();
 		bob.Status.Changed += () => whats.Add(bob.Status.Of(sam.Me).Presence.What);
-		var open = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var open = new TaskCompletionSource<bool?>(TaskCreationOptions.RunContinuationsAsynchronously);
 		var asked = 0;
 		sam.Status.MayNameTitles = _ =>
 		{
@@ -525,13 +578,13 @@ public sealed class FriendPresenceTests : IDisposable
 		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
 		await Until(() => asked >= 2); // for the menu, and for the title
 
-		sam.Status.MayNameTitles = _ => Task.FromResult(false); // a profile with a limit signs in
+		sam.Status.MayNameTitles = _ => Task.FromResult<bool?>(false); // a profile with a limit signs in
 		sam.Status.ProfileChanged();
 		var bobs = bob.Page();
 		await Until(() => bobs.Friends.Single().Line == "Watching");
 		open.SetResult(true); // the old answer arrives now
 		await Task.Delay(500);
-		Assert.Equal(("Watching", false), (bobs.Friends.Single().Line, sam.Status.SendsTitles));
+		Assert.Equal(("Watching", true), (bobs.Friends.Single().Line, sam.Status.TitlesLimited));
 		Assert.All(whats, what => Assert.Null(what));
 	}
 

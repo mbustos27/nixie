@@ -351,7 +351,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		{
 			// what was chosen, not that they see it: that is on the card once their Nixie took it (FriendRow.Sharing)
 			ShareLevel.Online => $"{row.Name} is set to Online status.",
-			ShareLevel.Watching when !presence.SendsTitles => $"{row.Name} is set to What I'm watching. {FriendShare.NoTitlesText}",
+			ShareLevel.Watching when presence.TitlesLimited => $"{row.Name} is set to What I'm watching. {FriendShare.NoTitlesText}",
 			ShareLevel.Watching => $"{row.Name} is set to What I'm watching.",
 			_ => $"{row.Name} sees nothing of your status now.",
 		};
@@ -365,7 +365,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	}
 
 	/// <summary>One line for a friend's "Share with" menu while this profile's titles are held back (an age limit); null otherwise.</summary>
-	public string? ShareNote => presence is { SendsTitles: false } ? FriendShare.NoTitlesText : null;
+	public string? ShareNote => presence is { TitlesLimited: true } ? FriendShare.NoTitlesText : null;
 
 	/// <summary>Opens search on the title a friend is watching, as a suggestion's title does.</summary>
 	[RelayCommand]
@@ -637,7 +637,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 					CanShare = isMutual && statusOn,
 					Share = isMutual && statusOn ? presence!.ShareWith(f.Id) : ShareLevel.Nothing,
 					Reaches = isMutual && statusOn && presence!.Reaches(f),
-					NoTitles = statusOn && !presence!.SendsTitles,
+					NoTitles = statusOn && presence!.TitlesLimited,
 				};
 			}))
 			.OrderBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase).ToList();

@@ -102,6 +102,51 @@ public sealed class SuggestionNames
 		}
 	}
 
+	/// <summary>
+	/// 1.23 (friend status): may the title that plays go out to a friend? True: the profile has no age limit. False: it has one. Null: that
+	/// can't be told now, and no title goes. Never throws. Stricter than <see cref="CheckAsync"/>, which shows names on this PC: when the
+	/// limits don't answer, "last known to have none" counts only from an answer in this run.
+	/// </summary>
+	public async Task<bool?> MaySendTitlesAsync(CancellationToken cancellationToken = default, TimeSpan? longest = null)
+	{
+		if (IsOpen)
+		{
+			return true;
+		}
+
+		var who = Who;
+		using var bound = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		bound.CancelAfter(longest ?? Longest);
+		var limitsWait = longest * 0.8 ?? _index.LimitsWait;
+		try
+		{
+			if (_user() is not { } user)
+			{
+				return null;
+			}
+
+			bool? none;
+			if (_index.HasProfileLimits)
+			{
+				none = await _index.LimitsForNamesAsync(limitsWait, bound.Token, readInThisRun: true).WaitAsync(bound.Token).ConfigureAwait(false) is { } now ? !now.Limits.Any : null;
+			}
+			else if (IsLayer(user))
+			{
+				none = await LayerNoneAsync(user, limitsWait, bound.Token).WaitAsync(bound.Token).ConfigureAwait(false);
+			}
+			else
+			{
+				none = user.Policy is null ? null : false; // a Jellyfin user whose policy sets a limit (IsOpen said so); with no policy, not known
+			}
+
+			return who == Who && _user() is not null ? none : null;
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
 	private async Task<NameCheck> LookAsync(UserDto user, IReadOnlyCollection<PackTitle> titles, TimeSpan limitsWait, CancellationToken cancellationToken)
 	{
 		var native = _index.HasProfileLimits;
@@ -149,7 +194,11 @@ public sealed class SuggestionNames
 		return new(false, found.Where(x => shown.Contains(x.Value.Id)).ToDictionary(x => x.Key, x => x.Value.Name));
 	}
 
-	private async Task<bool> LayerHasNoneAsync(UserDto user, TimeSpan limitsWait, CancellationToken cancellationToken)
+	private async Task<bool> LayerHasNoneAsync(UserDto user, TimeSpan limitsWait, CancellationToken cancellationToken) =>
+		await LayerNoneAsync(user, limitsWait, cancellationToken).ConfigureAwait(false) == true;
+
+	/// <summary>True: no limit. False: a limit. Null: no answer, and none earlier in this run for this profile.</summary>
+	private async Task<bool?> LayerNoneAsync(UserDto user, TimeSpan limitsWait, CancellationToken cancellationToken)
 	{
 		var who = Who;
 		SiloProfileLimits? limits;
@@ -164,7 +213,7 @@ public sealed class SuggestionNames
 
 		if (limits is null)
 		{
-			return _layer is { None: true } last && last.Who == who; // no answer: as last known in this run
+			return _layer is { } last && last.Who == who ? last.None : null; // no answer: as last known in this run
 		}
 
 		_layer = (who, !limits.Any);

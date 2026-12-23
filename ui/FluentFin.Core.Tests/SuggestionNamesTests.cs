@@ -520,6 +520,49 @@ public sealed class SuggestionNamesTests : IDisposable
 		Assert.Equal(["Sam suggests Over the limit."], said);
 	}
 
+	/// <summary>
+	/// 1.23 (friend status): for showing a name, a Silo profile last known to have no limit still has none when the limits don't answer, and
+	/// "last known" may be what the saved index was read under in an earlier run. For sending a title to a friend that is too little: a limit
+	/// added since would not stop it. There, no answer means no title, unless the limits answered in this run.
+	/// </summary>
+	[Fact]
+	public async Task A_title_goes_to_a_friend_only_on_an_answer_from_this_run_that_the_profile_has_no_limit()
+	{
+		_limits = SiloProfileLimits.None;
+		await Names(silo: true); // an earlier run: the index is read and saved under "no limit"
+		_made[^1].Dispose();
+
+		_limitsAnswer = _ => Task.FromResult<SiloProfileLimits?>(null); // this run: the limits don't answer
+		var names = await Names(silo: true, index: false);
+		Assert.True((await names.CheckAsync([Fine])).Open); // names on this PC: as last known
+		Assert.Null(await names.MaySendTitlesAsync()); // a title to a friend: not known, so none
+
+		_limitsAnswer = null; // they answer: no limit
+		Assert.True(await names.MaySendTitlesAsync());
+		_limitsAnswer = _ => Task.FromResult<SiloProfileLimits?>(null); // and no longer: as last known in this run
+		Assert.True(await names.MaySendTitlesAsync());
+
+		_limitsAnswer = null;
+		_limits = new("PG", null, false); // a limit is set
+		Assert.False(await names.MaySendTitlesAsync());
+		_limitsAnswer = _ => Task.FromResult<SiloProfileLimits?>(null);
+		Assert.NotEqual(true, await names.MaySendTitlesAsync()); // no answer after that: never "no limit"
+	}
+
+	/// <summary>A Jellyfin user: the policy answers, with no request.</summary>
+	[Fact]
+	public async Task A_jellyfin_users_policy_says_whether_a_title_may_go_to_a_friend()
+	{
+		var names = await Names();
+		Assert.Equal((false, false), (names.IsOpen, await names.MaySendTitlesAsync())); // a rating limit in the policy
+		_user = new() { Policy = new UserPolicy() };
+		Assert.Equal((true, true), (names.IsOpen, await names.MaySendTitlesAsync()));
+		_user = new(); // no policy read: not known
+		Assert.Null(await names.MaySendTitlesAsync());
+		_user = null;
+		Assert.Null(await names.MaySendTitlesAsync());
+	}
+
 	[Fact]
 	public async Task Nobody_signed_in_is_shown_no_name()
 	{
