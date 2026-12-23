@@ -86,7 +86,9 @@
         SignIn   = 'quickconnect'
         Settings = @()
         Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; NIXIE_LOG_LEVEL = 'debug'; PS124_CASE = 'card' }
-        Themes   = @('Classic', 'DriveIn')
+        # 1.23.2: Cinematic too. Not Editorial: the dev build's pointer hook finds no control to open in an Editorial row's card
+        # (its press goes to the poster's image and nothing above it has an Invoke), so the click opens nothing there
+        Themes   = @('Classic', 'DriveIn', 'Cinematic')
         Sizes    = 'none'
         Dev      = $true   # the click is the dev build's pointer hook
         Minutes  = 8
