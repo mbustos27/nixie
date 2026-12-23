@@ -9,10 +9,10 @@ Friends you can see online, Watch together in one click, a tidier Settings, and 
     it shows) and **Remove**. Remove has an **Undo** that brings back the friend and what they sent.
   - **Friend status** is new, and off until you turn it on (Friends, **More options**). For each friend you choose **Nothing** (the
     default), **Online status** or **What I'm watching**. A friend who shares with you shows as Online, Away or Watching, with the title.
-  - No position and no watch history are sent. A profile with an age limit never sends a title: friends see "Watching".
+  - No position and no watch history are sent. In friend status, a profile with an age limit never sends a title: friends see
+    "Watching".
   - **Add a friend** is one button and one panel: your link with Copy, and a box for a friend's link or code. People who ask are cards at
     the top, with **Add** and **Don't add**.
-  - One friend's Nixie sending a status with an impossible date can no longer stop everybody's status from updating.
 - **Watch together** (still Beta)
   - Pick a friend and press **Invite**. They get a card with **Join** and **Not now**. Nothing to copy, paste or type, and nothing joins
     by itself. Both need the friend inbox on and Nixie 1.23.
@@ -21,8 +21,8 @@ Friends you can see online, Watch together in one click, a tidier Settings, and 
   - In the player, a chip says who you're watching with, with **Leave**. Both of you are told why a party ended.
   - **Join** opens the title's page when the server you use has it.
   - Removing a friend, turning the friend inbox off, or standby takes an invite back and ends the party.
-  - Addresses, ports and pasted codes are still there, under **Connect another way**. An invite that names a typed address no longer gets
-    the one-click card. It is filled in there, and before you press Join a line says where it connects and that your friend will see
+  - Addresses, ports and pasted codes are still there, under **Connect another way**. An invite that names a typed address gets no
+    one-click card. It is filled in there, and before you press Join a line says where it connects and that your friend will see
     your IP address.
 - **Settings**
   - A new **Home** group. **Skipping** is one heading under Playback. Advanced is just above About.
@@ -32,7 +32,8 @@ Friends you can see online, Watch together in one click, a tidier Settings, and 
 - **Memory**
   - A video you played no longer leaves its player page in memory. Every play did, since 1.0: about 45 MB a play before, about 10 after.
   - Settings no longer keeps a page for every visit, as 1.22.0 did (24 to 37 MB each).
-  - Opening Settings, a library or the Watch together screen many times no longer keeps a copy of each in memory.
+  - Opening Settings, a library or the Watch together screen many times no longer keeps a copy of each in memory (except a library in
+    the Editorial theme, see Known).
 - **Security and privacy**
   - With mpv's own player controls (not the default), mpv's stats page, track list, console and file name no longer show your sign-in
     token. The limit: if mpv's helper script is missing or can't run, the stats page can still show the address, token included.
@@ -46,7 +47,8 @@ Friends you can see online, Watch together in one click, a tidier Settings, and 
 
 **Checked:** 11,493 Core tests and 2,844 app tests passed, 0 failed. Off-screen against test servers and a copy of the relay on the build PC:
 Friends in Classic, Watch together in Classic and Drive-in and with Direct link on, the friend inbox, Settings in all four themes, and
-memory after six visits (Classic, Editorial) and six plays (Classic, Drive-in). The player's 819 bridge and token tests passed.
+memory after six visits (Classic, Editorial) and six plays (Classic, Drive-in). 818 of the player's bridge, window and token tests
+passed, 1 skipped.
 
 **Not checked:** two real PCs, the live relay, real routers, a real gamepad, Narrator by ear, 150% scaling, canceling a subtitle download
 over HTTPS. The full basics gate was stopped at 4 of 436 jobs; those 4 passed.
