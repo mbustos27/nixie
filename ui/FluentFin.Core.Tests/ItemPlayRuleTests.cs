@@ -10,7 +10,7 @@ using Moq;
 namespace FluentFin.Core.Tests;
 
 /// <summary>
-/// Nixie 1.24: the one rule for what a show's Play starts (<see cref="ItemPlay.StartIndex"/>), every shape on both servers: as
+/// Nixie 1.23.1: the one rule for what a show's Play starts (<see cref="ItemPlay.StartIndex"/>), every shape on both servers: as
 /// Jellyfin answers (each episode's state dated) and as Silo does (rows mapped from its own answer, which carry no date). For each:
 /// the label, the episode and the position the player gets, together. A shape is its episodes in play order: <c>u</c> not watched,
 /// <c>W</c> watched, <c>P</c> under way, <c>R</c> watched and under way again (a rewatch), <c>@n</c> the day it was last played

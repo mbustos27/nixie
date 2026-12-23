@@ -257,7 +257,7 @@ public static class DriveInText
 }
 
 /// <summary>
-/// Nixie 1.24, Drive-in: the player's Up next board, a small marquee over the shared Next prompt near an item's end: UP NEXT,
+/// Nixie 1.23.1, Drive-in: the player's Up next board, a small marquee over the shared Next prompt near an item's end: UP NEXT,
 /// what plays next in letters read from the couch, and the seconds before it starts in nixie tubes. The prompt's two buttons
 /// and all their logic stay the shared player's (MpvControlsViewModel); this is what the board says, and when it stands.
 /// </summary>
@@ -278,7 +278,7 @@ public static class DriveInNext
 		showsPill && !mini && !asking && width >= MinWidth && height >= MinHeight;
 
 	/// <summary>
-	/// Nixie 1.24 (the owner: "scale the board on large screens"): how much larger than its drawn size the board shows in a player
+	/// Nixie 1.23.1 (the owner: "scale the board on large screens"): how much larger than its drawn size the board shows in a player
 	/// of this size: as drawn up to 1920 x 1080 (and in anything smaller, 1280 x 800 too), then with the player, by the tighter of
 	/// its width and height, up to twice (a 3840 x 2160 player). It stayed 410 wide with 23 px words at any size: small from a couch.
 	/// </summary>

@@ -29,7 +29,7 @@ public sealed partial class DriveInSeriesPage : Page
 		FluentFin.Services.StillsAhead.Follow(this, episode => FluentFin.Core.ItemArtwork.ThumbPath(episode, Showtime.ThumbWidth));
 	}
 
-	// Nixie 1.24: the board's UP NEXT row and the time left beside Play are the episode Play names (ViewModel.PlayTarget.Episode,
+	// Nixie 1.23.1: the board's UP NEXT row and the time left beside Play are the episode Play names (ViewModel.PlayTarget.Episode,
 	// FluentFin.Core.ItemPlay): they had a rule of their own (NextOf), so Play said "Play S1 E1" beside episode 3's "9 min left"
 
 	protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)

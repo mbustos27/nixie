@@ -896,7 +896,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// <summary>What Narrator hears as the countdown to the next episode starts.</summary>
 	/// <remarks>Nixie 1.13 (qol #2): Esc (and a gamepad's B) stops it too, as its stop button does.</remarks>
 	/// <remarks>1.21: in the mini player Esc is the way out, and the button is in the full window.</remarks>
-	/// <remarks>Nixie 1.24: <paramref name="words"/> are the prompt's own ("Next episode"; "Up next" when what plays is not an episode).</remarks>
+	/// <remarks>Nixie 1.23.1: <paramref name="words"/> are the prompt's own ("Next episode"; "Up next" when what plays is not an episode).</remarks>
 	internal static string CountdownAnnouncement(int seconds, string? nextTitle, string stopButton, bool mini = false, string words = "Next episode") =>
 		$"{words} in {seconds} seconds{(nextTitle is { } title ? $": {title}" : "")}. Shift+N plays it now; "
 			+ (mini ? $"Esc goes back to full, where {stopButton} keeps this one playing." : $"{stopButton} or Esc keeps this one playing.");
@@ -904,7 +904,7 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// <summary>Nixie 1.13 (qol #2): what Narrator hears once the countdown is stopped (Keep watching, Esc or B).</summary>
 	internal const string CountdownStoppedAnnouncement = "Countdown stopped: this episode keeps playing. Shift+N plays the next one.";
 
-	/// <summary>Nixie 1.24: the same when what plays is not an episode (a film in a queue).</summary>
+	/// <summary>Nixie 1.23.1: the same when what plays is not an episode (a film in a queue).</summary>
 	internal const string CountdownStoppedAnnouncementOther = "Countdown stopped: this one keeps playing. Shift+N plays what is up next.";
 
 	/// <summary>The controls go or change: a double click after this puts nothing back.</summary>

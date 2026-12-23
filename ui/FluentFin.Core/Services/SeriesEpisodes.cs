@@ -416,7 +416,7 @@ public sealed class SeriesEpisodes : IDisposable
 				user.Played = data.Played == true;
 				user.PlaybackPositionTicks = 0;
 				user.PlayedPercentage = null;
-				// Nixie 1.24: and when, as the server dates it (Jellyfin dates a mark; Silo sends none): ItemPlay.StartIndex reads the dates, and
+				// Nixie 1.23.1: and when, as the server dates it (Jellyfin dates a mark; Silo sends none): ItemPlay.StartIndex reads the dates, and
 				// without this one the label here and a fresh read of the episodes could name different episodes
 				user.LastPlayedDate = data.Played == true ? data.LastPlayedDate : null;
 				changed = true;

@@ -310,7 +310,7 @@
     </Style>
     <!--  end 1.6 player  -->
     <!--
-        Nixie 1.24: Up next in the player. Over the shared Next prompt (Keep watching, Next episode) stands a small marquee with
+        Nixie 1.23.1: Up next in the player. Over the shared Next prompt (Keep watching, Next episode) stands a small marquee with
         what plays next and the seconds before it starts in tubes (DriveInPlayer.UpNext, Controls\UpNextMarquee). The prompt's
         buttons, their keys and the countdown stay the shared player's.
     -->

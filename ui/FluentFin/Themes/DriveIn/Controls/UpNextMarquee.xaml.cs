@@ -44,7 +44,7 @@ public sealed partial class UpNextMarquee : UserControl
 	private double _zoom = 1;
 
 	/// <summary>
-	/// Nixie 1.24: the board <paramref name="zoom"/> times its drawn size (<see cref="DriveInNext.Zoom"/>), grown from its bottom
+	/// Nixie 1.23.1: the board <paramref name="zoom"/> times its drawn size (<see cref="DriveInNext.Zoom"/>), grown from its bottom
 	/// right corner, which stays where the player put it over the prompt. Its words are drawn again at that size (sharp).
 	/// </summary>
 	public void Zoom(double zoom)

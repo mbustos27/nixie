@@ -1,4 +1,4 @@
-# The basics gate (Nixie 1.11, "Silo, fully native", stream S8): the release gate's Silo-native profile (briefs\silo\native-desktop-plan.md,
+# The basics gate (Nixie 1.11, "Silo, fully native", stream S8): the release gate's Silo-native profile (the native-desktop plan's
 # "Testing"): on a native Silo server Nixie uses only Silo's own API, so every job ends with the zero-Jellyfin check (Test-SiloZeroCompat,
 # checks\silo111-common.ps1: no request to Silo's Jellyfin layer in the whole run, no Jellyfin path asked of Silo's own address after the
 # sign-in). Against the fake server's silo-native profile only (NIXIE_FAKE_PROFILE=silo-native; its native API: fakeserver\silonative*.py),

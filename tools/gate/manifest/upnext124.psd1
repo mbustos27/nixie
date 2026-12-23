@@ -1,4 +1,4 @@
-# The basics gate (Nixie 1.24, the owner: "really work on the up next on drive in"): Up next in the player. In Drive-in a marquee stands
+# The basics gate (Nixie 1.23.1, the owner: "really work on the up next on drive in"): Up next in the player. In Drive-in a marquee stands
 # over the shared Next prompt near an episode's end (UP NEXT, what plays next, the seconds in nixie tubes); the prompt, its buttons and
 # its keys stay the shared player's, and no other theme has a board. Against the fake server only (its Jellyfin profile and its Silo
 # profile); never a real server nor the local Silo QA server. Its own file, so no other stream writes it.
@@ -9,7 +9,7 @@
         Kind = 'then'; Then = 'tools\gate\checks\6-upnext124.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ FAKESERVER_LONG_EPISODE = '1' }
         Themes = @('DriveIn', 'Classic'); Sizes = 'none'; Dev = $true; Minutes = 20
-        Fails173 = 'new in 1.24: on the base build (2649fb94) Drive-in has no Up next board: the prompt is two small buttons with the next episode named only in a tooltip'
+        Fails173 = 'new in 1.23.1: on the base build (2649fb94) Drive-in has no Up next board: the prompt is two small buttons with the next episode named only in a tooltip'
     }
     @{
         Id = 'upnext124-silo'; Class = 6; Owner = 'upnext124'
@@ -17,7 +17,7 @@
         Kind = 'then'; Then = 'tools\gate\checks\6-upnext124.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo'; FAKESERVER_LONG_EPISODE = '1' }
         Themes = @('DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 20
-        Fails173 = 'new in 1.24: as upnext124'
+        Fails173 = 'new in 1.23.1: as upnext124'
     }
     @{
         Id = 'upnext124-silonative'; Class = 6; Owner = 'upnext124'
@@ -25,6 +25,6 @@
         Kind = 'then'; Before = 'tools\gate\checks\2-silo111-add.ps1'; Then = 'tools\gate\checks\6-upnext124.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO_MODE = 'password'; G4_PARTS = 'series' }
         Themes = @('DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 8
-        Fails173 = 'new in 1.24; not run on a build before it: with the rule before the review the same shape fails in ItemPlayRuleTests (two in progress resolved to the first of them in order)'
+        Fails173 = 'new in 1.23.1; not run on a build before it: with the rule before the review the same shape fails in ItemPlayRuleTests (two in progress resolved to the first of them in order)'
     }
 ) }

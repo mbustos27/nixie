@@ -20,7 +20,7 @@ public sealed class MpvQueueTests
 			Id = Guid.NewGuid(),
 			Type = BaseItemDto_Type.Episode,
 			SeriesId = _seriesId,
-			// Nixie 1.24: each has a resume point (an episode's own start reads it), and the third was played last, so a series starts there
+			// Nixie 1.23.1: each has a resume point (an episode's own start reads it), and the third was played last, so a series starts there
 			UserData = new UserItemDataDto { Played = n < 2, PlaybackPositionTicks = (n + 1) * 1000, LastPlayedDate = new DateTimeOffset(2026, 1, n == 2 ? 9 : n + 1, 0, 0, 0, TimeSpan.Zero) },
 		})];
 	}
@@ -65,7 +65,7 @@ public sealed class MpvQueueTests
 	[Fact]
 	public async Task AnEpisodeWithoutUserData_CountsAsNotPlayed()
 	{
-		// (Nixie 1.24: none of the others in progress or watched, or Play would go to those, ItemPlay.StartIndex)
+		// (Nixie 1.23.1: none of the others in progress or watched, or Play would go to those, ItemPlay.StartIndex)
 		_episodes.ForEach(e => e.UserData = e == _episodes[0] ? null : new UserItemDataDto { Played = false });
 		ServeEpisodes();
 
@@ -444,7 +444,7 @@ public sealed class MpvQueueTests
 		Assert.False(start.First.QueueFollows);
 	}
 
-	// Nixie 1.24 (Play on a long series): a queue that starts at its first item went out whole, and the backend, finding nothing
+	// Nixie 1.23.1 (Play on a long series): a queue that starts at its first item went out whole, and the backend, finding nothing
 	// behind the item, read the series' episodes again to put the earlier ones in (there are none): 400 episodes twice
 	[Theory]
 	[InlineData(BaseItemDto_Type.Season)]

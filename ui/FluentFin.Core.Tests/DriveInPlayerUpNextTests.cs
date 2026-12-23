@@ -5,7 +5,7 @@ using FluentFin.Core.ViewModels;
 namespace FluentFin.Core.Tests;
 
 /// <summary>
-/// Nixie 1.24 (the owner: "really work on the up next on drive in"): near an item's end Drive-in's player showed the shared
+/// Nixie 1.23.1 (the owner: "really work on the up next on drive in"): near an item's end Drive-in's player showed the shared
 /// Next prompt alone, two small buttons in a corner with the next item's name only in a tooltip, under a console of nixie
 /// tubes. A marquee stands over the prompt now: UP NEXT, what plays next, and the seconds in tubes. What it says and when it
 /// stands (<see cref="DriveInNext"/>), and that it is only a sign: the row, its buttons and their keys stay the shared
@@ -26,7 +26,7 @@ public sealed class DriveInPlayerUpNextTests
 	public void TheBoardStands_OnlyWithThePrompt_AndOnlyWhereThereIsRoom(bool pill, bool mini, bool asking, double width, double height, bool stands) =>
 		Assert.Equal(stands, DriveInNext.Stands(pill, mini, asking, width, height));
 
-	// Nixie 1.24 (Play's start): the board was built as every player opened, in this theme alone, to stay hidden all episode
+	// Nixie 1.23.1 (Play's start): the board was built as every player opened, in this theme alone, to stay hidden all episode
 	[Fact]
 	public void TheBoardIsBuiltWhenItFirstStands_NotAsThePlayerOpens()
 	{
@@ -41,7 +41,7 @@ public sealed class DriveInPlayerUpNextTests
 		Assert.Contains("dress.Board ??= RaiseBoard(row, host);", update);
 	}
 
-	// Nixie 1.24 (the owner: "scale the board on large screens"): the board stayed 410 wide with 23 px words in any player
+	// Nixie 1.23.1 (the owner: "scale the board on large screens"): the board stayed 410 wide with 23 px words in any player
 	[Theory]
 	[InlineData(1280, 800, 1.0)]
 	[InlineData(1920, 1080, 1.0)]

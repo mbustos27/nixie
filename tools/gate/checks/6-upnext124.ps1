@@ -1,4 +1,4 @@
-# The basics gate (Nixie 1.24, the owner: "really work on the up next on drive in"): Up next in the player. Near an episode's end the
+# The basics gate (Nixie 1.23.1, the owner: "really work on the up next on drive in"): Up next in the player. Near an episode's end the
 # shared Next prompt shows (Keep watching, Next episode in N); in Drive-in a marquee stands over it: UP NEXT, what plays next, and the
 # seconds before it starts in nixie tubes. What the viewer sees, in the theme the run is in:
 #   board    S1 E1 near its end, the keyboard first (no pointer yet): Drive-in's board names S1 E2 and counts with the prompt, inside
@@ -237,7 +237,7 @@ G4-Part 'sizes' {
         [OffscreenUi]::Resize($script:hwnd, $script:ui.Id, $size[0], $size[1]); Start-Sleep -Milliseconds 1800
         $b = Un-Board; $pill = Un-Shown 'NextPill'
         Shot "$(G4-Id)-$($size[0])"
-        # Nixie 1.24 (the owner: "scale the board on large screens"): in a 2560 x 1392 player the board's words are larger than at
+        # Nixie 1.23.1 (the owner: "scale the board on large screens"): in a 2560 x 1392 player the board's words are larger than at
         # 1280 x 800 (by the player's height over 1080: about 1.25), when the window really is that large here
         if ($unDriveIn -and $b -and $size[0] -eq 1280) { $small = $b.HeadingRect.Height }
         if ($unDriveIn -and $b -and $size[0] -eq 2560 -and $small) {
@@ -314,7 +314,7 @@ G4-Part 'last' {
     G4-Check 'last episode' "S$($end.season) E$($end.index), the show's last: through its credits no prompt and no board ever show" (-not $sawPill -and -not $sawBoard) "prompt seen $sawPill, board seen $sawBoard"
 }
 
-# ---- series: what a show's Play names is what its list marks and what plays (Nixie 1.24: one rule, ItemPlay.StartIndex) ----------
+# ---- series: what a show's Play names is what its list marks and what plays (Nixie 1.23.1: one rule, ItemPlay.StartIndex) ----------
 # From the player back to the season's page, then the series' page. With S1 E3 part watched and E1, E2 never marked, Play said
 # "Play S1 E1" beside E3's time left and E3's "Up next", and started E1.
 # (the page asks the server again first, R: a change made on another device, as the harness makes it, is not pushed into an
@@ -454,7 +454,7 @@ G4-Part 'long' {
     KM-SetPaused $false
 }
 
-# ---- home: Drive-in's UP NEXT board on Home grows with a large window (Nixie 1.24), and stays inside it ---------------------------
+# ---- home: Drive-in's UP NEXT board on Home grows with a large window (Nixie 1.23.1), and stays inside it ---------------------------
 G4-Part 'home' {
     if (-not $unDriveIn) { return }
     if ($script:page -eq 'player') {

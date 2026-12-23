@@ -363,7 +363,7 @@ class Library:
         # with random sources of its own, so the rest of the fixture is unchanged
         if os.environ.get("FAKESERVER_REAL_SHAPE"):
             self._real_shape()
-        # Nixie 1.24 (the Up next pass): FAKESERVER_LONG_EPISODE=1 gives the showcase series' S1 E6 a name that runs past two lines
+        # Nixie 1.23.1 (the Up next pass): FAKESERVER_LONG_EPISODE=1 gives the showcase series' S1 E6 a name that runs past two lines
         # of a board (the player's Up next names it near the end of S1 E5); the fixture's "long_episode" says which. Nothing else changes.
         self.long_episode = self._long_episode() if os.environ.get("FAKESERVER_LONG_EPISODE") else None
         # Nixie 1.21 (what's new): FAKESERVER_WHATSNEW=1 dates a few titles around today, for the calendar (_whats_new)
@@ -373,7 +373,7 @@ class Library:
                          "the Lighthouse Keeper's Unreasonably Long Letter Had Ever Reached the Mainland at All")
 
     def _long_episode(self):
-        """Nixie 1.24: the showcase series' sixth episode of its first season, renamed (`LONG_EPISODE_NAME`); its fixture entry."""
+        """Nixie 1.23.1: the showcase series' sixth episode of its first season, renamed (`LONG_EPISODE_NAME`); its fixture entry."""
         series = next(item for item in self.items.values() if item.get("showcase") == "series")
         season = self.items[self.children[series["Id"]][0]]
         episode = self.items[self.children[season["Id"]][5]]
@@ -1120,7 +1120,7 @@ class Library:
                         if self.items[v]["Name"] == "Archive"],
                 # season speed: the big series (FAKESERVER_BIG_SERIES), None when off
                 "big_series": self.big_series_fixture(),
-                "long_episode": self.long_episode,   # Nixie 1.24: null unless FAKESERVER_LONG_EPISODE
+                "long_episode": self.long_episode,   # Nixie 1.23.1: null unless FAKESERVER_LONG_EPISODE
                 # Nixie 1.7.5 (the basics gate): the real-shaped titles (FAKESERVER_REAL_SHAPE), None when off
                 "real_shape": self.real_shape_fixture(),
                 # Nixie 1.13 (F5, See all): how long the Home rows' whole lists are (their rows read 12 and 24 of them)

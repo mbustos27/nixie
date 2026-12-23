@@ -8,7 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace FluentFin.Themes.DriveIn.Controls;
 
 /// <summary>
-/// Nixie 1.24, Drive-in: the player's Up next board (<see cref="UpNextMarquee"/>), set by the theme's PlayerPromptRowStyle
+/// Nixie 1.23.1, Drive-in: the player's Up next board (<see cref="UpNextMarquee"/>), set by the theme's PlayerPromptRowStyle
 /// (DriveIn.xaml) on the shared player's prompt row. Near an item's end the shared Next prompt was two small buttons with the
 /// next item's name only in a tooltip; here a marquee stands over them, on the same right edge, with the name and the count.
 /// The row, its buttons, their keys and the countdown stay the shared player's (MpvPlayerControls, MpvControlsViewModel):
@@ -178,7 +178,7 @@ public static partial class DriveInPlayer
 	}
 
 	/// <summary>
-	/// Nixie 1.24 (Play's start): the board, built the first time it stands (near an item's end), not as the player opens: a
+	/// Nixie 1.23.1 (Play's start): the board, built the first time it stands (near an item's end), not as the player opens: a
 	/// letter board with its bulbs and tubes was made on every play's start, in this theme alone, to stay hidden for the whole
 	/// episode. Under the row in the same layer: the prompt's buttons and their focus rings are never under the board.
 	/// </summary>
@@ -213,7 +213,7 @@ public static partial class DriveInPlayer
 		var board = dress.Board ??= RaiseBoard(row, host);
 
 		board.Show(DriveInNext.Title(c.NextItemTitle, c.NextButtonName), c.NextCountdown, c.IsPaused);
-		board.Zoom(DriveInNext.Zoom(host.ActualWidth, host.ActualHeight)); // Nixie 1.24: larger in a large player (the host's SizeChanged comes here)
+		board.Zoom(DriveInNext.Zoom(host.ActualWidth, host.ActualHeight)); // Nixie 1.23.1: larger in a large player (the host's SizeChanged comes here)
 		var margin = new Thickness(0, 0, row.Margin.Right, row.Margin.Bottom + row.ActualHeight + NextGap);
 		if (board.Margin != margin)
 		{

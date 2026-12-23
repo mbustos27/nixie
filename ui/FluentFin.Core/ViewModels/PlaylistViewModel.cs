@@ -63,21 +63,21 @@ public partial class PlaylistViewModel : ObservableObject
 			return;
 		}
 
-		// Nixie 1.24: a series' episodes start where every Play of the series does (FluentFin.Core.ItemPlay.StartIndex: the one in
+		// Nixie 1.23.1: a series' episodes start where every Play of the series does (FluentFin.Core.ItemPlay.StartIndex: the one in
 		// progress first); any other list as upstream had it
 		if (Items[0].Dto.SeriesId is { } series && Items.All(x => x.Dto.Type == BaseItemDto_Type.Episode && x.Dto.SeriesId == series))
 		{
 			SelectedItem = Items[FluentFin.Core.ItemPlay.StartIndex([.. Items.Select(x => x.Dto)])];
 			return;
 		}
-		// end Nixie 1.24
+		// end Nixie 1.23.1
 
 		SelectedItem = Items.FirstOrDefault(x => x.Dto.UserData?.Played is false or null) ?? Items.First();
 	}
 
 
 	/// <summary>
-	/// Nixie 1.24: the ids a group (Watch together, SyncPlay) or another device gets for <paramref name="picked"/>, from where it
+	/// Nixie 1.23.1: the ids a group (Watch together, SyncPlay) or another device gets for <paramref name="picked"/>, from where it
 	/// starts to the list's end. An episode starts at itself: the person pressed Play on that one, and the series' own rule
 	/// (<see cref="AutoSelect"/>: the episode under way) put the group on another episode. A series or a season starts where
 	/// its Play does. Empty when the list is.

@@ -170,7 +170,7 @@ public sealed class DriveInThemeTests
 	[Fact]
 	public void TheNextShowtime_IsTheEpisodePlayNames_NotARuleOfTheBoardsOwn()
 	{
-		// Nixie 1.24: the board's UP NEXT row and the time left beside Play are Play's own episode (PlayTarget.Episode): with
+		// Nixie 1.23.1: the board's UP NEXT row and the time left beside Play are Play's own episode (PlayTarget.Episode): with
 		// episode 3 in progress and 1 and 2 never marked, Play said "Play S1 E1" beside "9 min left" and an UP NEXT on episode 3
 		var series = new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Series };
 		var e3 = Ep(3, position: 5 * TimeSpan.TicksPerMinute);

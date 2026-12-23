@@ -185,7 +185,7 @@ public sealed class CountdownStopTests
 		// the player's prompt: "Next episode in 8", then "Next episode"
 		var vm = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin.Core", "Mpv", "MpvControlsViewModel.cs"));
 		Assert.Contains("private const string NextEpisode = \"Next episode\";", vm);
-		// Nixie 1.24: the count is added to the prompt's words ("Next episode" for an episode; "Up next" for a film in a queue)
+		// Nixie 1.23.1: the count is added to the prompt's words ("Next episode" for an episode; "Up next" for a film in a queue)
 		Assert.Contains("NextPromptWords => _isEpisode ? NextEpisode : \"Up next\";", vm);
 		Assert.Contains("$\"{NextPromptWords} in {seconds}\"", vm);
 		Assert.DoesNotContain(settings.Descendants(), e => e.Attributes().Any(a => a.Value.Contains("Play the next episode automatically", StringComparison.Ordinal)));

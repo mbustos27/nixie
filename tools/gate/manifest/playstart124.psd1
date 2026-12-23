@@ -1,4 +1,4 @@
-# The basics gate (124, play start): pressing Play on Home no longer stops the window answering (tools\gate\checks\6-play-start.ps1).
+# The basics gate (Nixie 1.23.1, play start): pressing Play on Home no longer stops the window answering (tools\gate\checks\6-play-start.ps1).
 # A log of a real evening: every Play from a Home page left the window not answering for 1.5 to 2.3 s (the backend's process made on
 # the UI thread, libmpv loaded and probed there). Its own file, so no other stream writes it.
 @{ Checks = @(

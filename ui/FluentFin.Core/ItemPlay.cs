@@ -8,7 +8,7 @@ namespace FluentFin.Core;
 /// </summary>
 /// <param name="EpisodeId">Nixie 1.4.0 (the UX review's X12, C-m10): the episode a series' or a season's Play starts while it
 /// is up next (not when every episode is watched): the episode lists mark it "Up next" in every theme.</param>
-/// <param name="Episode">Nixie 1.24: that episode itself (<paramref name="EpisodeId"/>'s), for what a page says beside Play (the time
+/// <param name="Episode">Nixie 1.23.1: that episode itself (<paramref name="EpisodeId"/>'s), for what a page says beside Play (the time
 /// left of the one it resumes) and marks in its list: one answer for the button, the note and the mark.</param>
 public sealed record PlayTarget(string Label, string Name, double? Progress, Guid? EpisodeId = null, BaseItemDto? Episode = null)
 {
@@ -24,14 +24,14 @@ public sealed record PlayTarget(string Label, string Name, double? Progress, Gui
 /// 1.2.0: Play on a series or a season names what it starts (Seaglass UX review, fix 12): "Resume S1 E4" with its
 /// progress, "Play S2 E1" for the next episode not watched, "Play from the start" once all are watched. It starts what both
 /// players start: <see cref="Mpv.MpvQueue"/> and FluentFin's playlist (PlaylistViewModel.AutoSelect) begin a season or a
-/// series where <see cref="StartIndex"/> says (Nixie 1.24: the one rule), at its resume point, and at the first episode when
+/// series where <see cref="StartIndex"/> says (Nixie 1.23.1: the one rule), at its resume point, and at the first episode when
 /// all are played (a season's Play too, so it can name an episode of another season). ItemPlayTests holds the two to the
 /// same episode.
 /// </summary>
 public static class ItemPlay
 {
 	/// <summary>
-	/// Where a season's or a series' Play starts in the series' episodes (in play order). Nixie 1.24: the one rule for what is up
+	/// Where a season's or a series' Play starts in the series' episodes (in play order). Nixie 1.23.1: the one rule for what is up
 	/// next in a series, in every theme: the button, the time left beside it, the "Up next" mark in the list and the queue the
 	/// player gets (it was "the first not played", so with episode 3 half watched and 1 and 2 never marked, Play said and started
 	/// episode 1 while Drive-in's board marked episode 3 and showed its time left).
@@ -157,7 +157,7 @@ public static class ItemPlay
 	private static readonly object Said = new();
 
 	/// <summary>
-	/// Nixie 1.24: the server itself named <paramref name="episode"/> as the one its series plays next, in the read that made
+	/// Nixie 1.23.1: the server itself named <paramref name="episode"/> as the one its series plays next, in the read that made
 	/// this copy of it (Silo's <c>play_content_id</c>; its episode rows carry no dates to work it out from). It holds for this
 	/// copy only, and until its series' state changes here (<see cref="Forget"/>).
 	/// </summary>

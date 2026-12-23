@@ -727,7 +727,7 @@ class HomeAndUserDataTests(Native):
         self.assertEqual(silonative_items.cid_of(self.srv, eps[1]), self.get("/api/v2/catalog/items/" + scid, self.tok)[1]["play_content_id"])
 
     def test_of_two_episodes_in_progress_the_series_plays_the_one_played_last(self):
-        # Nixie 1.24: the episode rows carry no dates, so only play_content_id says which (it was the first in order)
+        # Nixie 1.23.1: the episode rows carry no dates, so only play_content_id says which (it was the first in order)
         series, scid = self.fresh(8, "series")
         eps = self.srv.lib.episodes_of(series["Id"])
         named = lambda: self.get("/api/v2/catalog/items/" + scid, self.tok)[1]["play_content_id"]

@@ -1,4 +1,4 @@
-# The basics gate (Nixie 1.13, the qol stream: the quality-of-life batch, briefs\qol-pass-2026-12-07.md): #2 the countdown's way out,
+# The basics gate (Nixie 1.13, the qol stream: the quality-of-life batch): #2 the countdown's way out,
 # #4 Back from far down, #8 and #27 a season's menu and counts and a list row's menu, and the short way up to a library's toolbar. Against
 # the fake server only (its Jellyfin profile); never a real server nor the local Silo QA server. Its own file, so no other stream writes it.
 @{ Checks = @(

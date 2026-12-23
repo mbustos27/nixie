@@ -61,7 +61,7 @@ public static class MpvQueue
 	}
 
 	/// <summary>
-	/// Nixie 1.24 (Play on a long series): a queue read whole that starts at its first item goes out as that item alone, saying
+	/// Nixie 1.23.1 (Play on a long series): a queue read whole that starts at its first item goes out as that item alone, saying
 	/// <c>queueFollows</c>, with the rest right behind it (<c>set_queue</c>, docs/BRIDGE.md §4; no new message). The backend puts
 	/// the earlier episodes in for an item with nothing behind it in a queue that is not the UI's (its Previous), and for that it
 	/// read the series' episodes again: all 400 of a long show a second time on every Play of the show from its first episode,
@@ -251,7 +251,7 @@ public static class MpvQueue
 				}
 				else
 				{
-					start = ItemPlay.StartIndex(episodes); // Nixie 1.24: the one rule the page's Play label reads too
+					start = ItemPlay.StartIndex(episodes); // Nixie 1.23.1: the one rule the page's Play label reads too
 				}
 
 				return BridgePlayRequest.FromPlaylist(episodes.Select(x => x.Id!.Value), start, episodes[start].UserData?.PlaybackPositionTicks ?? 0, selection);

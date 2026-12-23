@@ -32,7 +32,7 @@ public sealed record DriveInLayout(
 	public const double WideFrom = 1600, SignFrom = 1000;
 
 	/// <summary>
-	/// Nixie 1.24 (the owner: "scale the board on large screens"): how much larger than drawn the sign (NOW SHOWING and the UP
+	/// Nixie 1.23.1 (the owner: "scale the board on large screens"): how much larger than drawn the sign (NOW SHOWING and the UP
 	/// NEXT board) shows at a window width: as drawn up to 1920, then with the window up to <see cref="MaxSignZoom"/> (from
 	/// 2592 on). The board stayed 444 wide with 17 px titles in a 2560 or a 3840 window. No more than that: the screen beside it
 	/// stops at <see cref="MaxScreenWidth"/>, and the board ends above the ground the screen stands on (<see cref="Home"/>).
@@ -77,7 +77,7 @@ public sealed record DriveInLayout(
 		var wide = width >= WideFrom;
 		var sign = width >= SignFrom;
 		var right = Math.Max(24, margin - 8);
-		var zoom = wide ? SignZoomFor(width) : 1; // Nixie 1.24: the sign grows with a large window
+		var zoom = wide ? SignZoomFor(width) : 1; // Nixie 1.23.1: the sign grows with a large window
 		var boardWidth = sign ? Math.Round((wide ? 444 : 352) * zoom) : 0;
 		var boardX = sign ? width - right - boardWidth : width - margin;
 		var gap = sign ? 36 : 0;

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
-    Nixie 1.24, Drive-in: the player's Up next board. A small marquee (the theme's letter board, bulbs along its top and
+    Nixie 1.23.1, Drive-in: the player's Up next board. A small marquee (the theme's letter board, bulbs along its top and
     bottom) that stands over the shared Next prompt near an item's end: UP NEXT, what plays next in letters read from the
     couch (two lines at most), and the seconds before it starts in nixie tubes. It is a sign, never a control: the prompt's
     two buttons under it (Keep watching, Next episode) and their keys are the shared player's, and a press on the board goes

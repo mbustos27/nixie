@@ -71,7 +71,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 			"episode mid-series" => (show.Episodes[12], null, 12, 13_000L),
 			"season" => (show.Seasons[2], null, 7, 8_000L),
 			"series: first unplayed" => (show.Series, null, 7, 8_000L),
-			"series: all played" => (show.Series, null, 0, 0L), // Nixie 1.24: "Play from the start" starts at 0
+			"series: all played" => (show.Series, null, 0, 0L), // Nixie 1.23.1: "Play from the start" starts at 0
 			"episode with picked streams" => (show.Episodes[12], new PlaybackSelection(2, PlaybackSelection.NoSubtitles), 12, 13_000L),
 			_ => throw new ArgumentOutOfRangeException(nameof(startCase)),
 		};
@@ -83,7 +83,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		await vm.OnNavigatedTo(selection is null ? page : new PlaybackRequest(page, selection));
 
 		var play = _backend.Args("play");
-		// Nixie 1.24 (Play on a long series): a queue read whole that starts at its first item goes out the same way (its first item,
+		// Nixie 1.23.1 (Play on a long series): a queue read whole that starts at its first item goes out the same way (its first item,
 		// the rest right behind), so the backend reads no episodes to look for earlier ones
 		var first = item.Type != BaseItemDto_Type.Episode && startIndex == 0 && startCase != "movie";
 		if (item.Type == BaseItemDto_Type.Episode || first)

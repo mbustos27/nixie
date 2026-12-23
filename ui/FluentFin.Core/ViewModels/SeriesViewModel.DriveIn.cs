@@ -5,7 +5,7 @@ namespace FluentFin.Core.ViewModels;
 
 // Nixie 1.3.0, the Drive-in layout theme: what its series, season, movie and episode pages show, over the shared view
 // models. Additive only.
-// Nixie 1.24: Drive-in's own "next episode" (DriveInNextEpisode, DriveInItems.NextEpisode: one in progress among the shown season's,
+// Nixie 1.23.1: Drive-in's own "next episode" (DriveInNextEpisode, DriveInItems.NextEpisode: one in progress among the shown season's,
 // else the server's Next Up) is gone: it disagreed with Play's label and with what Play started. The board reads
 // PlayTarget.Episode (FluentFin.Core.ItemPlay.StartIndex, the one rule for every theme).
 

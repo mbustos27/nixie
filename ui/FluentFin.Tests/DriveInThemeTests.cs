@@ -72,7 +72,7 @@ public sealed class DriveInThemeTests
 			"PageGroundBrush", "PageGutterNarrow", "PageGutterWide", "PageTitleY", "PageTitleUppercase",
 			// 1.6 player: the Playback stats panel's look (ThemeContract.OptionalKeys)
 			"PlayerStatsPanelStyle", "PlayerPreviewStyle",
-			// Nixie 1.24: the player's prompt row (Drive-in's Up next board)
+			// Nixie 1.23.1: the player's prompt row (Drive-in's Up next board)
 			"PlayerPromptRowStyle" };
 		// 1.6 colpage: the shared pages' optional dress (Core.Theming.SharedPageKeys)
 		Assert.All(keys.Except(shared).Except(FluentFin.Core.Theming.SharedPageKeys.All), key => Assert.StartsWith("DriveIn", key));
@@ -253,7 +253,7 @@ public sealed class DriveInThemeTests
 		Assert.True(lot.Board.Right <= 1100);
 	}
 
-	// Nixie 1.24 (a long episode name on Home's UP NEXT board): the name sat in a horizontal StackPanel, which gives a text all the
+	// Nixie 1.23.1 (a long episode name on Home's UP NEXT board): the name sat in a horizontal StackPanel, which gives a text all the
 	// width it asks for, so its ellipsis never came: the name ran under the entry's chevron and was cut mid-letter
 	[Fact]
 	public void ALongEpisodeNameOnTheSign_GetsItsEllipsis_InTheRoomBesideTheTubes()
@@ -267,7 +267,7 @@ public sealed class DriveInThemeTests
 		Assert.Equal(2, fill.Split("TextTrimming = TextTrimming.CharacterEllipsis").Length - 1); // the series' name and the episode's
 	}
 
-	// Nixie 1.24 (the owner: "scale the board on large screens"): the sign stayed 444 wide with 17 px titles at any window size
+	// Nixie 1.23.1 (the owner: "scale the board on large screens"): the sign stayed 444 wide with 17 px titles at any window size
 	[Theory]
 	[InlineData(1280, 1.0, 352)]
 	[InlineData(1600, 1.0, 444)]

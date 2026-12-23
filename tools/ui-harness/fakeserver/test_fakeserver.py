@@ -1120,7 +1120,7 @@ class BigSeriesTests(unittest.TestCase):
 
 
 class LongEpisodeTests(unittest.TestCase):
-    """Nixie 1.24 (the Up next pass): FAKESERVER_LONG_EPISODE=1 renames the showcase series' S1 E6 and nothing else."""
+    """Nixie 1.23.1 (the Up next pass): FAKESERVER_LONG_EPISODE=1 renames the showcase series' S1 E6 and nothing else."""
 
     @staticmethod
     def _lib(on):

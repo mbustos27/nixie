@@ -271,7 +271,7 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.DoesNotContain(_fake.Asked, x => x.StartsWith("/api/v2/catalog/items/series-tvdb-73587/episodes", StringComparison.Ordinal)); // 404 on Silo
 	}
 
-	// Nixie 1.24: Silo's episode rows carry no dates, so of two episodes under way only Silo knows which was played last: the
+	// Nixie 1.23.1: Silo's episode rows carry no dates, so of two episodes under way only Silo knows which was played last: the
 	// series' own play_content_id, read beside its seasons, is what a show's Play starts
 	[Theory]
 	[InlineData("episode-tvdb-73587-1-2", true)]

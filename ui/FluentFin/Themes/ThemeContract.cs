@@ -46,7 +46,7 @@ public static class ThemeContract
 		("PlayerStatsPanelStyle", "Style"),
 		// Nixie 1.15 (bar): the seek bar preview's look (TargetType Border; MpvPlayerControls' HoverTime, themes:ThemeStyle)
 		("PlayerPreviewStyle", "Style"),
-		// Nixie 1.24: the player's prompt row (TargetType StackPanel; MpvPlayerControls' PillRow, themes:ThemeStyle): a theme's own Up next
+		// Nixie 1.23.1: the player's prompt row (TargetType StackPanel; MpvPlayerControls' PillRow, themes:ThemeStyle): a theme's own Up next
 		("PlayerPromptRowStyle", "Style"),
 		// Nixie 1.3.1: the theatre window's frame (a ControlTemplate for Controls.TrailerFrame); without it, the shared glass frame
 		(TrailerFrameKey, "ControlTemplate"),

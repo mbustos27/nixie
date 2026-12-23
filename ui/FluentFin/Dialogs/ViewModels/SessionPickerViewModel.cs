@@ -102,6 +102,6 @@ public partial class SessionPickerViewModel(IJellyfinClient jellyfinClient) : Ob
 			_ => new PlaylistViewModel()
 		};
 
-		return playlist.IdsFrom(dto); // Nixie 1.24: an episode starts at itself, not where the series' rule would
+		return playlist.IdsFrom(dto); // Nixie 1.23.1: an episode starts at itself, not where the series' rule would
 	}
 }

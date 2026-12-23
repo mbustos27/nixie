@@ -741,7 +741,7 @@ public sealed partial class SiloClient
 		try
 		{
 			// every season's episodes in play order (the seasons in order, specials as season 0 first, as Jellyfin's Shows/Episodes)
-			// Nixie 1.24: and the episode Silo itself plays next for the series (SeriesNext), read beside them
+			// Nixie 1.23.1: and the episode Silo itself plays next for the series (SeriesNext), read beside them
 			var next = SeriesNext(session, seriesId);
 			var seasons = await Seasons(session, seriesId, null);
 			if (seasons is null)
@@ -799,7 +799,7 @@ public sealed partial class SiloClient
 	}
 
 	/// <summary>
-	/// Nixie 1.24: the episode Silo plays next for a series: the <c>play_content_id</c> of a fresh read of the series (as its page's
+	/// Nixie 1.23.1: the episode Silo plays next for a series: the <c>play_content_id</c> of a fresh read of the series (as its page's
 	/// Next up reads it, <see cref="NextOf"/>); null when it names none, or the read fails (the episodes then say it themselves,
 	/// <see cref="ItemPlay.StartIndex"/>). Silo's episode rows carry no dates, so which of two episodes under way was played last, and
 	/// whether one was left behind, only Silo knows. Never throws.

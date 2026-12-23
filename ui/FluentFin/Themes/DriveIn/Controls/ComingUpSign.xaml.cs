@@ -115,7 +115,7 @@ public sealed partial class ComingUpSign : UserControl
 		Height = board.Bottom - arrow.Y;
 		Root.Width = Width;
 		Root.Height = Height;
-		// Nixie 1.24: in a large window the sign shows larger (layout.SignZoom): the arrow and the board are laid out at their
+		// Nixie 1.23.1: in a large window the sign shows larger (layout.SignZoom): the arrow and the board are laid out at their
 		// drawn size and shown that many times it, each from its top left corner, in the places the layout gives them
 		var zoom = layout.SignZoom > 0 ? layout.SignZoom : 1;
 		var scale = zoom == 1 ? null : new ScaleTransform { ScaleX = zoom, ScaleY = zoom };
@@ -280,7 +280,7 @@ public sealed partial class ComingUpSign : UserControl
 			TextTrimming = TextTrimming.CharacterEllipsis,
 			TextWrapping = TextWrapping.NoWrap,
 		});
-		// Nixie 1.24 (a long episode name): the tubes, then the name in the room that is left. In a horizontal StackPanel the
+		// Nixie 1.23.1 (a long episode name): the tubes, then the name in the room that is left. In a horizontal StackPanel the
 		// name was given all the width it asked for, so a long one never got its "…": it ran under the chevron and was cut there
 		var second = new Grid { ColumnSpacing = 8 };
 		second.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

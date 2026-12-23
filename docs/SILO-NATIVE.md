@@ -355,7 +355,7 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
   the log's normal level per row says how its row was found, what Home shows of each kind (Settings at their defaults)
   and what was left out and why (no names, ids or addresses).
   A next episode in Continue watching has no Remove (it has no resume point), and its hide is `next_up`'s. A series'
-  Next up is the `play_content_id` of a fresh read of the series. 1.24: a show's Play starts there too (the same read,
+  Next up is the `play_content_id` of a fresh read of the series. 1.23.1: a show's Play starts there too (the same read,
   beside its seasons in `GetSeriesEpisodes`, marks that episode: `ItemPlay.ServerSays`), because a season's episode rows
   carry no dates, so which of two episodes under way was played last only Silo knows; when the read fails or names no
   episode that is not finished, the rows decide (`ItemPlay.StartIndex`). Latest is a library's catalog by `-added_at`.
