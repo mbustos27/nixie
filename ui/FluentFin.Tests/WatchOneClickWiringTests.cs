@@ -56,9 +56,11 @@ public sealed class WatchOneClickWiringTests
 	[Fact]
 	public void Standby_HasOneHandler_ThatEndsThePartyBeforeTheInboxIsHeld()
 	{
-		Assert.Single(System.Text.RegularExpressions.Regex.Matches(App, @"SystemEvents\.PowerModeChanged \+="));
-		// 1.23.2: the call that waits (Power), never the one that gives the handler back before the party has ended (PowerAsync)
-		Assert.Contains("_ = flow.Power(e.Mode == Microsoft.Win32.PowerModes.Suspend);", App);
+		// 1.23.2: heard through PowerEvents (subscribed on the window's thread it was never called: PowerEventsTests), once
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(App, @"PowerEvents\.Listen\("));
+		Assert.Empty(System.Text.RegularExpressions.Regex.Matches(App, @"SystemEvents\.PowerModeChanged \+="));
+		// the call that waits (Power), never the one that gives the handler back before the party has ended (PowerAsync)
+		Assert.Contains("_ = flow.Power(mode == Microsoft.Win32.PowerModes.Suspend);", App);
 		Assert.DoesNotContain("flow.PowerAsync(", App);
 		Assert.DoesNotContain("FriendInbox.Sleep", App); // (the flow holds the inbox, after its word)
 		var power = Read("FluentFin.Core", "Social", "WatchFlow.cs");

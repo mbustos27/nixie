@@ -1,5 +1,6 @@
 using FluentFin.Core.Mpv;
 using FluentFin.Mpv;
+using FluentFin.Services;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
 
@@ -29,7 +30,7 @@ public sealed partial class VideoPlayerPage
 		controls.PlayingStreamAddress = () => _composition.WithCore(MpvFrameReader.PathOf);
 		controls.FramePreviews = _frames;
 		_framesWired = true;
-		SystemEvents.PowerModeChanged += OnFramesPowerModeChanged;
+		_framesPower = PowerEvents.Listen(OnFramesPowerModeChanged);
 		App.MainWindow.AppWindow.Changed += OnFramesWindowChanged;
 	}
 
@@ -41,7 +42,8 @@ public sealed partial class VideoPlayerPage
 		}
 
 		_framesWired = false;
-		SystemEvents.PowerModeChanged -= OnFramesPowerModeChanged;
+		PowerEvents.Stop(_framesPower);
+		_framesPower = null;
 		App.MainWindow.AppWindow.Changed -= OnFramesWindowChanged;
 		if (ViewModel.MpvControls is { } controls && ReferenceEquals(controls.FramePreviews, _frames))
 		{
@@ -55,11 +57,15 @@ public sealed partial class VideoPlayerPage
 		_frameReader = null;
 	}
 
-	private void OnFramesPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+	// 1.23.2: through PowerEvents (subscribed on this thread it was never called on a real standby); the delegate to end it with
+	private PowerModeChangedEventHandler? _framesPower;
+
+	/// <summary>On SystemEvents' thread: the frames are the controls', so letting them go is posted to this page's thread.</summary>
+	private void OnFramesPowerModeChanged(PowerModes mode)
 	{
-		if (e.Mode == PowerModes.Suspend)
+		if (mode == PowerModes.Suspend)
 		{
-			ViewModel.MpvControls?.ReleaseFrames();
+			DispatcherQueue.TryEnqueue(() => ViewModel.MpvControls?.ReleaseFrames());
 		}
 	}
 

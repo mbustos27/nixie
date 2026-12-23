@@ -148,14 +148,16 @@ public partial class App : Application
 		});
 		// standby, in one handler so the order is one thing: the party ends and the word that its invite is off goes out, and only then is the
 		// inbox's connection let go (two handlers ran the inbox's first, and a friend's card stayed up while this PC slept); back, it connects again
-		Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+		// 1.23.2: through PowerEvents. Subscribed here, on the window's thread, the handler was never called on a real standby
+		// (SystemEvents called it through WinUI's context, whose Send throws). It runs on SystemEvents' own thread now.
+		_ = PowerEvents.Listen(mode =>
 		{
-			if (e.Mode is Microsoft.Win32.PowerModes.Suspend or Microsoft.Win32.PowerModes.Resume)
+			if (mode is Microsoft.Win32.PowerModes.Suspend or Microsoft.Win32.PowerModes.Resume)
 			{
-				// 1.23.2: off this thread, and waited for (a second at most) going to sleep: the party has ended when Windows is told to go on
-				_ = flow.Power(e.Mode == Microsoft.Win32.PowerModes.Suspend);
+				// off this thread, and waited for (a second at most) going to sleep: the party has ended when Windows is told to go on
+				_ = flow.Power(mode == Microsoft.Win32.PowerModes.Suspend);
 			}
-		};
+		});
 	}
 
 	/// <summary>Nixie 1.21 (friend inbox): its questions and lines in this window, and the connection let go for sleep. It starts in <see cref="OnLaunched"/>, if it is on.</summary>
