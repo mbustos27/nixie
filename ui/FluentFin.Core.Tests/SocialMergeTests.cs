@@ -143,7 +143,7 @@ public sealed class SocialMergeTests : IDisposable
 		Assert.True(sams.Flow.HostsOneClick);
 
 		var page = sam.Page();
-		page.RemoveFriendCommand.Execute(bob.Me.Id);
+		await page.RemoveFriendCommand.ExecuteAsync(bob.Me.Id);
 		await Until(() => !sams.Session.IsActive);
 		Assert.Equal((false, false, "The watch party ended: you removed Bob from your friends."), (sams.Session.IsActive, sams.Flow.HostsOneClick, sams.Session.Status));
 		Assert.Equal("Removed Bob, with what they sent.", page.Notice);
@@ -154,7 +154,7 @@ public sealed class SocialMergeTests : IDisposable
 		Assert.DoesNotContain(bobs.Said, line => line.Contains("removed", StringComparison.OrdinalIgnoreCase)); // Bob is told what anyone is told
 
 		// Undo brings the friend back, not the party
-		page.UndoDismissCommand.Execute(null);
+		await page.UndoDismissCommand.ExecuteAsync(null);
 		await Until(() => page.Friends.Count == 1);
 		Assert.False(sams.Session.IsActive);
 	}
@@ -172,7 +172,7 @@ public sealed class SocialMergeTests : IDisposable
 		var (remover, removers, other, others) = hostRemoves ? (sam, sams, bob, bobs) : (bob, bobs, sam, sams);
 		var removed = hostRemoves ? "Bob" : "Sam";
 		var page = remover.Page();
-		page.RemoveFriendCommand.Execute(other.Me.Id);
+		await page.RemoveFriendCommand.ExecuteAsync(other.Me.Id);
 		await Ticking(() => !sams.Session.IsActive && !bobs.Session.IsActive, sams, bobs);
 		Assert.Equal((false, false), (sams.Session.IsActive, bobs.Session.IsActive));
 		Assert.Equal($"The watch party ended: you removed {removed} from your friends.", removers.Session.Status);
@@ -192,7 +192,7 @@ public sealed class SocialMergeTests : IDisposable
 		await Together(sam, sams, bob, bobs);
 
 		var page = sam.Page();
-		page.RemoveFriendCommand.Execute(casey.Me.Id);
+		await page.RemoveFriendCommand.ExecuteAsync(casey.Me.Id);
 		await Until(() => page.Friends.Count == 1);
 		await AWhile(sams, bobs);
 		Assert.Equal((true, true), (sams.Session.IsConnected, bobs.Session.IsConnected));

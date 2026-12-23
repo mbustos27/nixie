@@ -48,7 +48,7 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Contains("nobody does until then", bobs.StatusHint, StringComparison.Ordinal);
 
 		var sams = sam.Page();
-		sams.SetShareCommand.Execute(new FriendShare(bob.Me.Id, ShareLevel.Online));
+		await sams.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Online));
 		await Until(() => sams.Friends.Single().Share == ShareLevel.Online);
 		Assert.Equal("Bob is set to Online status.", sams.Notice);
 		await Until(() => sams.Friends.Single().Reaches); // Bob's Nixie took it
@@ -116,7 +116,7 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => bobs.Friends.Single().Line == "Online");
 
 		var sams = sam.Page();
-		sams.SetShareCommand.Execute(new FriendShare(bob.Me.Id, ShareLevel.Nothing));
+		await sams.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Nothing));
 		await Until(() => bobs.Friends.Single().Line == "Offline"); // told at once, not when the last status runs out
 		Assert.Equal("Bob sees nothing of your status now.", sams.Notice);
 		_w.Skew += TimeSpan.FromMinutes(2); // the "offline" itself is gone from the relay within a minute
@@ -124,21 +124,24 @@ public sealed class FriendPresenceTests : IDisposable
 
 		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
 		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 1);
-		sams.RemoveFriendCommand.Execute(bob.Me.Id);
+		await sams.RemoveFriendCommand.ExecuteAsync(bob.Me.Id);
 		await Until(() => sams.Friends.Count == 0);
 		Assert.Equal(("Removed Bob, with what they sent.", true, "Undo remove"), (sams.Notice, sams.HasUndo, sams.UndoName));
 		await Until(() => bobs.Friends.Single().Line == "Offline" && !_w.Relay.Lets(sam.Me, bob.Me)); // Bob's Nixie is told, and his way into Sam's box is shut
 
-		sams.UndoDismissCommand.Execute(null);
+		await sams.UndoDismissCommand.ExecuteAsync(null);
 		await Until(() => sams.Friends.Count == 1);
 		Assert.Equal(("Bob is back.", false, ShareLevel.Online), (sams.Notice, sams.HasUndo, sams.Friends.Single().Share));
 		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 1 && _w.Relay.Lets(sam.Me, bob.Me));
 
-		sams.RemoveFriendCommand.Execute(bob.Me.Id);
+		await sams.RemoveFriendCommand.ExecuteAsync(bob.Me.Id);
 		await Until(() => sams.Friends.Count == 0);
 		sams.Leave(); // the Undo is gone: so is the choice, and adding Bob again starts at nothing
 		Assert.Equal(ShareLevel.Nothing, sam.Status.ShareWith(bob.Me.Id));
 		await Until(() => bobs.Friends.Single().Line == "Offline");
+		// 1.23.2: Sam's "offline" is what the relay holds before the clock is moved. Bob's page can still read Offline from the first
+		// removal, so it is no sign of that; and a clock moved while the write was on its way gave the value a minute from the new time
+		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 1 && _w.Relay.LongestFrom(sam.Me) <= FriendSync.GoodbyeKeep);
 		_w.Skew += TimeSpan.FromMinutes(2); // the "offline" is gone from the relay within a minute
 		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
 	}
@@ -1118,6 +1121,16 @@ internal sealed class StatusRelay(Func<DateTimeOffset> now) : HttpMessageHandler
 		lock (_lock)
 		{
 			return _slots.Count(s => s.Key.Writer == writer.BoxHash && s.Value.Expires > now());
+		}
+	}
+
+	/// <summary>The longest the relay still keeps a value of <paramref name="writer"/>'s: a minute at most when all it holds is an "offline".</summary>
+	public TimeSpan LongestFrom(InboxAddress writer)
+	{
+		lock (_lock)
+		{
+			var at = now();
+			return _slots.Where(s => s.Key.Writer == writer.BoxHash && s.Value.Expires > at).Select(s => s.Value.Expires - at).DefaultIfEmpty(TimeSpan.Zero).Max();
 		}
 	}
 
