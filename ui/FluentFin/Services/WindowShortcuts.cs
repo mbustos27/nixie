@@ -53,6 +53,7 @@ public static class WindowShortcuts
 		if (!AppShortcuts.IsModifierKey((int)e.Key))
 		{
 			TitleBarControl.KeyPressed();
+			ReturnFocus.KeyPressed(); // 1.23.2: a key after a card's press: Home is left from where the keyboard is
 		}
 
 		if (e.Handled || sender is not UIElement root)
@@ -260,6 +261,7 @@ public static class WindowShortcuts
 
 	private static void OnPointerPressed(object sender, PointerRoutedEventArgs e)
 	{
+		ReturnFocus.Pressed(); // 1.23.2: every kind of pointer (a row notes any pointer's press on its cards, and is compared with this)
 		if (sender is not UIElement root || e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Mouse)
 		{
 			return;

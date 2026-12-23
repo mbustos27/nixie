@@ -31,13 +31,34 @@ public static class ReturnFocus
 	public const long PressSlackMs = 50;
 
 	/// <summary>
-	/// The review's M1: whether the user's last act was a pointer's press on a row's card. A press there does not move the
+	/// Nixie 1.23.2: when a pointer of any kind (a mouse, a finger, a pen) last pressed anywhere in the window
+	/// (Environment.TickCount64; 0: never). The window noted a mouse's press only, while a row notes any pointer's: a finger that
+	/// moved a row by one of its posters, then tapped Play, left the poster as the last press known, and Back gave it the keyboard.
+	/// </summary>
+	public static long PressedAt { get; private set; }
+
+	/// <summary>Nixie 1.23.2: when a key (a gamepad's button too) was last pressed (Environment.TickCount64; 0: never).</summary>
+	public static long KeyAt { get; private set; }
+
+	/// <summary>A pointer pressed somewhere in the window (WindowShortcuts, for every kind of pointer; a dev build's pointer hook).</summary>
+	public static void Pressed() => PressedAt = Environment.TickCount64;
+
+	/// <summary>A key was pressed (WindowShortcuts).</summary>
+	public static void KeyPressed() => KeyAt = Environment.TickCount64;
+
+	/// <summary>
+	/// The review's M1: whether the user's last press was a pointer's press on a row's card. A press there does not move the
 	/// keyboard (it stays on Play, say, while the page is wheeled down and a poster clicked), so the keyboard does not say where
 	/// the page is left from: the card does, and the row puts it back (HomePlace). Nothing is remembered then.
+	/// 1.23.2: measured against the last press of any pointer and the last key, not against "the user acted": the wheel turned
+	/// after the press (while the button is still down, or before the click lands) is no other press, and a finger's press
+	/// elsewhere is one.
 	/// </summary>
 	/// <param name="cardPressedAt">When a row's card was last pressed (ShelfRow.CardPressedAt; 0: never).</param>
-	/// <param name="userActedAt">When the user last pressed a key, clicked or turned the wheel (<see cref="ArrivalFocus.UserActedAt"/>).</param>
-	public static bool LeftByACardPress(long cardPressedAt, long userActedAt) => cardPressedAt > 0 && userActedAt <= cardPressedAt + PressSlackMs;
+	/// <param name="pressedAt">When any pointer last pressed anywhere in the window (<see cref="PressedAt"/>).</param>
+	/// <param name="keyAt">When a key was last pressed (<see cref="KeyAt"/>).</param>
+	public static bool LeftByACardPress(long cardPressedAt, long pressedAt, long keyAt) =>
+		cardPressedAt > 0 && pressedAt <= cardPressedAt + PressSlackMs && keyAt <= cardPressedAt + PressSlackMs;
 
 	/// <summary>
 	/// The review's m2: whether the page's rows leave their remembered card alone on this return: the control took the keyboard
@@ -71,7 +92,7 @@ public static class ReturnFocus
 		_took = null;
 		var focused = page.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as Control : null;
 		if (focused is null || !Remembers(true, IsInside(focused, page), InARowOrList(focused, page))
-			|| LeftByACardPress(Controls.ShelfRow.CardPressedAt, ArrivalFocus.UserActedAt))
+			|| LeftByACardPress(Controls.ShelfRow.CardPressedAt, PressedAt, KeyAt))
 		{
 			return;
 		}

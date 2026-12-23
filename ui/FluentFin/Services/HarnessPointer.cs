@@ -367,6 +367,7 @@ public static class HarnessPointer
 	{
 		var player = Ancestor<MpvPlayerControls>(hit);
 		var target = PressTarget(hit);
+		ReturnFocus.Pressed(); // 1.23.2: the window's own note of a press, as a real one reaches it (WindowShortcuts)
 		// 1.12.2 (focusclick): what the press went to, for a check that a click reached its control and not the video under it
 		Log().LogInformation("[harness] the press goes to {Target}", target is null ? $"no control ({Describe(hit)})" : Describe(target));
 		player?.HarnessPointerPressed(at); // Nixie 1.12.4: the player's press handler, as a real press reaches it
@@ -407,6 +408,7 @@ public static class HarnessPointer
 			// 1.23.1 (the review's M1): and what a real press does before the card opens: the row notes the card and the time of the
 			// press (its PointerPressed handler), and the window notes that the user acted (WindowShortcuts' own)
 			ShelfRow.HarnessPressed(hit);
+			ReturnFocus.Pressed();
 			PageRefresh.UserActed("a click");
 			ArrivalFocus.UserActed();
 			cardInvoke.Invoke();

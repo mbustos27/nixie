@@ -222,6 +222,70 @@ public sealed class ArrivalFocusTests
 	}
 
 	/// <summary>
+	/// Nixie 1.23.2 (the second review's leftovers). The window noted a press only from a mouse, while a row notes any pointer's
+	/// press on its cards: a finger moved a row by one of its posters, then tapped Play; Back from the player gave that poster the
+	/// keyboard, since no press after the poster's was known. And the wheel turned more than 50 ms after a card's press (the
+	/// button still down, or the click not yet landed) counted as the user doing something else, so Play was remembered again
+	/// and Back jumped to it. The card's press is measured against the last press of any pointer and the last key; the wheel is
+	/// neither.
+	/// </summary>
+	[Fact]
+	public void ATouchElsewhereAfterACardsPress_IsAnotherPress_AndTheWheelIsNot()
+	{
+		// what the app does with each input, in the order the user makes them (ms); what Home's leaving then decides
+		static bool LeftByTheCard(params (string What, long At)[] inputs)
+		{
+			long card = 0, press = 0, key = 0, acted = 0;
+			foreach (var (what, at) in inputs)
+			{
+				switch (what)
+				{
+					case "mouse on a card": card = at; press = at + 3; acted = at + 3; break; // the row's note, then the window's
+					case "touch on a card": card = at; press = at + 3; break;                 // the window notes its press, not "acted"
+					case "mouse elsewhere": press = at; acted = at; break;
+					case "touch elsewhere": press = at; break;
+					case "wheel": acted = at; break;
+					case "key": key = at; acted = at; break;
+				}
+			}
+
+			_ = acted; // what 1.23.1 compared the card's press with: the wheel moved it, a finger's press did not
+			return ReturnFocus.LeftByACardPress(card, press, key);
+		}
+
+		// a finger moves a row by a poster, then taps Play (the page is left from Play, where the keyboard is)
+		Assert.False(LeftByTheCard(("key", 1_000), ("touch on a card", 5_000), ("touch elsewhere", 7_000)));
+		// the same with a pen or a mouse
+		Assert.False(LeftByTheCard(("mouse on a card", 5_000), ("mouse elsewhere", 7_000)));
+		// a poster tapped: it opens, and Back is that card's
+		Assert.True(LeftByTheCard(("key", 1_000), ("touch on a card", 5_000)));
+		Assert.True(LeftByTheCard(("touch elsewhere", 2_000), ("touch on a card", 5_000)));
+		// a poster pressed with the mouse, the wheel turned before the click lands: still that card's
+		Assert.True(LeftByTheCard(("mouse on a card", 5_000), ("wheel", 5_051)));
+		Assert.True(LeftByTheCard(("mouse on a card", 5_000), ("wheel", 5_400), ("wheel", 5_600)));
+		// wheeled down, a poster clicked: that card's (1.23.1's case)
+		Assert.True(LeftByTheCard(("key", 1_000), ("wheel", 3_000), ("mouse on a card", 5_000)));
+		// a card pressed, then the keyboard used (Up to Play, Enter): from where the keyboard is
+		Assert.False(LeftByTheCard(("mouse on a card", 5_000), ("key", 6_000), ("key", 6_300)));
+
+		var keys = Source("Services", "WindowShortcuts.cs").Replace("\r\n", "\n");
+		// every kind of pointer is noted, before the mouse-only part of the handler
+		var pressed = keys[keys.IndexOf("private static void OnPointerPressed", StringComparison.Ordinal)..];
+		Assert.True(pressed.IndexOf("ReturnFocus.Pressed();", StringComparison.Ordinal) is > 0 and var note
+			&& note < pressed.IndexOf("PointerDeviceType.Mouse", StringComparison.Ordinal), "the press is noted before the handler leaves a touch or a pen out");
+		// the wheel's handler notes no press
+		var wheel = keys[keys.IndexOf("PointerWheelChangedEvent", StringComparison.Ordinal)..];
+		wheel = wheel[..wheel.IndexOf("}), true);", StringComparison.Ordinal)];
+		Assert.DoesNotContain("ReturnFocus", wheel);
+		// a key is noted with every key that is not a modifier alone
+		Assert.Contains("TitleBarControl.KeyPressed();\n\t\t\tReturnFocus.KeyPressed();", keys);
+		// and a dev build's hook notes its press as the window does a real one
+		var hook = Source("Services", "HarnessPointer.cs").Replace("\r\n", "\n");
+		var click = hook[hook.IndexOf("private static async Task Click(", StringComparison.Ordinal)..];
+		Assert.True(click.IndexOf("ReturnFocus.Pressed();", StringComparison.Ordinal) < click.IndexOf("await Task.Delay(40);", StringComparison.Ordinal));
+	}
+
+	/// <summary>
 	/// Nixie 1.23.1 (the review's M1 and m2). M1: a pointer's press on a row's card does not move the keyboard. Home arrived with
 	/// the keyboard on Play, the user wheeled down and clicked a poster: the control noted as Home was left was Play, so Back from
 	/// the film's page gave Play the keyboard (the page jumping to it) and the clicked card none. When the last thing the user did
@@ -231,21 +295,21 @@ public sealed class ArrivalFocusTests
 	[Fact]
 	public void HomeLeftByAPressOnACard_GoesBackToThatCard_AndACardUsedEarlierLeavesPlayTheKeyboard()
 	{
-		// the card pressed, and the window's own note of the same press a moment after it
-		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 10_000));
-		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 10_000 + ReturnFocus.PressSlackMs));
-		// a touch's press is not noted by the window at all: what the user did before it is older
-		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 4_000));
-		// a card pressed a while ago, then a key (Up to Play, Enter) or a click elsewhere: Home is left from where the keyboard is
-		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 10_000 + ReturnFocus.PressSlackMs + 1));
-		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, userActedAt: 25_000));
-		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 0, userActedAt: 0)); // no card pressed yet
-		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 0, userActedAt: 25_000));
+		// the card pressed, and the window's own note of the same press a moment after it (or, the hook's, a moment before)
+		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, pressedAt: 10_000, keyAt: 0));
+		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, pressedAt: 10_000 + ReturnFocus.PressSlackMs, keyAt: 4_000));
+		Assert.True(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, pressedAt: 9_960, keyAt: 4_000));
+		// a card pressed a while ago, then a key (Up to Play, Enter) or a press elsewhere: Home is left from where the keyboard is
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, pressedAt: 10_000, keyAt: 10_000 + ReturnFocus.PressSlackMs + 1));
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, pressedAt: 10_000 + ReturnFocus.PressSlackMs + 1, keyAt: 0));
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 10_000, pressedAt: 25_000, keyAt: 0));
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 0, pressedAt: 0, keyAt: 0)); // no card pressed yet
+		Assert.False(ReturnFocus.LeftByACardPress(cardPressedAt: 0, pressedAt: 25_000, keyAt: 25_000));
 
 		var rule = Source("Services", "ReturnFocus.cs").Replace("\r\n", "\n");
 		var left = rule[rule.IndexOf("public static void Left(Page page)", StringComparison.Ordinal)..];
 		left = left[..left.IndexOf("_page = new WeakReference<Page>(page);", StringComparison.Ordinal)];
-		Assert.Contains("|| LeftByACardPress(Controls.ShelfRow.CardPressedAt, ArrivalFocus.UserActedAt))\n\t\t{\n\t\t\treturn;", left);
+		Assert.Contains("|| LeftByACardPress(Controls.ShelfRow.CardPressedAt, PressedAt, KeyAt))\n\t\t{\n\t\t\treturn;", left);
 		// the row notes the time in its one press handler, which a real press and the harness's both go through
 		var row = Source("Controls", "ShelfRow.xaml.cs").Replace("\r\n", "\n");
 		var pressed = row[row.IndexOf("private void CardPressed(DependencyObject? source)", StringComparison.Ordinal)..];
@@ -253,7 +317,7 @@ public sealed class ArrivalFocusTests
 		Assert.Contains("LastUsed = this;\n\t\t\tCardPressedAt = Environment.TickCount64;", pressed);
 		Assert.Contains("List.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) => CardPressed(e.OriginalSource as DependencyObject)), true);", row);
 		var hook = Source("Services", "HarnessPointer.cs").Replace("\r\n", "\n");
-		Assert.Contains("ShelfRow.HarnessPressed(hit);\n\t\t\tPageRefresh.UserActed(\"a click\");\n\t\t\tArrivalFocus.UserActed();\n\t\t\tcardInvoke.Invoke();", hook);
+		Assert.Contains("ShelfRow.HarnessPressed(hit);\n\t\t\tReturnFocus.Pressed();\n\t\t\tPageRefresh.UserActed(\"a click\");\n\t\t\tArrivalFocus.UserActed();\n\t\t\tcardInvoke.Invoke();", hook);
 
 		// m2: the rows' cards stay out when the control took the keyboard, and when it was on it already
 		Assert.True(ReturnFocus.KeepsCardsOut(tookIt: true, alreadyOnIt: false));
