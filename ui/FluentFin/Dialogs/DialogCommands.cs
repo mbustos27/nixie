@@ -149,9 +149,18 @@ public partial class DialogCommands(IContentDialogService dialogService)
 		try
 		{
 			WatchOpenChanged?.Invoke();
-			var vm = App.GetService<Core.Social.WatchTogetherViewModel>();
-			vm.Prepare(friendId, TitleOf(title));
-			await dialogService.ShowDialog(vm, null!);
+			// made here, not taken from the app's container: the container keeps every disposable it makes until Nixie closes, so each
+			// opening's view model stayed (and through it, what it held)
+			var vm = App.Make<Core.Social.WatchTogetherViewModel>();
+			try
+			{
+				vm.Prepare(friendId, TitleOf(title));
+				await dialogService.ShowDialog(vm, null!);
+			}
+			finally
+			{
+				vm.Dispose(); // also when the screen could not open (another window is open: WinUI shows one at a time)
+			}
 		}
 		finally
 		{

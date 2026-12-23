@@ -78,6 +78,25 @@ public sealed partial class LetterBar : UserControl
 		LetterList.CharacterReceived += LetterList_CharacterReceived;
 		RowGrid.SizeChanged += (_, _) => Fit();
 		PositionPlate.SizeChanged += (_, _) => Fit();
+		// 1.23.1: the row hears its view model only while it is shown. Back keeps the view models of the pages left (PageKeep), and
+		// this handler in one of them kept its whole page alive with it: 3 library pages after a few visits where 1 is kept.
+		Unloaded += (_, _) =>
+		{
+			if (!IsLoaded) // (an Unloaded that comes after the row was shown again leaves it listening)
+			{
+				Watch(null);
+			}
+		};
+		// from its Loaded only, never before: a row whose page was replaced before it was shown gets no Unloaded, and would keep its
+		// handler (and be kept by it). What the view model said meanwhile is shown here
+		Loaded += (_, _) =>
+		{
+			Watch(ViewModel);
+			ShowMode();
+			Fit();
+			Restyle();
+			MarkAll();
+		};
 	}
 
 	/// <summary>The letters as drawn (the page's tests and the harness find them by name).</summary>
@@ -85,19 +104,29 @@ public sealed partial class LetterBar : UserControl
 
 	private LibraryViewModel? _watched;
 
-	partial void OnViewModelChanged(LibraryViewModel? newValue)
+	/// <summary>The one view model heard (none: the row left the screen).</summary>
+	private void Watch(LibraryViewModel? vm)
 	{
+		if (ReferenceEquals(_watched, vm))
+		{
+			return;
+		}
+
 		if (_watched is not null)
 		{
 			_watched.PropertyChanged -= ViewModel_PropertyChanged;
 		}
 
-		_watched = newValue;
-		if (newValue is not null)
+		_watched = vm;
+		if (vm is not null)
 		{
-			newValue.PropertyChanged += ViewModel_PropertyChanged;
+			vm.PropertyChanged += ViewModel_PropertyChanged;
 		}
+	}
 
+	partial void OnViewModelChanged(LibraryViewModel? newValue)
+	{
+		Watch(IsLoaded ? newValue : null); // (not shown yet: heard from its Loaded)
 		Bindings.Update();
 		ShowMode();
 	}

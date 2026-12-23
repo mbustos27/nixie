@@ -527,10 +527,35 @@ public sealed partial class WatchTogetherSession : IDisposable
 		? $"Joined {who}'s watch party. Waiting for them to play."
 		: "Joined a watch party from an unknown host. Waiting for them to play.";
 
-	private void StartTimer()
+	/// <summary>Whether the party's timer runs.</summary>
+	internal bool HasTimer
 	{
-		if (_timer)
+		get
 		{
+			lock (_lock)
+			{
+				return _ticker is not null;
+			}
+		}
+	}
+
+	internal void StartTimer()
+	{
+		if (!_timer)
+		{
+			return;
+		}
+
+		lock (_lock)
+		{
+			if (_host is null && _guest is null)
+			{
+				// 1.23: the party ended between its start and this call (Leave took the timer first): one started now belonged to nothing, and
+				// ticked twice a second until Nixie closed
+				return;
+			}
+
+			_ticker?.Dispose(); // one timer, whoever starts it: a second start left the first one running with nothing to end it
 			// nothing may escape a timer's thread: an unhandled exception there ends the whole app
 			_ticker = new Timer(_ =>
 			{

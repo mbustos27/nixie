@@ -10,7 +10,8 @@ namespace FluentFin.Core.Tests;
 /// Opt-in (NIXIE_WATCH_PEER=&lt;an empty folder&gt;, NIXIE_INBOX_RELAY=&lt;a relay on this PC&gt;): one friend, Sam, with an inbox, a watch party and the
 /// one-click flow of their own (Direct link off, so every party meets in the relay's room), for tools\ui-harness\offscreen\then-123-watchflow.ps1,
 /// until it writes "stop" there. Sam asks whoever's link is put in app-link.txt. Then Sam does what the files say, in order: cmd-N.txt holds one of
-/// invite (with a film of the harness's library), invite-plain, join (the invite that waits), notnow, leave; done-N.txt gets what came of it. Every
+/// invite (with a film of the harness's library), invite-plain, invite-hand (a direct invite made the older way), join (the invite that waits),
+/// notnow, leave, direct-on, direct-off; done-N.txt gets what came of it. Every
 /// line Sam's party says is added to lines.txt, and state.txt has the newest state. Does nothing otherwise.
 /// </summary>
 public sealed class WatchHarnessPeer
@@ -77,6 +78,7 @@ public sealed class WatchHarnessPeer
 			{
 				"invite" when app is not null => await flow.InviteAsync(app, new WatchTitleRef(false, "tmdb:15429541")) ?? "ok",
 				"invite-plain" when app is not null => await flow.InviteAsync(app) ?? "ok",
+				"invite-hand" when app is not null => await InviteByHand(session, social, inbox, app),
 				"join" => await Join(flow),
 				"notnow" => NotNow(flow),
 				"leave" => Leave(session),
@@ -97,6 +99,21 @@ public sealed class WatchHarnessPeer
 		}
 
 		return flow.Pending is null ? "no invite came" : await flow.JoinAsync() ?? "ok";
+	}
+
+	/// <summary>
+	/// A direct invite made the older way ("Connect another way", Make a direct invite, Send through the inbox), after direct-on: it has no one-click
+	/// mark, so a friend whose Direct link is off can't join it and is told so.
+	/// </summary>
+	private static async Task<string> InviteByHand(WatchTogetherSession session, SocialStore social, FriendInbox inbox, InboxAddress app)
+	{
+		using var me = social.Identity("Sam");
+		if (await session.HostPunchAsync(me.Name, me) is { } error)
+		{
+			return error;
+		}
+
+		return session.InviteCode is { } code && inbox.TrySendWatch(app, code) == true ? "ok" : "not sent";
 	}
 
 	private static string NotNow(WatchFlow flow)

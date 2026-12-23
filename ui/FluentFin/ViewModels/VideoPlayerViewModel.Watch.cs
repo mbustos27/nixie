@@ -75,6 +75,7 @@ public partial class VideoPlayerViewModel
 	/// <summary>Called once the play was accepted: the party gets this player; a SyncPlay group gets its runner.</summary>
 	private void StartWatch()
 	{
+		WatchStarts++;
 		_syncReadyPending = _syncQueue is not null; // Ready is a group signal: sent with or without Nixie's controls
 		if (_syncQueue is not null && _pingLoop is null)
 		{
@@ -118,16 +119,27 @@ public partial class VideoPlayerViewModel
 					return System.Reactive.Disposables.Disposable.Empty;
 				}));
 			controls.LeaveWatch = () => session.Leave(null);
-			WatchTogetherViewModel.Playing = () => MpvControls?.ItemId; // an invite made from the player names the title that plays
+			_watchPlaying = () => MpvControls?.ItemId;
+			WatchTogetherViewModel.Playing = _watchPlaying; // an invite made from the player names the title that plays
 		}
 	}
+
+	private Func<string?>? _watchPlaying; // what this page gave WatchTogetherViewModel.Playing
+
+	/// <summary>How many times the party's and the group's hooks were started for this page: once per accepted play, and never after it was left.</summary>
+	internal int WatchStarts { get; private set; }
 
 	/// <summary>The player page is left (every way out: Back, Esc, the item ending, a server switch): the party loses this player, a SyncPlay runner ends.</summary>
 	private void StopWatch()
 	{
 		_watchLine?.Dispose();
 		_watchLine = null;
-		WatchTogetherViewModel.Playing = null;
+		if (ReferenceEquals(WatchTogetherViewModel.Playing, _watchPlaying))
+		{
+			WatchTogetherViewModel.Playing = null; // (only its own: the player page that came after this one has set its own by now)
+		}
+
+		_watchPlaying = null;
 		if (_watchSession is { } session && ReferenceEquals(session.Player, _watchPlayer))
 		{
 			session.Player = null;

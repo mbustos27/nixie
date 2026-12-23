@@ -109,6 +109,27 @@ public sealed class WatchTogetherTests
 		guest.Dispose();
 	}
 
+	/// <summary>
+	/// 1.23 (the memory review's m7): the party's timer is started after its link, outside the lock. A Leave between the two took a timer that
+	/// was not there yet, and the one started just after ticked until Nixie closed.
+	/// </summary>
+	[Fact]
+	public void ATimerStartedJustAfterLeave_IsNotStarted_AndAPartyHasOne()
+	{
+		using var host = new WatchTogetherSession();
+		host.StartTimer(); // no party
+		Assert.False(host.HasTimer);
+
+		host.Host("127.0.0.1", 0, "Sam", IPAddress.Loopback);
+		Assert.True(host.HasTimer);
+		host.StartTimer(); // a second start replaces the first: still one
+		Assert.True(host.HasTimer);
+
+		host.Leave(null);
+		Assert.False(host.HasTimer);
+		host.StartTimer(); // the start that lost the race
+		Assert.False(host.HasTimer);
+	}
 	[Fact]
 	public async Task LeavingSetsTheReason_ForTheLineThatSaysWhy()
 	{

@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 
 namespace FluentFin.Core.Social.Inbox;
 
@@ -167,7 +166,26 @@ public readonly record struct InboxStep(InboxFailure Failure, TimeSpan? RetryAft
 public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IReadOnlyList<InboxAddress>> friends, InboxSchedule schedule, Func<DateTimeOffset>? now = null, InboxSeen? seen = null,
 	FriendRequests? requests = null)
 {
-	private readonly ConcurrentQueue<(InboxAddress To, string Sealed)> _outbox = new();
+	/// <summary>
+	/// What waits for the relay, the oldest first. 1.23: it had no end. A friend whose box stays full (anyone can fill one), or a relay that can't
+	/// be reached, kept every pack for as long as Nixie ran. No more than <see cref="MostPerFriend"/> wait for one friend (the oldest goes), and a
+	/// watch invite or answer goes when it has run out: nobody could join it.
+	/// </summary>
+	private readonly List<Out> _outbox = [];
+	private readonly Lock _outLock = new();
+
+	/// <summary>The most that waits for one friend.</summary>
+	public const int MostPerFriend = 50;
+
+	private sealed class Out(InboxAddress to, string text, DateTimeOffset? until)
+	{
+		public InboxAddress To { get; } = to;
+
+		public string Sealed { get; } = text;
+
+		/// <summary>When it is no use any more, or null for what keeps (a suggestion, a word about an invite).</summary>
+		public DateTimeOffset? Until { get; } = until;
+	}
 	private readonly Lock _gate = new();
 	private readonly Func<DateTimeOffset> _now = now ?? (() => DateTimeOffset.UtcNow);
 	private const int MostIds = 1000;
@@ -179,12 +197,27 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 	public InboxSeen Seen { get; } = seen ?? new InboxSeen();
 
 	/// <summary>1.23: what is queued for friends and not yet taken by the relay.</summary>
-	public int Outgoing => _outbox.Count;
+	public int Outgoing
+	{
+		get
+		{
+			lock (_outLock)
+			{
+				return _outbox.Count;
+			}
+		}
+	}
 
 	/// <summary>1.23: what is queued for this friend and not yet taken by the relay. Another friend's full box keeps only that friend's packs waiting.</summary>
-	public int OutgoingTo(InboxAddress to) => _outbox.Count(p => p.To.BoxHash == to.BoxHash);
+	public int OutgoingTo(InboxAddress to)
+	{
+		lock (_outLock)
+		{
+			return _outbox.Count(p => p.To.BoxHash == to.BoxHash);
+		}
+	}
 
-	public int Waiting => _outbox.Count + (requests?.Due().Count ?? 0);
+	public int Waiting => Outgoing + (requests?.Due().Count ?? 0);
 
 	internal FriendRequests? Requests => requests;
 
@@ -195,20 +228,37 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 	public bool Enqueue(InboxAddress to, SuggestionPack pack) => Queue(to, SealedPack.Seal(pack, me, to, _now()));
 
 	/// <summary>Queues a watch invite, or a direct invite's answer; false when it isn't one.</summary>
-	public bool EnqueueWatch(InboxAddress to, string code) => Queue(to, SealedPack.SealWatch(code, me, to, _now()));
+	public bool EnqueueWatch(InboxAddress to, string code) =>
+		Queue(to, SealedPack.SealWatch(code, me, to, _now()), WatchInvite.TryParse(code, allowLoopback: true)?.ExpiresAt ?? _now() + WatchInvite.Lifetime); // an answer is to an invite, and none Nixie makes lasts longer
 
 	/// <summary>1.23: queues a word about a watch invite; false when it isn't one.</summary>
 	public bool EnqueueNote(InboxAddress to, WatchNote note) => Queue(to, SealedPack.SealNote(note, me, to, _now()));
 
-	private bool Queue(InboxAddress to, string? text)
+	private bool Queue(InboxAddress to, string? text, DateTimeOffset? until = null)
 	{
 		if (text is null)
 		{
 			return false;
 		}
 
-		_outbox.Enqueue((to, text));
+		lock (_outLock)
+		{
+			DropRunOut();
+			_outbox.Add(new Out(to, text, until));
+			for (var over = _outbox.Count(p => p.To.BoxHash == to.BoxHash) - MostPerFriend; over > 0; over--)
+			{
+				_outbox.RemoveAt(_outbox.FindIndex(p => p.To.BoxHash == to.BoxHash)); // the oldest for this friend
+			}
+		}
+
 		return true;
+	}
+
+	/// <summary>Call with <see cref="_outLock"/> held.</summary>
+	private void DropRunOut()
+	{
+		var now = _now();
+		_outbox.RemoveAll(p => p.Until is { } until && now >= until);
 	}
 
 	/// <summary>Sends the hellos and the queue until it is empty or the relay says wait. A full box (anyone can fill one) keeps its packs waiting, behind the others. One caller at a time.</summary>
@@ -239,20 +289,31 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 			}
 		}
 
-		for (var left = _outbox.Count; left > 0 && _outbox.TryPeek(out var next); left--)
+		Out[] waiting;
+		lock (_outLock)
+		{
+			DropRunOut();
+			waiting = [.. _outbox];
+		}
+
+		foreach (var next in waiting)
 		{
 			if (full.Contains(next.To.BoxHash))
 			{
-				_outbox.TryDequeue(out _);
-				_outbox.Enqueue(next);
-				continue;
+				continue; // it waits where it is, in its friend's order
+			}
+
+			lock (_outLock)
+			{
+				if (!_outbox.Contains(next))
+				{
+					continue; // it went meanwhile (too many for this friend)
+				}
 			}
 
 			var put = await client.PutAsync(next.To, next.Sealed, ct).ConfigureAwait(false);
 			if (put is { Failure: InboxFailure.Busy, RetryAfter: null })
 			{
-				_outbox.TryDequeue(out _);
-				_outbox.Enqueue(next);
 				full.Add(next.To.BoxHash);
 				continue;
 			}
@@ -262,7 +323,11 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 				return new InboxStep(put.Failure, put.RetryAfter, sent, 0);
 			}
 
-			_outbox.TryDequeue(out _); // taken, or one the relay won't take (too large, a bad box): not tried again
+			lock (_outLock)
+			{
+				_outbox.Remove(next); // taken, or one the relay won't take (too large, a bad box): not tried again
+			}
+
 			sent += put.IsOk ? 1 : 0;
 			if (!put.IsOk)
 			{

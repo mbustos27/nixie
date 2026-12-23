@@ -8,9 +8,13 @@ namespace FluentFin.Dialogs.Views;
 public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewModel>
 {
 	private readonly Microsoft.UI.Dispatching.DispatcherQueue _queue = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
-	private WatchTogetherViewModel? _viewModel = App.GetService<WatchTogetherViewModel>();
+	private WatchTogetherViewModel? _viewModel;
 
-	/// <summary>The dialog service hands this screen its own model after it is made: the marshal onto this thread goes onto whichever model is set (not only the first).</summary>
+	/// <summary>
+	/// The dialog service hands this screen its model after it is made: the marshal onto this thread goes onto whichever model is set. 1.23: the
+	/// screen makes none of its own (it made one, the service gave it a second, and the first kept its Post and Close, which hold this screen: with
+	/// the app's container holding that model until exit, every opening kept the whole screen). A model replaced is let go of entirely.
+	/// </summary>
 	public WatchTogetherViewModel? ViewModel
 	{
 		get => _viewModel;
@@ -18,15 +22,27 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 		{
 			if (!ReferenceEquals(_viewModel, value))
 			{
-				_viewModel?.Dispose(); // the first one, made by this screen's own initializer, is not the one shown
+				LetGo(_viewModel);
 			}
 
 			_viewModel = value;
 			if (value is not null)
 			{
+				FluentFin.Services.LiveCount.Note(value);
 				value.Post = act => _queue.TryEnqueue(() => act());
 				value.Close = Hide; // 1.23: Join on a friend's invite closes the screen (the title opens behind it)
 			}
+		}
+	}
+
+	/// <summary>The model holds nothing of this screen any more, and hears nothing.</summary>
+	private static void LetGo(WatchTogetherViewModel? model)
+	{
+		if (model is not null)
+		{
+			model.Post = null;
+			model.Close = null;
+			model.Dispose();
 		}
 	}
 
@@ -35,14 +51,8 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 	public WatchTogetherDialog()
 	{
 		InitializeComponent();
-		ViewModel!.Post = act => _queue.TryEnqueue(() => act());
-		ViewModel.Close = Hide;
-		Closed += (_, _) =>
-		{
-			ViewModel!.Post = null;
-			ViewModel.Close = null;
-			ViewModel.Dispose();
-		};
+		FluentFin.Services.LiveCount.Note(this);
+		Closed += (_, _) => LetGo(_viewModel);
 	}
 
 	private void OnPasteCode(object sender, Microsoft.UI.Xaml.Controls.TextControlPasteEventArgs e) => FluentFin.UI.Core.CodePaste.OnPaste(sender, e);

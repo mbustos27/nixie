@@ -56,6 +56,38 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		FluentFin.Core.SignInState.SignedIn();
 	}
 
+	/// <summary>
+	/// 1.23: the play's answer can come after Back. Leaving did its one cleanup already, so hooks started by the late answer were never
+	/// taken back: the party kept this page's player, and the app kept "what plays" pointing at a page that is gone.
+	/// </summary>
+	[Fact]
+	public async Task APlayAcceptedAfterThePageWasLeft_StartsNothing_AndLeavingClearsOnlyItsOwnPlaying()
+	{
+		var playing = FluentFin.Core.Social.WatchTogetherViewModel.Playing;
+		try
+		{
+			var movie = Movie();
+			_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+			var vm = CreateViewModel();
+			await vm.OnNavigatedTo(movie);
+			Assert.Equal(1, vm.WatchStarts); // the play was accepted: the hooks are started once
+
+			// the next player page set its own "what plays" before this one is left: leaving clears only what this one set
+			Func<string?> next = () => "next";
+			FluentFin.Core.Social.WatchTogetherViewModel.Playing = next;
+			await vm.OnNavigatedFrom();
+			Assert.Same(next, FluentFin.Core.Social.WatchTogetherViewModel.Playing);
+
+			vm.OnMpvPlayAccepted(); // the answer, after Back
+			Assert.Equal(1, vm.WatchStarts);
+			Assert.False(vm.IsMpvVideoVisible);
+		}
+		finally
+		{
+			FluentFin.Core.Social.WatchTogetherViewModel.Playing = playing;
+		}
+	}
+
 	[Fact]
 	public async Task MpvPath_NeverUsesFluentFinsOwnPlaybackOrReporting()
 	{

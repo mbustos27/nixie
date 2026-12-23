@@ -41,6 +41,7 @@ A pack is stored and pushed in one uninterrupted step, so none falls between the
 - `InboxLive` keeps the socket open. When it ends, Nixie reads the box at once, then every 30 seconds until the socket is back (up to 5 minutes apart when the reads fail too). It dials again after 1, 2, 4 and up to 60 seconds; 5 minutes after a refusal.
 - Behind an open socket the box is still read every 30 minutes, in case a push was lost. A pack that comes both ways counts once.
 - What the user sends goes out at once, also while another friend's box is full. A 5xx or no network keeps it queued.
+- The queue has an end (1.23): at most 50 packs wait for one friend, and the oldest goes when a 51st comes. A watch invite or answer leaves the queue when it has run out.
 - The app stops it for sleep, offline and close, and starts it again on wake (design rule 5).
 
 ## Storage

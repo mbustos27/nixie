@@ -940,6 +940,33 @@ public class NavigationService : INavigationService
 	private void CountLivePages(Page? shown) => _logger?.LogInformation("[leak] live pages: {Pages}", CountLive(SeenPages, shown));
 
 	/// <summary>
+	/// 1.23: the pages' view models still alive after that same collection, by type, with what else was noted (<see cref="LiveCount"/>:
+	/// the Watch together screen and its view model, an invite's card). A page can be let go while something of it stays (its theme
+	/// tiles kept its view models, visit after visit, and the page count stayed 1): Back keeps a few view models (PageKeep), a count
+	/// that grows with every visit is a leak.
+	/// </summary>
+	private void CountLiveModels(Page? shown)
+	{
+		if (shown?.GetType().GetProperty("ViewModel")?.GetValue(shown) is { } model)
+		{
+			LiveCount.Note(model);
+		}
+
+		_logger?.LogInformation("[leak] live objects: {Objects}", LiveCount.Say());
+	}
+
+	/// <summary>
+	/// Nixie 1.23: beside the pages, what the .NET heap holds after that same full collection, and the process's private bytes. The two together
+	/// tell a rise that is .NET objects kept (the first number climbs) from one that is XAML's and the system's own memory (only the second does):
+	/// tools\gate\checks\4-page-leak.ps1 reads the line.
+	/// </summary>
+	private void LogHeap()
+	{
+		using var me = System.Diagnostics.Process.GetCurrentProcess();
+		_logger?.LogInformation("[leak] heap: managed {Managed:F1} MB, private {Private:F1} MB", GC.GetTotalMemory(false) / 1048576.0, me.PrivateMemorySize64 / 1048576.0);
+	}
+
+	/// <summary>
 	/// Nixie 1.7.5; 1.8.1 (BH-175-q1): what the leak line says after a navigation that shows <paramref name="shown"/>: it is noted
 	/// (once, however often it is shown: <see cref="NoteSeen"/>), a full collection runs, and the pages still alive are counted
 	/// by type (<see cref="LivePages"/>).
@@ -966,6 +993,8 @@ public class NavigationService : INavigationService
 			if (CountsLivePages)
 			{
 				CountLivePages(frame.Content as Page);
+				CountLiveModels(frame.Content as Page);
+				LogHeap();
 			}
 
 			Arrived(e.Parameter);

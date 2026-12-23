@@ -119,13 +119,7 @@ public class ContentDialogService : IContentDialogService
 
 
 		configure?.Invoke(dialog);
-		var result = await dialog.ShowAsync();
-		if (viewModel is IDisposable d)
-		{
-			d.Dispose();
-		}
-
-		return result;
+		return await DialogShow.ThenDispose(viewModel, async () => await dialog.ShowAsync());
 	}
 
 	public async Task<ContentDialogResult> ShowDialog<TViewModel>(TViewModel viewModel, Action<ContentDialog> configure)
@@ -150,13 +144,7 @@ public class ContentDialogService : IContentDialogService
 		};
 
 		configure?.Invoke(dialog);
-		var result = await dialog.ShowAsync();
-		if (viewModel is IDisposable d)
-		{
-			d.Dispose();
-		}
-
-		return result;
+		return await DialogShow.ThenDispose(viewModel, async () => await dialog.ShowAsync());
 	}
 
 	public Task<ContentDialogResult> ShowDialog<TViewModel>(Action<ContentDialog> configure, Action<TViewModel> configureVm) where TViewModel : class

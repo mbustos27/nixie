@@ -8,7 +8,7 @@
         Id       = 'page-leak'
         Class    = 4
         Owner    = 'leak1141'
-        What     = 'Movies then Home on the top bar 6 times by clicks, then Settings then Home 6 times, then the same 6 times with a word typed into Find a setting: the app''s live pages after a full collection hold at most 2 Home pages and at most 1 Settings page (each visit no longer keeps the page before it)'
+        What     = 'Movies then Home on the top bar 6 times by clicks, then Settings then Home 6 times, then the same 6 times with a word typed into Find a setting: the app''s live pages after a full collection hold at most 2 Home pages, at most 2 library pages, at most 1 Settings page and at most 3 of its view models, and after 6 rounds of Friends then Home at most 1 Friends page and at most 3 of its view models (each visit no longer keeps the page before it)'
         Kind     = 'then'
         Then     = 'tools\gate\checks\4-page-leak.ps1'
         Steps    = 'wait:1'

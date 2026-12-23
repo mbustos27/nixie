@@ -322,6 +322,41 @@ public sealed class FriendRequestsTests
 		Assert.Equal((InboxFailure.None, 1, 2, TimeSpan.FromMinutes(30)), (result.Failure, result.Sent, result.Waiting, result.NextIn));
 	}
 
+	/// <summary>
+	/// 1.23 (the memory review's m6): what waited for the relay had no end. A friend whose box stays full kept every pack queued for as long as
+	/// Nixie ran: now no more than the cap waits for one friend (the oldest goes), and a watch invite that ran out goes too.
+	/// </summary>
+	[Fact]
+	public async Task A_full_box_keeps_no_more_than_the_cap_waiting_for_its_friend_and_an_invite_that_ran_out_goes()
+	{
+		var (sam, bob) = await Friends();
+		var pat = Open("Pat");
+		_relay.Full.Add(bob.Book.Me.Me.BoxHash);
+		for (var i = 0; i < InboxPoller.MostPerFriend + 25; i++)
+		{
+			Assert.True(sam.Poller.Enqueue(bob.Book.Me.Me, Pack()));
+		}
+
+		Assert.True(sam.Poller.Enqueue(pat.Book.Me.Me, Pack()));
+		Assert.Equal((InboxPoller.MostPerFriend, 1), (sam.Poller.OutgoingTo(bob.Book.Me.Me), sam.Poller.OutgoingTo(pat.Book.Me.Me))); // another friend's are not counted in
+		var result = await sam.Poll();
+		Assert.Equal((1, InboxPoller.MostPerFriend), (result.Sent, sam.Poller.Outgoing));
+
+		// an invite takes the oldest pack's place; when it has run out it is no use to anyone, and goes
+		Assert.True(sam.Poller.EnqueueWatch(bob.Book.Me.Me, WatchInvite.CreateRoom("Sam", Tick()).ToCode()));
+		Assert.Equal(InboxPoller.MostPerFriend, sam.Poller.OutgoingTo(bob.Book.Me.Me));
+		await sam.Poll();
+		Assert.Equal(InboxPoller.MostPerFriend, sam.Poller.OutgoingTo(bob.Book.Me.Me)); // still good: it waits
+
+		_ticks += (int)WatchInvite.Lifetime.TotalSeconds + 5;
+		await sam.Poll();
+		Assert.Equal(InboxPoller.MostPerFriend - 1, sam.Poller.OutgoingTo(bob.Book.Me.Me));
+
+		// and when the box has room again, what waited is sent in its order
+		_relay.Full.Clear();
+		result = await sam.Poll();
+		Assert.Equal((InboxPoller.MostPerFriend - 1, 0), (result.Sent, sam.Poller.Outgoing));
+	}
 	[Fact]
 	public async Task An_old_hello_handed_over_again_does_nothing()
 	{

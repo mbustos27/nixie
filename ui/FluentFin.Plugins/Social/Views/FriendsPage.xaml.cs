@@ -24,7 +24,9 @@ public sealed partial class FriendsPage : Page
 	public FriendsPage()
 	{
 		InitializeComponent();
-		ViewModel.Load();
+		// 1.23: the view model starts listening (the inbox, friend status, the names) from the page's Loaded, not from here: a page
+		// replaced before it was shown gets no Unloaded, so it never left, and the app's services kept its view model for good
+		Loaded += (_, _) => ViewModel.Load();
 		Unloaded += (_, _) => ViewModel.Leave();
 		KeepFocusInTheLists();
 		KeepFocusWhenTheInboxTurnsOn();

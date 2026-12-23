@@ -123,6 +123,7 @@ internal static class WatchInviteCard
 			RequestedTheme = root.ActualTheme,
 		};
 		AutomationProperties.SetName(card, pending.Text);
+		FluentFin.Services.LiveCount.Note(card);
 
 		join.Click += async (_, _) =>
 		{
@@ -132,6 +133,14 @@ internal static class WatchInviteCard
 			{
 				ItemUserData.Say(error);
 				join.IsEnabled = notNow.IsEnabled = true; // not joined, and the invite may still wait (Direct link is needed; another press was on its way): never a card with two dead buttons
+				// the press is over and the card stays: a key's press gets the keyboard back on Join (disabling it had moved it off the card), and
+				// the mark goes. Left set, the card's going later (taken back, run out) pulled the keyboard out of whatever was being typed in
+				var byKey = s_pressedByKey;
+				s_pressedByKey = false;
+				if (byKey && ReferenceEquals(s_popup?.Child, card))
+				{
+					join.Focus(FocusState.Keyboard);
+				}
 			}
 
 			App.MainWindow.DispatcherQueue.TryEnqueue(Sync); // joined, or gone: the card goes

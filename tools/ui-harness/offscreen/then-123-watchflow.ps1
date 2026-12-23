@@ -8,7 +8,9 @@
 #   4. guest: Sam's invite is a card with Join and Not now, and nothing is joined; Not now tells Sam;
 #      then with the Friends page open and the keyboard on Sam's card: the invite's card takes no keyboard as it comes, and gives it back as it goes;
 #   5. guest: Join opens the title Sam picked and joins through the relay's room; the screen has Leave;
-#   6. the player: the chip says who, and Leave ends the party while the film goes on.
+#   6. the player: the chip says who, and Leave ends the party while the film goes on;
+#   6b. (not the direct pass) a Join that joins nothing leaves the card with the keyboard on Join, and its going later moves no keyboard;
+#   8. the friend inbox turned off in Settings with an invite out: the window says it was taken back, and Sam's card goes at once.
 # Dot-sourced by drive.ps1: every name here starts with wf / Wf. ASCII only.
 . (Join-Path $PSScriptRoot 'states-common.ps1')
 $wfPeer = $env:NIXIE_WATCH_PEER
@@ -223,6 +225,37 @@ Start-Sleep -Milliseconds 600
 Shot 'watch-player-left'
 Step-Leave
 
+# ---- 6b. a Join that joins nothing (the invite is a direct one made the older way, and this Nixie's Direct link is off): the card stays, the
+# keyboard is on Join again, and when that card goes later it takes the keyboard from nothing the person went on with. The press's mark was left
+# set: the card's going then put the keyboard back where it was before the card, out of whatever was being typed in.
+if ($env:NIXIE_WATCH_DIRECT -ne '1') {
+    Open-Nav 'Friends'
+    $wfOnCard = Wf-Focus 'More for Sam'
+    $null = Wf-Sam 'direct-on'
+    $wfDid = Wf-Sam 'invite-hand'
+    $wfJoin = Wf-Button "Join Sam's watch party" 30
+    $wfOnJoin = Wf-Focus "Join Sam's watch party"
+    Key 0x0D
+    $wfSaid = Wf-Has 'This invite is for a direct link.' 10
+    $wfJoin = Wf-Button "Join Sam's watch party" 5
+    $wfNotNow = Wf-Button "Not now: turn down Sam's invite" 5
+    Check "watch123 [$wfTag]: Join on an invite that needs Direct link says so, and the card stays with both buttons working" ($wfDid -eq 'ok' -and $wfSaid -and $wfJoin -and $wfNotNow -and $wfJoin.Current.IsEnabled -and $wfNotNow.Current.IsEnabled) "Sam's invite: $wfDid; said: $wfSaid"
+    $wfAt = Wf-Lands "Join Sam's watch party" 3
+    Check "watch123 [$wfTag]: and the keyboard is on Join again, not somewhere on the page" ($wfOnCard -and $wfOnJoin -and $wfAt -eq "Join Sam's watch party") "the keyboard is on: $wfAt"
+    Shot 'watch-join-needs-direct'
+    # the person goes on with something else; then Sam's newer invite takes the older one's place, so the older card goes
+    $wfElse = Wf-Focus 'Add a friend'
+    $null = Wf-Sam 'leave'
+    $null = Wf-Sam 'direct-off'
+    $wfDid = Wf-Sam 'invite-plain'
+    Start-Sleep -Milliseconds 3000
+    $wfAt = Wf-Lands 'Add a friend' 1
+    Check "watch123 [$wfTag]: that card going later moves no keyboard: it stays where the person put it" ($wfElse -and $wfDid -eq 'ok' -and [bool](Wf-Button "Join Sam's watch party" 5) -and $wfAt -eq 'Add a friend') "Sam's newer invite: $wfDid; the keyboard is on: $wfAt"
+    [void](Wf-Press "Not now: turn down Sam's invite")
+    [void](Wf-Gone "Join Sam's watch party")
+    [void](Wait-Until { (Wf-SamState) -like 'False|*' } -Seconds 15 -PollMs 200)
+}
+
 # ---- 7. the direct pass (NIXIE_WATCH_DIRECT=1: run.ps1 turned this Nixie's Direct link on, with a STUN list nobody answers, so the invite names this
 # PC's own addresses only): a direct link between this Nixie and Sam's, then Sam with Direct link off, whom this Nixie follows into the relay's room
 if ($env:NIXIE_WATCH_DIRECT -eq '1') {
@@ -250,3 +283,42 @@ if ($env:NIXIE_WATCH_DIRECT -eq '1') {
     [void](Wf-Has 'You left the watch party.' 10)
     Wf-Close
 }
+
+# ---- 7b. the screen is let go after every opening (the memory review's M1: each opening kept the whole screen and its view model until Nixie
+# closed). It was opened above from the page's button and Sam's row, and invites showed their card; here 10 more times from Sam's row. (A title's
+# menu and W in the player open it through the same one function, DialogCommands.WatchTogetherFor.) The app counts what is alive after a full collection at each navigation (NIXIE_HARNESS_LEAKS=1, set by run.ps1).
+function Wf-Alive {
+    $file = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $file) { return $null }
+    $hit = Select-String -LiteralPath $file.FullName -Pattern '\[leak\] live objects: (.*?)(?: \{[\w.-]+ t\d+\})?$' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if ($hit) { $hit.Matches[0].Groups[1].Value.Trim() } else { $null }
+}
+function Wf-AliveCount([string]$Line, [string]$Type) { $n = 0; foreach ($part in @("$Line" -split ',\s*')) { if ($part.Trim() -match "^$Type\s+(\d+)$") { $n += [int]$Matches[1] } }; $n }
+Open-Nav 'Friends'
+$wfOpened = 0
+for ($i = 1; $i -le 10; $i++) {
+    if ((Wf-Press 'Watch together with Sam' 15) -and (Wf-Button 'Invite Sam to watch together' 10)) { $wfOpened++ }
+    Wf-Close
+    [void](Wf-Gone 'Invite Sam to watch together' 5)
+}
+Open-Nav 'Home'; Start-Sleep -Seconds 2
+Open-Nav 'Friends'; Start-Sleep -Seconds 2
+$wfAlive = Wf-Alive
+Check "watch123 [$wfTag]: after 10 more openings from Sam's row, the screens and their view models are let go" ($wfOpened -eq 10 -and $null -ne $wfAlive -and (Wf-AliveCount $wfAlive 'WatchTogetherDialog') -le 1 -and (Wf-AliveCount $wfAlive 'WatchTogetherViewModel') -le 1 -and (Wf-AliveCount $wfAlive 'Border') -le 1) "opened $wfOpened of 10; screens alive $(Wf-AliveCount $wfAlive 'WatchTogetherDialog') (at most 1), their view models $(Wf-AliveCount $wfAlive 'WatchTogetherViewModel') (at most 1), invite cards $(Wf-AliveCount $wfAlive 'Border') (at most 1); the app's line: $wfAlive"
+
+# ---- 8. the friend inbox turned off in Settings with an invite out: the invite is taken back first, so Sam's card goes at once (it stayed until
+# the invite ran out, with a Join that could not work)
+Open-Nav 'Friends'
+[void](Wf-Press 'Watch together with Sam' 15)
+[void](Wf-Press 'Invite Sam to watch together' 10)
+[void](Wf-Has 'Waiting for Sam to join' 30)
+Wf-Close
+$wfCard = [bool](Wait-Until { (Wf-SamState) -like '*|True' } -Seconds 30 -PollMs 200)
+Open-Nav 'Settings'
+$wfSwitch = Wait-Until { Find-Ui -Name 'Friend inbox' -Id 'FriendInboxSwitch' -OffscreenToo } -Seconds 15 -PollMs 250
+$wfBefore = Wf-SamCount '*took the invite back*'
+if ($wfSwitch) { $wfSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
+Check "watch123 [$wfTag]: the friend inbox turned off with an invite out: the window says the invite was taken back, and why" ([bool]$wfSwitch -and (Wf-Has 'The invite to Sam was taken back: you turned the friend inbox off.' 10)) ''
+Check "watch123 [$wfTag]: and Sam's card goes at once, with the word that it was taken back" ($wfCard -and [bool](Wait-Until { (Wf-SamState) -like 'False|*|False' } -Seconds 10 -PollMs 200) -and [bool](Wait-Until { (Wf-SamCount '*took the invite back*') -gt $wfBefore } -Seconds 10 -PollMs 300)) "Sam had the card: $wfCard; Sam's state: $(Wf-SamState)"
+Start-Sleep -Milliseconds 400
+Shot 'watch-inbox-off-invite-out'

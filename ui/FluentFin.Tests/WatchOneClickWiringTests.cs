@@ -49,6 +49,22 @@ public sealed class WatchOneClickWiringTests
 		Assert.True(presence > flow && inbox > presence, "the flow's close, then friend status's goodbye, then the inbox's");
 	}
 
+	/// <summary>
+	/// 1.23.1: standby has one handler, so its order is one thing: the party ends and the word goes out, then the inbox's
+	/// connection is let go (two handlers ran the inbox's first, and the word never left).
+	/// </summary>
+	[Fact]
+	public void Standby_HasOneHandler_ThatEndsThePartyBeforeTheInboxIsHeld()
+	{
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(App, @"SystemEvents\.PowerModeChanged \+="));
+		Assert.Contains("_ = flow.PowerAsync(e.Mode == Microsoft.Win32.PowerModes.Suspend);", App);
+		Assert.DoesNotContain("FriendInbox.Sleep", App); // (the flow holds the inbox, after its word)
+		var power = Read("FluentFin.Core", "Social", "WatchFlow.cs");
+		power = power[power.IndexOf("public Task PowerAsync(bool sleeps)", StringComparison.Ordinal)..];
+		var (leave, flush, hold) = (power.IndexOf("_session.Leave(SleepText)", StringComparison.Ordinal), power.IndexOf("FlushAsync(SleepWithin", StringComparison.Ordinal), power.IndexOf("_inbox.Hold(FriendInbox.Sleep, sleeps)", StringComparison.Ordinal));
+		Assert.True(leave > 0 && flush > leave && hold > flush, "the party's end, the word sent, then the inbox held");
+	}
+
 	[Fact]
 	public void TheParty_IsGivenTheFriendInboxsRelay_AndTheFlowFollowsThePlayerAndTheSignIn()
 	{
@@ -118,7 +134,107 @@ public sealed class WatchOneClickWiringTests
 		var setter = Regex.Match(code, @"public WatchTogetherViewModel\? ViewModel\s*\{.*?set\s*\{(?<body>.*?)\n\t\t\}\n\t\}", RegexOptions.Singleline);
 		Assert.True(setter.Success);
 		Assert.Contains("value.Close = Hide;", setter.Groups["body"].Value);
-		Assert.Contains("ViewModel.Close = null;", code); // a closed screen is never hidden again by a late Join
+		Assert.Contains("model.Close = null;", code); // a closed screen is never hidden again by a late Join
+		Assert.Contains("Closed += (_, _) => LetGo(_viewModel);", code);
+	}
+
+	/// <summary>
+	/// 1.23 (the memory review, M1 and m1): every opening of Watch together kept the whole screen until Nixie closed. The screen made
+	/// a view model of its own, the service gave it a second, and the first kept its Post and Close (which hold the screen), while
+	/// the app's container kept that first one, a disposable it had made, until exit. The screen makes none; a model replaced or
+	/// closed holds nothing of it; the one shown is made outside the container and disposed whatever the show does. Counted on
+	/// screen by the watch123 job (at most 1 screen and 1 view model alive after its openings).
+	/// </summary>
+	[Fact]
+	public void TheWatchTogetherScreen_IsLetGo_AfterEveryOpening()
+	{
+		var code = Read("FluentFin", "Dialogs", "Views", "WatchTogetherDialog.xaml.cs");
+		Assert.DoesNotContain("GetService<WatchTogetherViewModel>", code);
+		Assert.Contains("private WatchTogetherViewModel? _viewModel;", code);
+		var letGo = code[code.IndexOf("private static void LetGo(WatchTogetherViewModel? model)", StringComparison.Ordinal)..];
+		letGo = letGo[..letGo.IndexOf("\n\t}", StringComparison.Ordinal)];
+		Assert.Contains("model.Post = null;", letGo);
+		Assert.Contains("model.Close = null;", letGo);
+		Assert.Contains("model.Dispose();", letGo);
+		Assert.Contains("LetGo(_viewModel);", Regex.Match(code, @"public WatchTogetherViewModel\? ViewModel\s*\{.*?set\s*\{(?<body>.*?)\n\t\t\}\n\t\}", RegexOptions.Singleline).Groups["body"].Value);
+
+		var commands = Read("FluentFin", "Dialogs", "DialogCommands.cs");
+		Assert.Contains("var vm = App.Make<Core.Social.WatchTogetherViewModel>();", commands);
+		Assert.DoesNotContain("App.GetService<Core.Social.WatchTogetherViewModel>()", commands);
+		Assert.Contains("ActivatorUtilities.CreateInstance<T>(", App);
+		Assert.Matches(@"finally\s*\{\s*vm\.Dispose\(\);", commands);
+
+		// the service's two shows dispose in a finally (DialogShow), never only after a show that returned
+		var service = Read("FluentFin", "Services", "ContentDialogService.cs");
+		Assert.Equal(2, Regex.Matches(service, @"return await DialogShow\.ThenDispose\(viewModel, async \(\) => await dialog\.ShowAsync\(\)\);").Count);
+		Assert.DoesNotContain("d.Dispose();", service);
+	}
+
+	/// <summary>
+	/// 1.23 (the security review's S3): a temporary diary of what scrolls and has the keyboard was written into the Settings page while a
+	/// bug was traced, to a file an environment variable named. Nothing like it ships: neither of its marks is in the app's code.
+	/// </summary>
+	[Fact]
+	public void NoTemporaryDiagnostics_AreInTheAppsCode()
+	{
+		var marks = new[] { "TEMP" + "-DIAG", "NIXIE_SP" + "_DIAG" };
+		var found = new List<string>();
+		foreach (var project in new[] { "FluentFin", "FluentFin.Core", "FluentFin.Plugins", "FluentFin.UI.Core" })
+		{
+			var root = Path.Combine(FlyleafEngineTests.RepoRoot, project);
+			if (!Directory.Exists(root))
+			{
+				continue;
+			}
+
+			foreach (var file in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".xaml", StringComparison.Ordinal)))
+			{
+				var relative = Path.GetRelativePath(root, file);
+				if (relative.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal) || relative.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+				{
+					continue;
+				}
+
+				var text = File.ReadAllText(file);
+				found.AddRange(marks.Where(m => text.Contains(m, StringComparison.Ordinal)).Select(m => $"{project}: {relative}: {m}"));
+			}
+		}
+
+		Assert.Empty(found);
+		Assert.True(Directory.Exists(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Views")), "the scan read the app's code");
+	}
+
+	/// <summary>m1: WinUI shows one dialog at a time and throws for a second: the view model is disposed all the same.</summary>
+	[Fact]
+	public async Task ADialogThatCannotOpen_StillDisposesItsViewModel()
+	{
+		var model = new Disposed();
+		await Assert.ThrowsAsync<InvalidOperationException>(() => FluentFin.Services.DialogShow.ThenDispose<int>(model, () => throw new InvalidOperationException("another dialog is open")));
+		Assert.Equal(1, model.Times);
+
+		var shown = new Disposed();
+		Assert.Equal(7, await FluentFin.Services.DialogShow.ThenDispose(shown, () => Task.FromResult(7)));
+		Assert.Equal(1, shown.Times);
+		Assert.Equal(3, await FluentFin.Services.DialogShow.ThenDispose(new object(), () => Task.FromResult(3))); // nothing to dispose
+	}
+
+	private sealed class Disposed : IDisposable
+	{
+		public int Times { get; private set; }
+
+		public void Dispose() => Times++;
+	}
+
+	/// <summary>m4: a Friends page replaced before it was shown gets no Unloaded: its view model starts listening from Loaded only.</summary>
+	[Fact]
+	public void TheFriendsPage_StartsListening_FromItsLoaded()
+	{
+		var page = Read("FluentFin.Plugins", "Social", "Views", "FriendsPage.xaml.cs");
+		var ctor = page[page.IndexOf("public FriendsPage()", StringComparison.Ordinal)..];
+		ctor = ctor[..ctor.IndexOf("\n\t}", StringComparison.Ordinal)];
+		Assert.Contains("Loaded += (_, _) => ViewModel.Load();", ctor);
+		Assert.DoesNotContain("\n\t\tViewModel.Load();", ctor);
+		Assert.Contains("Unloaded += (_, _) => ViewModel.Leave();", ctor);
 	}
 
 	[Fact]

@@ -32,6 +32,7 @@ $relay = $null; $friends = $null
 $env:PORT = "$port"
 $env:NIXIE_WATCH_PEER = $peer
 $env:NIXIE_INBOX_RELAY = "http://127.0.0.1:$port"
+$env:NIXIE_HARNESS_LEAKS = '1'   # the app counts what is alive at each navigation (step 7b: the screen is let go after every opening)
 try {
     $relay = Start-Process -FilePath (Get-Command node.exe).Source -ArgumentList 'test/runtime.js' -WorkingDirectory (Join-Path $repo 'tools\friend-inbox') -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $Out 'relay.log') -RedirectStandardError (Join-Path $Out 'relay-errors.log')

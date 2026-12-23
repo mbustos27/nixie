@@ -24,7 +24,9 @@ public sealed class WatchTogetherDialogWiringTests
 	[Fact]
 	public void TheModelTheScreenMadeItself_IsLetGoWhenAnotherIsGiven()
 	{
-		Assert.Matches(@"_viewModel\?\.Dispose\(\)", Source);
+		// 1.23: the screen makes none any more; one replaced, and the last one when the screen closes, is let go of entirely (LetGo disposes it)
+		Assert.Matches(@"if \(!ReferenceEquals\(_viewModel, value\)\)\s*\{\s*LetGo\(_viewModel\);", Source);
+		Assert.Matches(@"private static void LetGo\(WatchTogetherViewModel\? model\)[^}]*model\.Dispose\(\);", Source);
 	}
 
 	/// <summary>Review m1 (1.20): closing Nixie mid-party must leave the party, so a punched link sends its goodbye and the friend's player is told at once, not after 45 s.</summary>

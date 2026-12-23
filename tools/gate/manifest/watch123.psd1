@@ -8,7 +8,7 @@
             Id       = 'watch123'
             Class    = 4
             Owner    = 'watch123'
-            What     = 'Watch together in one click: Invite and the friend''s Join are all it takes, through the relay''s room; a friend''s invite is a card with Join and Not now and is never joined by itself; Not now and Leave tell the other side at once; the player has the chip and Leave; the older ways are whole under Connect another way'
+            What     = 'Watch together in one click: Invite and the friend''s Join are all it takes, through the relay''s room; a friend''s invite is a card with Join and Not now and is never joined by itself; Not now and Leave tell the other side at once; the player has the chip and Leave; the older ways are whole under Connect another way; a Join that joins nothing leaves the card with the keyboard on Join, and its going later moves no keyboard; the friend inbox turned off with an invite out takes the invite back, so the friend''s card goes at once; after 10 more openings the screens and their view models are let go (at most 1 alive)'
             Kind     = 'script'
             Script   = 'tools\ui-harness\watchflow\run.ps1'
             Themes   = 'all'

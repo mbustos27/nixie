@@ -649,6 +649,13 @@ public partial class VideoPlayerViewModel
 
 	internal void OnMpvPlayAccepted()
 	{
+		if (_mpvLeaving)
+		{
+			// 1.23: the play's answer came after Back. Leaving did its one cleanup already: started here, the watch party's and friend
+			// status's hooks were never taken back, this view model stayed alive, and friends could go on reading "Watching"
+			return;
+		}
+
 		_mpvPlayAccepted = true;
 		StartWatch(); // Nixie 1.19 (social)
 		StartStatus(); // Nixie 1.23 (friend status)

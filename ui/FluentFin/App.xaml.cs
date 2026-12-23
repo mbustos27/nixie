@@ -52,6 +52,13 @@ public partial class App : Application
 	// App's static initializer early, whose MainWindow needs the host)
 	private Task<(int? Slot, long Ms)>? _deviceSlot;
 
+	/// <summary>
+	/// 1.23: a <typeparamref name="T"/> made with the app's services and NOT kept by the container (which holds every disposable it
+	/// makes until Nixie closes): for a dialog's view model that is made anew for every opening. The caller disposes it.
+	/// </summary>
+	public static T Make<T>()
+		where T : class => Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance<T>(((App)Current).Host.Services);
+
 	public static T GetService<T>()
 		where T : class
 	{

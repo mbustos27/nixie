@@ -120,6 +120,51 @@ public sealed class PageLeak1141Tests
 		}
 	}
 
+	/// <summary>
+	/// 1.23.1: Back keeps the view models of the pages left, and the letter row's handler on one kept the row's whole library page
+	/// (3 library pages alive where the frame keeps 1). The row hears its view model only while it is shown; the pages are counted
+	/// by the gate's page-leak job (library pages at most 2).
+	/// </summary>
+	[Fact]
+	public void TheLetterRow_HearsItsViewModel_OnlyWhileItIsShown()
+	{
+		var row = Source("Controls", "LetterBar.xaml.cs");
+		var ctor = row[row.IndexOf("public LetterBar()", StringComparison.Ordinal)..row.IndexOf("internal ItemsRepeater Repeater", StringComparison.Ordinal)];
+		Assert.Contains("Unloaded += (_, _) =>\n\t\t{\n\t\t\tif (!IsLoaded)", ctor);
+		Assert.Contains("Watch(null);", ctor[ctor.IndexOf("Unloaded += ", StringComparison.Ordinal)..ctor.IndexOf("Loaded += (_, _) =>\n\t\t{\n\t\t\tWatch(ViewModel);", StringComparison.Ordinal)]);
+		// never before its Loaded: a row whose page was replaced before it was shown gets no Unloaded
+		Assert.Contains("Watch(IsLoaded ? newValue : null);", row);
+		// one place adds the handler and the same place takes it back
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(row, @"\.PropertyChanged \+= "));
+		var watch = row[row.IndexOf("private void Watch(LibraryViewModel? vm)", StringComparison.Ordinal)..row.IndexOf("partial void OnViewModelChanged", StringComparison.Ordinal)];
+		Assert.Contains("_watched.PropertyChanged -= ViewModel_PropertyChanged;", watch);
+		Assert.Contains("vm.PropertyChanged += ViewModel_PropertyChanged;", watch);
+		Assert.Contains("library pages {4} (at most 2)", File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "..", "tools", "gate", "checks", "4-page-leak.ps1")));
+	}
+
+	/// <summary>
+	/// 1.23.1: every visit to Settings left its theme tiles alive, and through their view model every view model of that visit
+	/// (the page itself was let go, so the page count said 1). XAML holds the tiles' view model, and its options held the tiles
+	/// by a handler added for good. The tiles hear their options only while shown; the gate's page-leak job counts the view models.
+	/// </summary>
+	[Fact]
+	public void TheThemeTiles_HearTheirOptions_OnlyWhileTheyAreShown()
+	{
+		var tiles = Source("Controls", "ThemePicker.xaml.cs");
+		var ctor = tiles[tiles.IndexOf("public ThemePicker()", StringComparison.Ordinal)..tiles.IndexOf("private ThemePickerViewModel? _heard;", StringComparison.Ordinal)];
+		Assert.Contains("Loaded += (_, _) => Hear(ViewModel);", ctor);
+		Assert.Contains("Unloaded += (_, _) =>\n\t\t{\n\t\t\tif (!IsLoaded)", ctor);
+		Assert.Contains("Hear(null);", ctor);
+		// one place adds the handler, the same place takes it back, and a view model set before the tiles are shown is not heard yet
+		Assert.Single(System.Text.RegularExpressions.Regex.Matches(tiles, @"\.PropertyChanged \+= "));
+		Assert.Contains("option.PropertyChanged -= OnOptionChanged;", tiles);
+		Assert.Contains("picker.Hear(picker.IsLoaded ? e.NewValue as ThemePickerViewModel : null);", tiles);
+
+		var check = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "..", "tools", "gate", "checks", "4-page-leak.ps1"));
+		Assert.Contains("$plModels -le $plModelsMost", check);
+		Assert.Contains("CountLiveModels(frame.Content as Page);", Source("Services", "NavigationService.cs"));
+	}
+
 	private static string Source(params string[] parts) => File.ReadAllText(Path.Combine([FlyleafEngineTests.RepoRoot, "FluentFin", .. parts])).Replace("\r\n", "\n");
 
 	[Theory]
