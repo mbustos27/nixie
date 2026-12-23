@@ -139,7 +139,10 @@ public sealed class PortOpeningSettingTests
 			settings.SetupProperty(x => x.OpenRouterPort, true);
 			var vm = new FluentFin.Core.ViewModels.SettingsViewModel(settings.Object, Moq.Mock.Of<FluentFin.Core.Mpv.IMpvBackend>(), Moq.Mock.Of<FluentFin.Core.Contracts.Services.IJellyfinClient>(), null!);
 			vm.OpenRouterPort = false;
-			for (var i = 0; i < 100 && fake.Calls.Count < 2; i++) { await Task.Delay(20); } // closed off the switch's thread
+			// closed off the switch's thread; and its note of the open port is gone, the last thing the close does (1.23.2: the row
+			// deleted the file itself while the close still was, and one of the two was refused)
+			for (var i = 0; i < 500 && (fake.Calls.Count < 2 || File.Exists(file)); i++) { await Task.Delay(20); }
+			Assert.False(File.Exists(file));
 			Assert.Equal(["open", "close"], fake.Calls);
 			Assert.False(settings.Object.OpenRouterPort);
 		}
