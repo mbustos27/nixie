@@ -86,7 +86,7 @@ public sealed class PlayIdInLogsTests
 	[Fact]
 	public void A_line_of_backslashes_with_no_closing_quote_costs_nothing()
 	{
-		var tail = string.Concat(Enumerable.Repeat(@"\", 28));
+		var tail = new string('\\', 40);
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		foreach (var key in new[] { "playSessionId", "accessToken" })
 		{
