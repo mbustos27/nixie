@@ -59,6 +59,10 @@ public sealed class PageRefreshTests
 		Assert.False(ThemeAnchors.RowsDone(rows: 2, placed: 1, settled: false));
 		Assert.True(ThemeAnchors.RowsDone(rows: 2, placed: 1, settled: true));
 		Assert.True(ThemeAnchors.RowsDone(rows: 2, placed: 2, settled: false));
+		// 1.23.1: no row to place (each at its start) and the keyboard not in the page: nothing is "placed" at the first tick, so
+		// the restore runs until the page has settled, and an R pressed again in that load joins it instead of loading again
+		Assert.False(ThemeAnchors.RowsDone(rows: 0, placed: 0, settled: false));
+		Assert.True(ThemeAnchors.RowsDone(rows: 0, placed: 0, settled: true));
 		// the keyboard's item gone from every list (watched elsewhere, finished on a phone): the Primary at once
 		Assert.True(ThemeAnchors.ItemGone(settled: true, inLists: false));
 		Assert.False(ThemeAnchors.ItemGone(settled: true, inLists: true));

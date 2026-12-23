@@ -352,8 +352,13 @@ public sealed class ThemeAnchors
 	/// Nixie 1.4.0 (bug hunt m1: R with the keyboard on the top bar's tab, its rows' place not found, ran the whole 6 s): with the
 	/// keyboard not in the page, the rows are done when each is placed, or once the page has loaded and settled (a row not
 	/// placed by then is not there: its item gone, or not a row a refresh can find again).
+	/// <para>
+	/// 1.23.1: with no row to place (every row at its start has none: <see cref="AtStart"/>) the restore is done only once the page has
+	/// settled. "0 of 0 placed" ended it at its first tick, 250 ms after R, while the page was still loading, so a second R in that
+	/// load was not joined to it and loaded the page again.
+	/// </para>
 	/// </summary>
-	public static bool RowsDone(int rows, int placed, bool settled) => placed >= rows || settled;
+	public static bool RowsDone(int rows, int placed, bool settled) => settled || (rows > 0 && placed >= rows);
 
 	/// <summary>
 	/// Nixie 1.4.0 (bug hunt m1): whether a refresh's page is still coming in: loading (or not saying), not yet seen loaded by the
