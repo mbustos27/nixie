@@ -390,6 +390,12 @@ class TokenNowhereTest(unittest.TestCase):
                 levels = mpv.get("msg-level") or {}
                 self.assertEqual(("no", "no"), (levels.get("stream"),
                                                 levels.get("ytdl_hook")))
+                # 1.23: and no address is handed to yt-dlp. The player was
+                # made without the hook, and is told to leave every address
+                # alone as well (what an mpv it did not start relies on).
+                self.assertIs(False, mpv.get("ytdl"))
+                self.assertEqual(".", (mpv.get("script-opts") or {}).get(
+                    "ytdl_hook-exclude"))
                 # a seek still lands: the name is not what mpv reads from
                 self.assertTrue((bridge.request(
                     "seek", {"positionTicks": 10 * 10_000_000})

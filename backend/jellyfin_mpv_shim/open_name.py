@@ -26,6 +26,12 @@ Two halves, one rule -- mpv is told a name with no token in it:
   address's query nowhere but to that address, as mpv does. The fetch ends
   with its playback (`OpenName.stop`) and has a time limit in all.
 
+1.23: the name is also without Silo's signed reference (``st``) and the
+token's other spellings (`HIDDEN_KEYS`); a script that has answered once is
+given the name however late a later answer is; the title mpv shows is never
+the address (`title`), which is what is left when no hook is behind the
+load; and no address is handed to yt-dlp (`NO_YTDL`).
+
 What stays possible: a script of the user's own in mpv's config folder can
 read ``stream-open-filename`` (before this it could read ``path``, and
 ``http-header-fields``).
@@ -57,8 +63,29 @@ ACK_WAIT = 0.5
 #: After a failed load mpv's ``ytdl_hook`` hands the same address to
 #: yt-dlp where one is installed, and prints what that answers.
 QUIET = {"stream": "no", "ytdl_hook": "no"}
-#: Query parameters that are the access token (Jellyfin reads both).
-TOKEN_KEYS = frozenset({"apikey", "api_key"})
+#: 1.23: and that hand-over itself is off. yt-dlp would get the address,
+#: token and all, on its command line, where any process of the user's can
+#: read it. An mpv this backend starts gets ``ytdl=no`` (`mpv_options`), so
+#: the hook is not in it at all; one that is already running (the UI's own)
+#: loaded the hook as it started, and is told this script option instead:
+#: the hook's ``exclude`` is a list of Lua patterns, ``.`` matches every
+#: http(s) address, and the hook reads the option again when it changes.
+NO_YTDL = "ytdl_hook-exclude=."
+#: Query parameters that are the access token (Jellyfin reads the first
+#: two), in the other spellings a server or a proxy takes one by: the ones
+#: `bridge_protocol`'s redaction knows. Matched whatever their case.
+TOKEN_KEYS = frozenset({
+    "apikey", "api_key", "access_token", "accesstoken", "x-emby-token",
+    "x-mediabrowser-token", "x-emby-authorization", "authorization",
+    "token", "refresh_token", "x-profile-token"})
+#: 1.23: Silo's signed stream reference, and a signed address's signature.
+#: Not the sign-in token, but whoever reads one off the screen can open the
+#: stream, so a name does not show it either. A sidecar that carries only
+#: one of these is still mpv's to fetch (`carries_token`): the backend asks
+#: a Silo server nothing (`bridge_silo`).
+SIGNED_KEYS = frozenset({"st", "sig", "signature"})
+#: Every parameter a name is shown without.
+HIDDEN_KEYS = TOKEN_KEYS | SIGNED_KEYS
 #: A sidecar larger than this is not ours to hold (text is a few hundred KB).
 SIDECAR_LIMIT = 64 * 1024 * 1024
 #: Connect, and the longest silence while reading: the server answers an
@@ -71,10 +98,11 @@ SIDECAR_TIMEOUT = (10, 600)
 SIDECAR_TOTAL = 900
 
 
-def shown_name(url):
-    """``url`` without its token parameters; ``url`` itself when it has
-    none, or is not an http(s) address. The rest of the query is kept
-    byte for byte, in order."""
+def shown_name(url, keys=HIDDEN_KEYS):
+    """``url`` without its credential parameters (`HIDDEN_KEYS`: the token
+    in every spelling, Silo's ``st``); ``url`` itself when it has none, or
+    is not an http(s) address. The rest of the query is kept byte for
+    byte, in order."""
     if not isinstance(url, str):
         return url
     scheme, sep, _rest = url.partition("://")
@@ -86,7 +114,7 @@ def shown_name(url):
     query, hash_mark, fragment = tail.partition("#")
     kept = [part for part in query.split("&")
             if urllib.parse.unquote(part.partition("=")[0]).lower()
-            not in TOKEN_KEYS]
+            not in keys]
     if len(kept) == len(query.split("&")):
         return url
     out = head + ("?" + "&".join(kept) if kept else "")
@@ -94,7 +122,39 @@ def shown_name(url):
 
 
 def carries_token(url):
-    return shown_name(url) != url
+    """Whether ``url`` carries the sign-in token (`TOKEN_KEYS`): what makes
+    a sidecar the backend's to fetch. A Silo ``st`` alone does not."""
+    return shown_name(url, TOKEN_KEYS) != url
+
+
+def plain_name(url):
+    """A name for ``url`` that says only what the file is called: the last
+    part of an http(s) address's path, with no query, fragment or user
+    part (the host when the path is empty). Anything else is itself."""
+    if not isinstance(url, str):
+        return url
+    scheme, sep, _rest = url.partition("://")
+    if not sep or scheme.lower() not in ("http", "https"):
+        return url
+    try:
+        parts = urllib.parse.urlsplit(url)
+        tail = [part for part in parts.path.split("/") if part]
+        name = urllib.parse.unquote(tail[-1]) if tail else parts.hostname
+    except ValueError:
+        name = None
+    return name or "stream"
+
+
+def title(wanted, url):
+    """1.23: what mpv is told to show as the title of ``url`` (its
+    ``force-media-title``): ``wanted``, or a plain name where there is none
+    or it is an address. Never empty: with no title mpv shows the file's
+    name, and that is the whole address, query and token, whenever the
+    hook is not behind the load (no Lua, a script that did not start)."""
+    if (isinstance(wanted, str) and wanted.strip() and wanted != url
+            and shown_name(wanted) == wanted):
+        return wanted
+    return plain_name(url)
 
 
 def same_file(held, added):
@@ -119,6 +179,7 @@ class OpenName:
         self._lock = threading.Lock()
         self._player = None     # the handle the script was loaded into
         self._loaded = False
+        self._proven = False    # the script has answered on this handle
         self._seq = 0
         self._folder = None
         self._fetches = []      # `SidecarFetch`es in flight
@@ -130,6 +191,7 @@ class OpenName:
         `load_name` answers the real address."""
         with self._lock:
             self._player, self._loaded = player, False
+            self._proven = False
         try:
             player.command("load-script", script_path)
         except Exception:
@@ -143,7 +205,14 @@ class OpenName:
 
     def load_name(self, player, url, read_ack, wait=ACK_WAIT):
         """What to load for ``url``: its name once the script holds the
-        address, else ``url``. ``read_ack()`` reads `ACK` from mpv."""
+        address, else ``url``. ``read_ack()`` reads `ACK` from mpv.
+
+        1.23: a script that has answered before on this mpv is running, and
+        mpv hands a script its messages and its hooks in the order they
+        were made. The message was taken (the command returned), so the
+        address is held before the load's hook runs, however late the
+        answer is: a late answer from such a script loads the name all the
+        same. Only a script that never answered gets the address."""
         name = shown_name(url)
         if name == url:
             return url
@@ -152,22 +221,34 @@ class OpenName:
                 return url
             self._seq += 1
             ident = "%d-%d" % (os.getpid(), self._seq)
+            proven = self._proven
         try:
             player.command("script-message-to", CLIENT, "open-name", ident,
                            name, url)
         except Exception:
             log.info("mpv has no %s script; it is told the address as it is.",
                      CLIENT)
+            with self._lock:
+                if self._player is player:
+                    self._proven = False
             return url
         asked = time.monotonic()
         deadline = asked + wait
         while True:
             try:
                 if read_ack() == ident:
+                    with self._lock:
+                        if self._player is player:
+                            self._proven = True
                     return name
             except Exception:
                 pass    # not set yet, or an mpv without user-data
             if time.monotonic() >= deadline:
+                if proven:
+                    log.info("%s is slow to answer (%d ms); it holds the "
+                             "address already, and mpv is told the name.",
+                             CLIENT, wait * 1000)
+                    return name
                 log.warning("%s did not answer within %d ms; mpv is told "
                             "the address as it is.", CLIENT, wait * 1000)
                 return url
@@ -473,6 +554,17 @@ def quiet(read, write):
     except Exception:
         log.warning("mpv did not take msg-level %s.", sorted(QUIET),
                     exc_info=True)
+        return False
+
+
+def no_ytdl(player):
+    """`NO_YTDL` on ``player``. Appended, so the user's other script
+    options stay. A refusal is logged."""
+    try:
+        player.command("change-list", "script-opts", "append", NO_YTDL)
+        return True
+    except Exception:
+        log.warning("mpv did not take %s.", NO_YTDL, exc_info=True)
         return False
 
 

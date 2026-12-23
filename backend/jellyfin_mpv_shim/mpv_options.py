@@ -667,6 +667,15 @@ def build_mpv_options(osc_style, scripts, ext_mpv, browser_wants_window):
     # Only affects audio-only files — video and music videos are untouched.
     mpv_options["audio_display"] = "no"
 
+    # FluentFin MPV (1.23): no yt-dlp. mpv's ytdl_hook hands an http(s)
+    # address that failed to open to yt-dlp where one is installed, and a
+    # stream's address carries the access token: it would be on another
+    # process's command line. Nothing here plays through yt-dlp (trailers
+    # play in the UI's own page). At construction, because the hook is
+    # loaded as mpv starts; see open_name.NO_YTDL for an mpv that was not
+    # started here.
+    mpv_options["ytdl"] = False
+
     # The output device and exclusive mode are deliberately NOT set here, even
     # though they are plain options. Both are applied live by
     # apply_audio_settings, which runs from _init_mpv before anything can

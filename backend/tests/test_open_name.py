@@ -185,10 +185,65 @@ class ShownNameTest(unittest.TestCase):
                     BASE + "stream", BASE + "stream?apikeys=1&myApiKey=2",
                     "C:/films/a film.mkv", "/films/a?ApiKey=" + TOKEN,
                     "smb://host/a.mkv?ApiKey=" + TOKEN, "", None,
-                    "http://server.invalid/api/v2/stream/s1?st=signed"):
+                    BASE + "stream?stage=1&first=2&best=3&mytoken=4"):
             with self.subTest(url=url):
                 self.assertEqual(url, open_name.shown_name(url))
                 self.assertFalse(open_name.carries_token(url))
+
+    def test_a_silo_signed_reference_is_not_in_the_name(self):
+        """1.23: ``st`` is not the sign-in token, but it opens the stream,
+        and mpv's pages print the name."""
+        silo = "http://server.invalid/api/v2/stream/s1"
+        cases = [
+            (silo + "?st=" + TOKEN, silo),
+            (silo + "/master.m3u8?profile=p1&st=" + TOKEN + "&v=2",
+             silo + "/master.m3u8?profile=p1&v=2"),
+            (silo + "?ST=" + TOKEN + "#t=5", silo + "#t=5"),
+            (silo + "?exp=9&sig=" + TOKEN + "&Signature=" + TOKEN,
+             silo + "?exp=9"),
+        ]
+        for given, wanted in cases:
+            with self.subTest(given=given.replace(TOKEN, "<signed>")):
+                self.assertEqual(wanted, open_name.shown_name(given))
+                # a sidecar with only a signed reference stays mpv's to
+                # fetch: the backend asks a Silo server nothing
+                self.assertFalse(open_name.carries_token(given))
+
+    def test_every_spelling_of_a_credential_goes(self):
+        for key in ("api_key", "ApiKey", "access_token", "AccessToken",
+                    "X-Emby-Token", "x-mediabrowser-token", "token", "Token",
+                    "X-Emby-Authorization", "refresh_token",
+                    "X-Profile-Token", "st", "sig", "signature"):
+            with self.subTest(key=key):
+                url = BASE + "stream?a=1&%s=%s&b=2" % (key, TOKEN)
+                self.assertEqual(BASE + "stream?a=1&b=2",
+                                 open_name.shown_name(url))
+        for key in sorted(open_name.TOKEN_KEYS):
+            self.assertTrue(open_name.carries_token(
+                BASE + "Stream.srt?%s=%s" % (key, TOKEN)), key)
+
+    def test_a_plain_name_and_a_title_never_hold_an_address(self):
+        """1.23: what mpv is told to show when it has no title of its own.
+        Without one it shows the file's name, which is the whole address
+        whenever the hook is not behind the load."""
+        url = BASE + "stream.mkv?static=true&ApiKey=" + TOKEN
+        plain = open_name.plain_name
+        self.assertEqual("stream.mkv", plain(url))
+        self.assertEqual("a film.mkv", plain(
+            "https://user:%s@h.invalid/x/a%%20film.mkv?st=%s#%s"
+            % (TOKEN, TOKEN, TOKEN)))
+        self.assertEqual("h.invalid", plain("http://h.invalid/?st=" + TOKEN))
+        self.assertEqual("h.invalid", plain("http://h.invalid"))
+        for other in ("C:/films/a film.mkv", "av://lavfi:testsrc", "", None):
+            self.assertEqual(other, plain(other))
+        title = open_name.title
+        self.assertEqual("Film 1", title("Film 1", url))
+        self.assertEqual("Re://Zero", title("Re://Zero", url))
+        for missing in (None, "", "   ", url, BASE + "x?st=" + TOKEN):
+            with self.subTest(missing=str(missing).replace(TOKEN, "<t>")):
+                got = title(missing, url)
+                self.assertEqual("stream.mkv", got)
+                self.assertNotIn(TOKEN, got)
 
     def test_same_file(self):
         same = open_name.same_file
@@ -270,6 +325,61 @@ class LoadNameTest(unittest.TestCase):
                 self.assertEqual(self.URL, got)
                 self.assertLess(time.monotonic() - started, 2.0)
 
+    def test_a_script_that_answered_before_gets_the_name_however_late(self):
+        """1.23: a late answer is not a missing script. mpv hands a script
+        its messages and hooks in order, so one that is running holds the
+        address before the load's hook (`MpvNameTest` runs it). Before
+        this, 500 ms without an answer put the address in mpv's name."""
+        player = _Player()
+        names = self.names(player)
+        self.assertEqual(self.NAME, names.load_name(
+            player, self.URL, lambda: player.ack))
+        player.answers = False
+        second = self.URL + "&n=2"
+        self.assertEqual(self.NAME + "&n=2", names.load_name(
+            player, second, lambda: player.ack, wait=0.05))
+        self.assertEqual((self.NAME + "&n=2", second),
+                         player.commands[-1][4:], "the script was told")
+        # a new mpv's script has answered nothing yet
+        again = _Player(answers=False)
+        self.assertTrue(names.attach(again, "open_name.lua"))
+        self.assertEqual(second, names.load_name(
+            again, second, lambda: again.ack, wait=0.05))
+        # and a script that is gone is not trusted on its past
+        player = _Player()
+        names = self.names(player)
+        names.load_name(player, self.URL, lambda: player.ack)
+        player.script = False
+        self.assertEqual(second, names.load_name(
+            player, second, lambda: player.ack, wait=0.05))
+        player.script, player.answers = True, False
+        self.assertEqual(second, names.load_name(
+            player, second, lambda: player.ack, wait=0.05))
+
+    def test_no_address_is_handed_to_yt_dlp(self):
+        player = _Player()
+        self.assertTrue(open_name.no_ytdl(player))
+        self.assertEqual([("change-list", "script-opts", "append",
+                           "ytdl_hook-exclude=.")], player.commands)
+
+        class Refusing(_Player):
+            def command(self, *args):
+                raise RuntimeError("no such option")
+
+        self.assertFalse(open_name.no_ytdl(Refusing()))
+
+    def test_the_player_is_made_without_yt_dlp(self):
+        """``ytdl=no`` at construction, on either backend and whatever the
+        controls: the hook is loaded as mpv starts, or never."""
+        from jellyfin_mpv_shim import mpv_options
+
+        for style in ("mpv", "mpvtk", "default"):
+            for ext_mpv in (True, False):
+                with self.subTest(style=style, ext_mpv=ext_mpv):
+                    built = mpv_options.build_mpv_options(
+                        style, [], ext_mpv, False)
+                    self.assertIs(False, built.get("ytdl"))
+
     def test_a_refused_script_is_not_attached(self):
         class Refusing(_Player):
             def command(self, *args):
@@ -325,6 +435,95 @@ class LoadNameTest(unittest.TestCase):
         pm._read_open_ack = lambda: pm._player.ack
         pm._load_url(self.URL, {})
         self.assertEqual(self.NAME, pm._player.played)
+
+    def start(self, title, script):
+        """`PlayerManager._play_media` up to its load wait, against an mpv
+        whose ``media-title`` is its forced title, else the address it was
+        given (a stream has no title tag). Answers every title it showed
+        from the moment it had the file, and what it was given."""
+        from unittest import mock
+
+        from jellyfin_mpv_shim import player as player_mod
+
+        class Reached(Exception):
+            pass
+
+        class Mpv(_Player):
+            def __init__(self, **kwargs):
+                object.__setattr__(self, "seen", [])
+                object.__setattr__(self, "url", None)
+                object.__setattr__(self, "force_media_title", "")
+                super().__init__(**kwargs)
+
+            def __setattr__(self, name, value):
+                object.__setattr__(self, name, value)
+                if self.url is not None and name == "force_media_title":
+                    self.seen.append(self.force_media_title or self.url)
+
+            def play(self, url):
+                object.__setattr__(self, "url", url)
+                self.seen.append(self.force_media_title or url)
+
+        class Video:
+            is_photo = False
+            client = None
+            item = {"Id": "a" * 32, "Type": "Movie", "MediaType": "Video"}
+            media_source = {"Path": "/media/a.mkv", "MediaStreams": []}
+
+            def get_proper_title(self):
+                return title
+
+        pm = player_mod.PlayerManager.__new__(player_mod.PlayerManager)
+        pm._player = Mpv(script=script, answers=script)
+        pm._lock = threading.RLock()
+        pm._video = None
+        pm.menu = mock.Mock()
+        pm.trickplay = None
+        pm.repeat_mode = "off"
+        pm.fullscreen_disable = True
+        pm._aspect_override = None
+        pm._deinterlace_override = None
+        pm._load_generation = 0
+        pm._load_failed = threading.Event()
+        pm._load_completed = threading.Event()
+        pm._load_cancelled = False
+        pm._failed_playback = None
+        pm._loadfile_index = None
+        pm._names().attach(pm._player, "open_name.lua")
+        pm._read_open_ack = lambda: pm._player.ack
+        for name in ("_ensure_mpv", "resume_colorspace_hint",
+                     "_apply_render_presets", "_notify_load_start",
+                     "_sync_window_geometry"):
+            setattr(pm, name, lambda *args: None)
+        with mock.patch.object(player_mod, "wait_property",
+                               side_effect=Reached()), \
+                self.assertRaises(Reached):
+            pm._play_media(Video(), self.URL, 0)
+        return pm._player.url, pm._player.seen
+
+    def test_without_the_hook_the_title_is_still_never_the_address(self):
+        """1.23, the fallback: no hook behind the load, so mpv holds the
+        address, and it showed it as the title whenever the item gave none
+        (``media-title`` is the file's name then). A plain name instead."""
+        for title, shown in (("Film 1", "Film 1"), ("", "stream"),
+                             (None, "stream"), (self.URL, "stream")):
+            with self.subTest(title=str(title).replace(TOKEN, "<token>")):
+                given, seen = self.start(title, script=False)
+                self.assertEqual(self.URL, given, "the fallback: the address")
+                self.assertEqual([shown], sorted(set(seen)))
+        # and with the hook, the same title over the name
+        given, seen = self.start("", script=True)
+        self.assertEqual(self.NAME, given)
+        self.assertEqual(["stream"], sorted(set(seen)))
+
+    def test_the_dev_load_shows_no_address_either(self):
+        import inspect
+
+        from jellyfin_mpv_shim import bridge
+
+        dev = inspect.getsource(bridge.Bridge.cmd_play_file)
+        self.assertIn("force_media_title = open_name.title(title, url)", dev)
+        self.assertNotIn("title or url", dev)
 
 
 class SidecarTest(unittest.TestCase):
@@ -821,6 +1020,135 @@ class MpvNameTest(unittest.TestCase):
             self.assertNotIn(TOKEN, path)
             self.assertNotIn(TOKEN, json.dumps(headers))
         self.assertNotIn(TOKEN, self.held())
+
+    def test_a_silo_signed_reference_is_not_in_what_mpv_shows(self):
+        """1.23: ``st`` opens the stream, so it is not in the name; mpv
+        still asks the server with it."""
+        self.server.routes["/api/v2/stream/s1"] = (
+            "bytes", self.media["clip.mkv"], "video/x-matroska")
+        name = self.play(self.server_url + "/api/v2/stream/s1?profile=p&st="
+                         + TOKEN)
+        self.assertEqual(self.server_url + "/api/v2/stream/s1?profile=p",
+                         name)
+        self.assertEqual("s1?profile=p", self.read("filename"))
+        self.assertNotIn(TOKEN, self.held())
+        self.assertEqual([], self.server.refused)
+        self.assertTrue(self.server.served)
+
+    def test_a_late_answer_still_opens_the_address(self):
+        """1.23: once the script has answered on this mpv, a load whose
+        answer is never read is still given the name, and mpv still asks
+        the server with the token: the script takes its messages before
+        the hooks made after them. (Before, 500 ms without an answer put
+        the address in mpv's name.)"""
+        self.server.routes["/Videos/i1/stream"] = (
+            "bytes", self.media["clip.mkv"], "video/x-matroska")
+        url = (self.server_url + "/Videos/i1/stream?static=true&ApiKey="
+               + TOKEN)
+        self.play(url)
+        for index in range(8):
+            del self.server.served[:], self.server.refused[:]
+            asked = "%s&n=%d" % (url, index)
+            name = self.names.load_name(self.player, asked, lambda: None,
+                                        wait=0)
+            self.assertEqual(open_name.shown_name(asked), name)
+            self.player.command("loadfile", name)
+            self.assertTrue(_until(
+                lambda: self.server.served or self.server.refused))
+            self.assertEqual([], self.server.refused, "load %d" % index)
+            self.assertNotIn(TOKEN, self.held())
+
+    def bare(self, **options):
+        """An mpv with no script of ours: no Lua, or one that did not
+        start."""
+        player = self.ipc.MPV(
+            start_mpv=True, vo="null", ao="null", config=False, idle=True,
+            terminal=False, network_timeout=5, **options)
+        self.addCleanup(player.terminate)
+        return player
+
+    def test_without_the_script_mpv_shows_a_title_and_no_address(self):
+        """1.23, the fallback: the load is the address (nothing else would
+        open), so what mpv shows as the title must not be it. The player
+        sets `open_name.title` first, and the window's title, the OSC's and
+        the playlist (F8) show that.
+
+        The second half is the measurement of what is left: ``filename``
+        and ``path`` ARE the address there, and no option changes them
+        (only a hook does). The stats page's "File:" line reads
+        ``filename``. The day those two assertions fail, mpv has a way and
+        the fallback can be made whole."""
+        self.server.routes["/Videos/i1/stream"] = (
+            "bytes", self.media["clip.mkv"], "video/x-matroska")
+        url = (self.server_url + "/Videos/i1/stream?static=true&ApiKey="
+               + TOKEN)
+        self.player = self.bare()
+        names = open_name.OpenName()
+        names.attach(self.player, os.path.join(
+            self.folder, "no-such-script.lua"))
+        loaded = names.load_name(
+            self.player, url, lambda: self.read(open_name.ACK), wait=0.2)
+        self.assertEqual(url, loaded, "the fallback: the address")
+        for wanted in ("", None, url):
+            self.player.command("set_property", "force-media-title",
+                                open_name.title(wanted, url))
+            self.player.command("loadfile", loaded)
+            self.assertTrue(_until(
+                lambda: self.read("duration") is not None, 20))
+            self.assertEqual("stream", self.read("media-title"))
+            shown = [self.player.command("expand-text", text) for text in (
+                "${media-title}", "${playlist}",
+                "${?media-title:${media-title} - }Nixie")]
+            self.assertNotIn(TOKEN, json.dumps(shown))
+            self.assertIn("stream - Nixie", shown)
+            self.player.command("stop")
+            self.assertTrue(_until(lambda: self.read("idle-active")))
+        self.player.command("loadfile", loaded)
+        self.assertTrue(_until(lambda: self.read("duration") is not None, 20))
+        self.assertIn(TOKEN, self.read("filename") or "",
+                      "mpv's filename is no longer the address's")
+        self.assertIn(TOKEN, self.read("path") or "")
+
+    def yt_dlp(self, told, **options):
+        """What mpv's ``ytdl_hook`` did with an address that failed to
+        open: its lines in mpv's log."""
+        log_file = os.path.join(tempfile.mkdtemp(dir=self.folder), "mpv.log")
+        player = self.bare(log_file=log_file, **options)
+        if told:
+            self.assertTrue(open_name.no_ytdl(player))
+        player.command("loadfile", "%s/Videos/gone/stream.mkv?ApiKey=%s"
+                       % (self.server_url, TOKEN))
+
+        def text():
+            try:
+                with open(log_file, encoding="utf-8",
+                          errors="replace") as handle:
+                    return handle.read()
+            except OSError:
+                return ""
+
+        self.assertTrue(_until(lambda: "loading failed" in text(), 20),
+                        "the load failed")
+        time.sleep(1.0)     # the hook runs after the failure
+        player.terminate()
+        return [line for line in text().splitlines() if "[ytdl_hook]" in line]
+
+    def test_an_address_that_fails_to_open_goes_to_no_yt_dlp(self):
+        """1.23. The first half is the measurement: left alone, mpv starts
+        yt-dlp with the address on its command line, token and all (where
+        none is installed the start fails, after the try). Neither an mpv
+        made with ``ytdl=no`` (`mpv_options`) nor one that is told
+        `NO_YTDL` while running (the UI's own) tries."""
+        tried = "Starting subprocess"
+        alone = self.yt_dlp(False)
+        self.assertTrue([line for line in alone if tried in line],
+                        "mpv no longer hands a failed address to yt-dlp")
+        self.assertEqual([], self.yt_dlp(False, ytdl=False),
+                         "ytdl=no: the hook is not loaded")
+        told = self.yt_dlp(True)
+        self.assertEqual([], [line for line in told if tried in line])
+        self.assertTrue([line for line in told if "excluded" in line],
+                        "the hook says it left the address alone")
 
     def test_without_the_hook_the_name_alone_is_refused(self):
         """Why the acknowledgement matters: the name is not an address the

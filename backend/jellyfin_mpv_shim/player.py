@@ -1450,6 +1450,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self._names().attach(self._player, get_resource(open_name.SCRIPT))
         open_name.quiet(lambda: self._mpv_option("msg-level"),
                         lambda v: self._mpv_option("msg-level", v))
+        # 1.23: no address goes to yt-dlp. An mpv started here has ytdl=no
+        # (mpv_options); this is for the one that was already running.
+        open_name.no_ytdl(self._player)
 
         # The menu object must survive mpv re-creation (crash recovery,
         # idle-quit): its is_menu_shown state gates idle_quit, and callers
@@ -3525,7 +3528,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 # FluentFin MPV: the title before the file. Without it mpv's
                 # media-title is the url while the file opens (the bar shows
                 # it), and a transcode's url carries ApiKey. Set again below.
-                self._player.force_media_title = video.get_proper_title()
+                # 1.23: never empty (open_name.title): an item with no name
+                # would leave the address as the title.
+                self._player.force_media_title = open_name.title(
+                    video.get_proper_title(), self.url)
                 self._load_url(self.url, self._track_load_options(video))
                 loaded = wait_property(
                     self._player,
@@ -3624,7 +3630,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 and not self._current_is_audio()
                 and not window_embed.active()):
             self._player.fs = True
-        self._player.force_media_title = video.get_proper_title()
+        # FluentFin MPV (1.23): open_name.title, as before the load.
+        self._player.force_media_title = open_name.title(
+            video.get_proper_title(), self.url)
         # A new file is actually playing now; any prior end-of-file is stale,
         # and so is the previous file's last known position (it would
         # otherwise satisfy the near-end finish check for a same-length next

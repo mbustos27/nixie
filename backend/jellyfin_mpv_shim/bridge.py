@@ -52,6 +52,7 @@ from . import bridge_silo  # 1.11 silo (S6)
 from . import cancelled_start  # 1.12.3 logs
 from . import track_choices  # 1.12.3 play
 from . import playback_stalls  # 1.12.3 play (the reopen after a silence)
+from . import open_name  # 1.23: a title is never an address's query
 from .bridge_protocol import (BAD_ARGS, INTERNAL, MPV_FAILED, NOT_CONNECTED,
                               NO_PLAYBACK, UNKNOWN_CMD, WINDOW_LOCKED,
                               AUTH_FAILED, SERVER_UNREACHABLE, BridgeError,
@@ -3600,7 +3601,8 @@ class Bridge:
                 pm._revoke_auth_header()
                 player = pm._player
                 try:
-                    player.force_media_title = title or url
+                    # 1.23: never an address's query (open_name.title)
+                    player.force_media_title = open_name.title(title, url)
                 except Exception:
                     pass
                 player.pause = False

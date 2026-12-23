@@ -26,9 +26,10 @@ key, so none of these can be reached there.
 
 `open_name.py`, `open_name.lua`.
 
-- **The file.** `_load_url` loads the address WITHOUT its token parameters
-  (`shown_name`: `ApiKey` and `api_key`, any case; the rest of the query byte
-  for byte). Before that it hands the real address to `open_name.lua`, whose
+- **The file.** `_load_url` loads the address WITHOUT its credential
+  parameters (`shown_name`, any case: `ApiKey`, `api_key` and the token's
+  other spellings, and from 1.23 Silo's signed reference `st` and a signed
+  address's `sig` / `signature`; the rest of the query byte for byte). Before that it hands the real address to `open_name.lua`, whose
   `on_load` hook writes it to `stream-open-filename`. mpv opens the real
   address; `path`, `filename` and the playlist hold the name. HLS segments
   resolve against the real address.
@@ -38,6 +39,18 @@ key, so none of these can be reached there.
   script that did not start, 500 ms without an answer) the real address is
   loaded, as before 1.22.1: playback never depends on the hook, and a name
   loaded with no hook behind it would be refused by the server (401).
+- **A late answer is not a missing script (1.23).** Once the script has
+  answered on this mpv it is running, and mpv hands a script its messages and
+  its hooks in the order they were made: the address is held before the
+  load's hook runs. So 500 ms without an answer from such a script still
+  loads the name. Only a script that has never answered on this mpv gets
+  the address.
+- **The title is never the address (1.23).** With no title mpv shows the
+  file's name, which is the address when no hook is behind the load. Every
+  load sets `force-media-title` first, to `open_name.title`: the item's
+  title, or where it has none the last part of the address's path with no
+  query (`plain_name`). The window's title, the bar's and the playlist (F8)
+  show that.
 - **A sidecar.** `sub-add` runs no hook. A sidecar whose address carries a
   token is fetched by the backend on a thread of its own and mpv is given the
   file (`<config folder>/sidecars/subtitle-<play>-<index>.<ext>`, emptied at each
@@ -66,18 +79,40 @@ key, so none of these can be reached there.
   `msg-level`, which keeps that line, and whatever yt-dlp answers when mpv
   hands it the failed address, off mpv's terminal and console. The backend's log still gets it
   (redacted): its copy of mpv's messages does not go through `msg-level`.
+- **No address goes to yt-dlp (1.23).** Left alone, mpv's `ytdl_hook` starts
+  yt-dlp with an http(s) address that failed to open as an argument
+  (measured: "Starting subprocess: [yt-dlp, ..."), so the token would be on
+  another process's command line. An mpv the backend starts is made with
+  `ytdl=no` (`mpv_options.build_mpv_options`): the hook is never loaded.
+  An mpv that was already running (the UI's own, attached to) loaded the
+  hook as it started, so `_init_mpv` also appends the script option
+  `ytdl_hook-exclude=.` (`open_name.no_ytdl`), which has the hook leave
+  every http(s) address alone; it reads the option again when it changes.
+  Nothing plays through yt-dlp: a YouTube trailer plays in the UI's own
+  page. What it ends: upstream's `direct_paths` with a `.strm` that names a
+  page only yt-dlp can open (off by default, and no setting of Nixie's
+  turns it on).
 
 ## What it does not cover
 
-- An mpv with no Lua, or older than 0.36, or whose script did not answer:
-  the address is loaded as it is and every page above shows it, as before.
-  The log says so ("it is told the address as it is").
+- An mpv with no Lua, or older than 0.36, or whose script never answered:
+  the address is loaded as it is. `filename` and `path` ARE the address
+  then, and nothing but a hook changes them (measured,
+  `test_without_the_script_mpv_shows_a_title_and_no_address`): the stats
+  page's "File:" line and a right-click on the classic bar's title show it,
+  as before. The title does not (above). The log says so ("it is told the
+  address as it is").
 - `stream-open-filename` and `stream-path` still hold the address. No page of
   mpv's prints them; a script of the user's own in mpv's config folder can
   read them (before, it could read `path` and `http-header-fields`).
-- A Silo stream's signed reference (`st`) is left in the name: it is not the
-  sign-in token, and a Silo plan's sidecars may need the plan's own headers,
-  which a fetch by the backend would not send.
+- A Silo SIDECAR's signed reference (`st`) is still in what mpv holds for
+  that track (the stats page's track page): the stream's is out of the name
+  from 1.23, but a sidecar is not fetched by the backend unless it carries
+  the sign-in token (`carries_token`). The backend asks a Silo server
+  nothing, and a Silo plan's sidecars may need the plan's own headers.
+- A second reader of the playing file that takes the address from
+  `stream-open-filename` only when it is the name plus token parameters
+  must know the same parameters as `shown_name` (`HIDDEN_KEYS`).
 - A sidecar the server takes longer than 600 s of silence to answer, or
   900 s in all, is given up (mpv's own limit was its `network-timeout`).
 - A backend that is killed (not stopped) leaves its sidecar files; the next
