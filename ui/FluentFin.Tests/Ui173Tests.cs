@@ -49,7 +49,8 @@ public sealed class Ui173Tests
 	// tick through UiDispatch.Tick. The rows (EdgeScroller, LeadPanel, CastCard) add no timer; the scan below covers any later
 	[InlineData("Controls/MpvPlayerControls.Bars.cs", "private void SettleBarsLater()\n\t{\n\t\t// 1.7.4 integration (1.7.3's close crash class, the review's m2): nothing once the app is closing or the player has gone.")]
 	[InlineData("Controls/MpvPlayerControls.Bars.cs", "\t\tif (App.IsClosing || !IsLoaded)\n\t\t{\n\t\t\treturn;\n\t\t}\n\n\t\t_barsChangedAt = Environment.TickCount64;")]
-	[InlineData("Controls/MpvPlayerControls.Bars.cs", "_barsSettle.Tick += UiDispatch.Tick(\"the player's bars' settle\", OnBarsSettle);")]
+	// 1.23 (the player page leak): through UiDispatch.WeakTimer, whose tick does nothing once closing and holds the controls weakly
+	[InlineData("Controls/MpvPlayerControls.Bars.cs", "_barsSettle = UiDispatch.WeakTimer(DispatcherQueue, this, \"the player's bars' settle\", static (controls, _) => controls.OnBarsSettle());")]
 	public void TheClose_NothingOfThePlayerPageReadsXamlInTheWindowsTeardown(string file, string guard)
 	{
 		var code = Code([.. file.Split('/')]).Replace("\r\n", "\n", StringComparison.Ordinal);

@@ -10,6 +10,8 @@
 #   find      (1.22.1) the same rounds with a word (PL_WORD, "glass") typed into Find a setting on each visit: the same bounds.
 #             1.22.0 shipped keeping every Settings page (4 after 4 visits, 313 to 462 MB): this job covered it and was not run,
 #             a release built on GitHub leaves the gate out (-NoGate). Run this job on the build PC for every release.
+#   player    (1.23, PL_PARTS=player, the job page-leak-player, on the fake Silo) a film played from Home and left by Back
+#             PL_ROUNDS times: player pages alive at most 1, player view models at most 1 (below)
 # The app's private bytes before and after each part are in the details (not bounded: the pages are).
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\4-page-leak.ps1 (NIXIE_LAYOUT the theme)
 # Dot-sourced by drive.ps1: every name here starts with pl / Pl. ASCII only.
@@ -18,6 +20,7 @@ $plId = if ($env:GATE_ID) { $env:GATE_ID } else { 'page-leak' }
 $plTheme = G2-Theme
 $plRounds = if ($env:PL_ROUNDS) { [int]$env:PL_ROUNDS } else { 6 }
 $plWord = if ($env:PL_WORD) { $env:PL_WORD } else { 'glass' }   # the word typed into Find a setting (the find part)
+$plParts = @("$env:PL_PARTS" -split ',' | Where-Object { $_ })   # empty: clicks, settings, find; player: the player part alone
 
 # the app's last "[leak] live pages" line ("DriveInHomePage 1, SettingsPage 1, ShellPage 1"), or '' when there is none
 function Pl-Live {
@@ -42,6 +45,102 @@ function Pl-WaitLine([string]$Before, [double]$Seconds = 6) {
 
 Start-Sleep -Seconds 2
 if (-not (Pl-Live)) { Check "${plId} [$plTheme]: the app counts its live pages (NIXIE_HARNESS_LEAKS=1, a dev build)" $false 'no "[leak] live pages" line in the log'; return }
+
+# --- player (1.23): a film played from Home and left by Back, PL_ROUNDS times (PL_PARTS=player: this part alone) ---------
+# Until 1.23 every play kept its player page, its view model and the controls' whole tree (7 pages after 6 plays, about 65 MB,
+# 22 threads and 700 handles a play, Drive-in on the fake Silo): the controls' heartbeat, a DispatcherQueueTimer, held its Tick
+# handler and so the controls, their view model, the page's view model and the page. A press on the film's Continue watching
+# entry plays it at once (clicks-resume), the Back key leaves; one play first, uncounted, so what the first play loads (libmpv,
+# the backend) is there before the memory is read; then Settings and Home, so the last page left is let go too. At most 1 player
+# page and 1 player view model ("[leak] live view models: ...", a second line of the same dev build) may be left.
+if ($plParts -contains 'player') {
+    $plStartKinds = if ($env:NIXIE_FAKE_PROFILE -eq 'silo-native') { @('NativeStart', 'NativeProgress') } else { @('Playing', 'Progress') }
+    function Pl-Starts([double]$Since) { @((Invoke-Server '/__harness/summary').reports | Where-Object { $_.t -ge $Since -and $_.kind -in $plStartKinds }).Count }
+    function Pl-Models {
+        $file = Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (-not $file) { return $null }
+        $hit = Select-String -LiteralPath $file.FullName -Pattern '\[leak\] live view models: (.*?)(?: \{[\w.-]+ t\d+\})?$' -ErrorAction SilentlyContinue | Select-Object -Last 1
+        if ($hit) { $hit.Matches[0].Groups[1].Value.Trim() } else { $null }
+    }
+    function Pl-Proc { try { $p = Get-Process -Id ([int]$script:ui.Id) -ErrorAction Stop; [pscustomobject]@{ Mb = [Math]::Round($p.PrivateMemorySize64 / 1MB, 1); Threads = $p.Threads.Count; Handles = $p.HandleCount } } catch { $null } }
+    # a part-watched film's entry in Home's Continue watching row (Classic's and Drive-in's card; Cinematic's and Editorial's Up
+    # next), in view or not: the first one, whichever film it is (a native Silo's row is Silo's own list, a Jellyfin's the
+    # films with a saved spot); a press on it plays it at once
+    function Pl-Entry {
+        $kinds = New-Object System.Windows.Automation.OrCondition(
+            (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)),
+            (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
+        foreach ($list in @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::List))) |
+                Where-Object { try { $_.Cached.Name -in @('Continue watching', 'Up next') } catch { $false } })) {
+            $hit = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $kinds) | Where-Object { try { $_.Current.Name -match ', \d+% watched' } catch { $false } }) | Select-Object -First 1
+            if ($hit) { return $hit }
+        }
+        $null
+    }
+    # the entry, the page scrolled down a step at a time until it is there (rows below a hero are made as they come into view)
+    function Pl-FindEntry {
+        foreach ($step in 0, 25, 50, 75, 100) {
+            [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $step)
+            $at = Wait-Until { Pl-Entry } -Seconds $(if ($step -eq 0) { 15 } else { 3 }) -PollMs 300
+            if ($at) { return $at }
+        }
+        $null
+    }
+    # one play: the entry pressed, the server told it plays, 2 s of it, the Back key, Home again
+    function Pl-Play([int]$Round) {
+        # two saved spots, as another device left them a moment ago (a Jellyfin's row needs them; a hero leaves the newest out
+        # of the row, and the play before made its film the newest); R asks Home again
+        [void](Invoke-Server '/__harness/position' 'POST' @{ id = $plFilm.id; seconds = $plSpot })
+        Start-Sleep -Milliseconds 50
+        [void](Invoke-Server '/__harness/position' 'POST' @{ id = $plLead.id; seconds = [math]::Round($plSpot / 2, 1) })
+        Key 0x52
+        Start-Sleep -Milliseconds 1500
+        $entry = Pl-FindEntry
+        if (-not $entry) { throw "round ${Round}: no part-watched film in Home's Continue watching" }
+        $at = Get-Epoch
+        [void](Invoke-Element $entry)
+        $entry = $null
+        if (-not (Wait-Until { if ((Pl-Starts $at) -gt 0) { $true } } -Seconds 45 -PollMs 400)) { throw "round ${Round}: nothing played within 45 s of the press" }
+        $script:page = 'player'
+        Start-Sleep -Seconds 2
+        Key 0xA6   # the Back key
+        if (-not (Wait-Until { if (-not (Find-Ui -Id 'PlayPauseButton' -OffscreenToo) -and ((Find-Ui -Name 'Continue watching' -Type 'List' -OffscreenToo) -or (Find-Ui -Name 'Up next' -Type 'List' -OffscreenToo))) { $true } } -Seconds 25 -PollMs 300)) { throw "round ${Round}: Back did not show Home" }
+        $script:page = 'home'
+        Start-Sleep -Milliseconds 1500
+    }
+    $plFilm = $fixture.movie
+    $plLead = $fixture.documentary
+    $plSpot = 0.0
+    $plDone = 0; $plWhy = ''; $plP0 = $null
+    try {
+        $plRuntime = [double](Invoke-Server '/__harness/position' 'POST' @{ id = $plFilm.id; seconds = 0 }).runtime_seconds
+        if ($plRuntime -le 60) { throw "the fake names no film to play (runtime $plRuntime s)" }
+        $plSpot = [math]::Round(0.3 * $plRuntime, 1)
+        Pl-Play 0
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect()   # the driver's own references to the app's elements
+        $plP0 = Pl-Proc
+        for ($i = 1; $i -le $plRounds; $i++) { Pl-Play $i; $plDone = $i }
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect()
+        Open-Nav 'Settings'; $script:page = 'nav:Settings'
+        if (-not (Wait-Ui -Id 'FindBox' -Seconds 15)) { throw 'Settings did not show after the plays' }
+        Start-Sleep -Seconds 1
+        Open-Nav 'Home'; $script:page = 'home'
+        if (-not (Wait-Until { if (-not (Find-Ui -Id 'FindBox')) { $true } } -Seconds 15 -PollMs 250)) { throw 'Home did not show after the plays' }
+    } catch { $plWhy = " (stopped: $($_.Exception.Message))"; Shot "page-leak-player-stopped" }
+    Start-Sleep -Seconds 2
+    $plLine = Pl-Live
+    $plModels = Pl-Models
+    $plPages = Pl-Count $plLine 'VideoPlayerPage'
+    $plVms = if ($null -eq $plModels) { $null } else { Pl-Count $plModels 'VideoPlayerViewModel' }
+    $plP1 = Pl-Proc
+    $plPer = if ($plP0 -and $plP1 -and $plDone -gt 0) { [Math]::Round(($plP1.Mb - $plP0.Mb) / $plDone, 1) } else { $null }
+    $plOk = [bool]($plDone -eq $plRounds -and $plLine -and $plPages -le 1 -and $null -ne $plVms -and $plVms -le 1)
+    Check "${plId} [$plTheme, player]: after $plRounds plays from Home, each left by Back, the player pages and their view models are let go" $plOk (
+        "{0} of {1} plays{2}; player pages alive {3} (at most 1), player view models {4} (at most 1); private bytes {5} MB after the first play, {6} MB after the last ({7} MB a play); threads {8} to {9}, handles {10} to {11}; the app's lines: {12} | {13}" -f
+        $plDone, $plRounds, $plWhy, $plPages, $(if ($null -eq $plVms) { 'not counted (no "[leak] live view models" line: an older build)' } else { $plVms }),
+        $(if ($plP0) { $plP0.Mb }), $(if ($plP1) { $plP1.Mb }), $plPer, $(if ($plP0) { $plP0.Threads }), $(if ($plP1) { $plP1.Threads }), $(if ($plP0) { $plP0.Handles }), $(if ($plP1) { $plP1.Handles }), $plLine, $plModels)
+    return
+}
 
 # --- clicks: Movies, then Home, on the top bar ------------------------------------------------------------------------
 $plDone = 0

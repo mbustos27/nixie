@@ -76,6 +76,20 @@ public static class UiDispatch
 	}
 
 	/// <summary>
+	/// Nixie 1.23 (the player page leak): a timer for <paramref name="owner"/> to keep in a field, its Tick already
+	/// <see cref="WeakTick{T}(T, string, Action{T, DispatcherQueueTimer})"/>'s. Made once (<c>_timer ??= UiDispatch.WeakTimer(...)</c>), so
+	/// no handler is added twice and none is the owner's own method: <c>timer.Tick += OnTick</c> kept every player page that was
+	/// ever played (the controls' heartbeat held the controls, their view model, the page's view model and the page).
+	/// </summary>
+	public static DispatcherQueueTimer WeakTimer<T>(DispatcherQueue queue, T owner, string what, Action<T, DispatcherQueueTimer> tick)
+		where T : class
+	{
+		var timer = queue.CreateTimer();
+		timer.Tick += UiDispatch.WeakTick(owner, what, tick); // named in full: Ui173Tests reads every Tick site's handler
+		return timer;
+	}
+
+	/// <summary>
 	/// Nixie 1.7.5 (fx3; 1.7.3's close crash, for what a frame drives rather than a timer): a handler of
 	/// <c>CompositionTarget.Rendering</c> or of a storyboard's <c>Completed</c> that does nothing once the app is closing and
 	/// never throws (<see cref="Run"/>). A fade of Home's heroes that ends in the window's teardown set XAML there, which

@@ -114,29 +114,34 @@ public sealed partial class SubtitleToolsPanel : UserControl
 	private void TakeKeyboard(bool move = false)
 	{
 		_taking?.Stop();
-		var left = 12;
-		var had = false;
-		var moved = !move;
-		var timer = _taking = DispatcherQueue.CreateTimer();
-		timer.Interval = TimeSpan.FromMilliseconds(50);
-		timer.Tick += (_, _) =>
-		{
-			if (App.IsClosing || Controls is not { IsSubtitleToolsOpen: true } controls || XamlRoot is null || --left < 0)
-			{
-				timer.Stop();
-				return;
-			}
+		(_takingLeft, _takingHad, _takingMoved) = (12, false, !move);
+		// Nixie 1.23 (the player page leak): one timer, holding the panel weakly. A timer made per call with a lambda of the panel's
+		// kept the panel, and through its controls the player page, once the subtitle tools had been opened
+		_taking ??= FluentFin.Services.UiDispatch.WeakTimer(DispatcherQueue, this, "the subtitle tools' keyboard", static (panel, timer) => panel.OnTakingTick(timer));
+		_taking.Interval = TimeSpan.FromMilliseconds(50);
+		_taking.Start();
+	}
 
-			if (moved && KeyboardInside())
-			{
-				had = true;
-			}
-			else if (!moved || !had || FocusManager.GetFocusedElement(XamlRoot) is null or MpvPlayerControls or Button { Name: "TracksButton" })
-			{
-				moved = First(controls).Focus(FocusState.Programmatic) || moved;
-			}
-		};
-		timer.Start();
+	private int _takingLeft;
+	private bool _takingHad;
+	private bool _takingMoved;
+
+	private void OnTakingTick(DispatcherQueueTimer timer)
+	{
+		if (App.IsClosing || Controls is not { IsSubtitleToolsOpen: true } controls || XamlRoot is null || --_takingLeft < 0)
+		{
+			timer.Stop();
+			return;
+		}
+
+		if (_takingMoved && KeyboardInside())
+		{
+			_takingHad = true;
+		}
+		else if (!_takingMoved || !_takingHad || FocusManager.GetFocusedElement(XamlRoot) is null or MpvPlayerControls or Button { Name: "TracksButton" })
+		{
+			_takingMoved = First(controls).Focus(FocusState.Programmatic) || _takingMoved;
+		}
 	}
 
 	/// <summary>Search when "Find subtitles" opened the panel, or there is no subtitle to sync; "I hear it" otherwise.</summary>

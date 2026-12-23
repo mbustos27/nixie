@@ -939,6 +939,16 @@ public class NavigationService : INavigationService
 
 	private void CountLivePages(Page? shown) => _logger?.LogInformation("[leak] live pages: {Pages}", CountLive(SeenPages, shown));
 
+	/// <summary>Nixie 1.23 (the player page leak): the view models of the pages shown, as <see cref="SeenPages"/> (a page's view model can outlive it).</summary>
+	private static readonly List<WeakReference<object>> SeenViewModels = [];
+
+	/// <summary>
+	/// Nixie 1.23: the pages' view models still alive, by type, after the same full collection ("HomeViewModel 1, VideoPlayerViewModel 1"):
+	/// a second line, so every reader of the pages' line reads what it did. Each play kept its player page and its view model
+	/// (tools\gate\checks\4-page-leak.ps1, the player part).
+	/// </summary>
+	private void CountLiveViewModels(object? shown) => _logger?.LogInformation("[leak] live view models: {ViewModels}", CountLive(SeenViewModels, shown));
+
 	/// <summary>
 	/// Nixie 1.7.5; 1.8.1 (BH-175-q1): what the leak line says after a navigation that shows <paramref name="shown"/>: it is noted
 	/// (once, however often it is shown: <see cref="NoteSeen"/>), a full collection runs, and the pages still alive are counted
@@ -966,6 +976,7 @@ public class NavigationService : INavigationService
 			if (CountsLivePages)
 			{
 				CountLivePages(frame.Content as Page);
+				CountLiveViewModels(frame.GetPageViewModel());
 			}
 
 			Arrived(e.Parameter);

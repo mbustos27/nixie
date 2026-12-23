@@ -120,6 +120,79 @@ public sealed class PageLeak1141Tests
 		}
 	}
 
+	/// <summary>
+	/// 1.23: every play kept its player page, its view model and the controls' whole tree (7 pages after 6 plays, about 65 MB, 22
+	/// threads and 700 handles a play). The heap named one holder outside the page's own tree: a <see cref="DispatcherQueueTimer"/>'s
+	/// Tick (the controls' heartbeat, <c>_tick.Tick += OnTick</c>, there since the controls were written), which held the controls,
+	/// their view model, the page's view model and the page. Every timer of the player page and of what is on it is now
+	/// <see cref="UiDispatch.WeakTimer{T}"/>'s: made once, its Tick holding the owner weakly. The pages themselves are counted by the
+	/// gate's page-leak-player job (tools\gate\checks\4-page-leak.ps1, PL_PARTS=player).
+	/// </summary>
+	[Theory]
+	[InlineData(1, "Controls", "MpvPlayerControls.xaml.cs")]
+	[InlineData(1, "Controls", "MpvPlayerControls.Bars.cs")]
+	[InlineData(0, "Controls", "MpvPlayerControls.Fold.cs")]
+	[InlineData(0, "Controls", "MpvPlayerControls.Mini.cs")]
+	[InlineData(0, "Controls", "MpvPlayerControls.Skip.cs")]
+	[InlineData(0, "Controls", "MpvPlayerControls.StillWatching.cs")]
+	[InlineData(1, "Controls", "PlaybackStatsPanel.xaml.cs")]
+	[InlineData(1, "Controls", "SubtitleToolsPanel.xaml.cs")]
+	[InlineData(0, "Controls", "StillWatchingPrompt.xaml.cs")]
+	[InlineData(1, "Views", "VideoPlayerPage.xaml.cs")]
+	[InlineData(5, "Views", "VideoPlayerPage.MiniPlayer.cs")]
+	[InlineData(0, "Views", "VideoPlayerPage.Frames.cs")]
+	public void ThePlayerPage_AndWhatIsOnIt_KeepNoTimerThatHoldsThem(int timers, params string[] path)
+	{
+		var code = Source(path);
+		// no Tick handler of the owner's own (a method or a lambda: either holds it), and no timer made bare
+		Assert.DoesNotContain(".Tick +=", code);
+		Assert.DoesNotContain("CreateTimer()", code);
+		Assert.DoesNotContain("new DispatcherTimer", code);
+		var made = System.Text.RegularExpressions.Regex.Matches(code, @"(_\w+) (?:\?\?)?= (?:FluentFin\.Services\.)?UiDispatch\.WeakTimer\(DispatcherQueue, this, ""[^""]+"", static \(");
+		Assert.Equal(timers, made.Count);
+		// each in its own field, made once
+		Assert.Equal(timers, made.Select(m => m.Groups[1].Value).Distinct().Count());
+	}
+
+	[Fact]
+	public void AWeakTimer_IsATimerWhoseTickIsWeakTicks()
+	{
+		var code = Source("Services", "UiDispatch.cs");
+		var at = code.IndexOf("public static DispatcherQueueTimer WeakTimer<T>(", StringComparison.Ordinal);
+		Assert.True(at > 0, "UiDispatch.WeakTimer is gone");
+		var body = code[at..code.IndexOf("\n\t}", at, StringComparison.Ordinal)];
+		Assert.Contains("timer.Tick += UiDispatch.WeakTick(owner, what, tick);", body);
+	}
+
+	[Fact]
+	public void TheLeakLines_CountThePagesViewModelsToo_AndTheGatePlaysAndLeaves()
+	{
+		var navigation = Source("Services", "NavigationService.cs");
+		Assert.Contains("CountLiveViewModels(frame.GetPageViewModel());", navigation);
+		Assert.Contains("_logger?.LogInformation(\"[leak] live view models: {ViewModels}\", CountLive(SeenViewModels, shown));", navigation);
+		// the same counter as the pages' line: a view model shown once counts once, and one let go counts no more
+		var seen = new List<WeakReference<object>>();
+		var kept = new Owner();
+		Assert.Equal("Owner 1", NavigationService.CountLive<object>(seen, kept));
+		Assert.Equal("Owner 1", NavigationService.CountLive<object>(seen, kept));
+		MakeAndCount(seen);
+		Assert.Equal("Owner 1", NavigationService.CountLive<object>(seen, null));
+		GC.KeepAlive(kept);
+
+		var job = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("tools", "gate", "manifest", "leak1141.psd1")));
+		var player = job[job.IndexOf("Id       = 'page-leak-player'", StringComparison.Ordinal)..];
+		Assert.Contains("PL_PARTS = 'player'", player);
+		Assert.Contains("PL_ROUNDS = '6'", player);
+		Assert.Contains("NIXIE_FAKE_PROFILE = 'silo-native'", player);
+		Assert.Contains("Themes   = @('Classic', 'DriveIn')", player);
+		var check = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("tools", "gate", "checks", "4-page-leak.ps1")));
+		Assert.Contains("$plPages -le 1 -and $null -ne $plVms -and $plVms -le 1", check);
+	}
+
+	// a view model shown and let go (never on the caller's stack)
+	[MethodImpl(MethodImplOptions.NoInlining)]
+	private static void MakeAndCount(List<WeakReference<object>> seen) => Assert.Equal("Owner 2", NavigationService.CountLive<object>(seen, new Owner()));
+
 	private static string Source(params string[] parts) => File.ReadAllText(Path.Combine([FlyleafEngineTests.RepoRoot, "FluentFin", .. parts])).Replace("\r\n", "\n");
 
 	[Theory]

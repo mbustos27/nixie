@@ -21,4 +21,23 @@
         Minutes  = 12
         Fails173 = 'revert-run on wip/1141-fix 001a1766 (a Debug build of it, Drive-in, 2026-12-10): Home pages alive 7 after 6 click rounds (private bytes 351 to 621 MB), Settings pages 6 after 6 rounds (621 to 919 MB)'
     }
+    # 1.23: every play kept its player page (the controls' heartbeat timer held them). No job played anything while it counted.
+    @{
+        Id       = 'page-leak-player'
+        Class    = 4
+        Owner    = 'leak1141'
+        What     = 'On a native Silo server: a film played from Home''s Continue watching entry and left by the Back key 6 times (after one play that is not counted), then Settings and Home: the app''s live pages after a full collection hold at most 1 player page and at most 1 player view model (each play no longer keeps its page, its controls and their view models)'
+        Kind     = 'then'
+        Before   = 'tools\gate\checks\2-silo111-add.ps1'
+        Then     = 'tools\gate\checks\4-page-leak.ps1'
+        Steps    = 'wait:1'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO_MODE = 'password'; NIXIE_HARNESS_LEAKS = '1'; PL_ROUNDS = '6'; PL_PARTS = 'player' }
+        Themes   = @('Classic', 'DriveIn')   # one player page in every theme; these two dress it least and most
+        Sizes    = 'none'
+        Dev      = $true   # a release build never reads NIXIE_HARNESS_LEAKS
+        Minutes  = 8
+        Fails173 = 'this check on wip/123-social 2649fb94, before the fix (a Debug build of it, the fake Silo, 2026-12-23): player pages alive 7 after 6 plays in Drive-in (private bytes 556 to 846 MB, threads 148 to 241, handles 5595 to 9231) and 7 in Classic (579 to 837 MB)'
+    }
 ) }
