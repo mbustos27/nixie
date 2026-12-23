@@ -8,7 +8,7 @@ namespace FluentFin.Services;
 /// that subscribes and calls the handler through its <c>Send</c>. The window's thread has WinUI's context, whose <c>Send</c> is
 /// not supported: it throws, SystemEvents drops the exception, and a handler subscribed on the window's thread was never called
 /// (Watch together's standby step and the player's frame release never ran on a real standby). A handler given to
-/// <see cref="Listen"/> is subscribed from a thread with no context, so SystemEvents calls it directly, on the thread its own
+/// <see cref="Listen"/> is subscribed with no context, so SystemEvents calls it directly, on the thread its own
 /// window lives on. It is never the window's thread by contract: what touches the screen is posted there by the handler.
 /// </summary>
 internal static class PowerEvents
@@ -17,22 +17,8 @@ internal static class PowerEvents
 	public static PowerModeChangedEventHandler Listen(Action<PowerModes> handler)
 	{
 		PowerModeChangedEventHandler heard = (_, e) => handler(e.Mode);
-
-		// a pool thread: no context to keep, and no apartment of the window's, so SystemEvents' window gets a thread of its own
-		// when this is its first use
-		Task.Run(() =>
-		{
-			var kept = SynchronizationContext.Current;
-			SynchronizationContext.SetSynchronizationContext(null);
-			try
-			{
-				SystemEvents.PowerModeChanged += heard;
-			}
-			finally
-			{
-				SynchronizationContext.SetSynchronizationContext(kept);
-			}
-		}).GetAwaiter().GetResult();
+		_ = s_ownThread.Value;
+		WithNoContext(() => SystemEvents.PowerModeChanged += heard);
 		return heard;
 	}
 
@@ -41,7 +27,35 @@ internal static class PowerEvents
 	{
 		if (heard is not null)
 		{
-			SystemEvents.PowerModeChanged -= heard;
+			WithNoContext(() => SystemEvents.PowerModeChanged -= heard);
+		}
+	}
+
+	/// <summary>
+	/// Once in the app's life, before the first subscription: SystemEvents makes its window on the thread of its first subscriber when
+	/// that thread is a window's own (an STA), and would then call every handler there. A first subscriber from a pool thread gives it a
+	/// thread of its own; it stays subscribed, so that window stays. Every later subscription is made where it is asked for, with no
+	/// wait on another thread (a player page subscribes each time it opens).
+	/// </summary>
+	private static readonly Lazy<PowerModeChangedEventHandler> s_ownThread = new(() => Task.Run(() =>
+	{
+		PowerModeChangedEventHandler first = (_, _) => { };
+		WithNoContext(() => SystemEvents.PowerModeChanged += first);
+		return first;
+	}).GetAwaiter().GetResult());
+
+	/// <summary>SystemEvents keeps the context it finds at the subscription: none, so it calls the handler directly.</summary>
+	private static void WithNoContext(Action change)
+	{
+		var kept = SynchronizationContext.Current;
+		SynchronizationContext.SetSynchronizationContext(null);
+		try
+		{
+			change();
+		}
+		finally
+		{
+			SynchronizationContext.SetSynchronizationContext(kept);
 		}
 	}
 

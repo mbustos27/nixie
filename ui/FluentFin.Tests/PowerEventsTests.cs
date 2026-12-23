@@ -150,6 +150,14 @@ public sealed partial class PowerEventsTests
 	{
 		var app = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "App.xaml.cs"));
 		Assert.Contains("_ = PowerEvents.Listen(mode =>", app);
+		// 1.23.2: and the wake is heard by Windows' other word too (it also comes when the PC woke with nobody at it)
+		Assert.Contains("PowerManager.SystemSuspendStatusChanged += (_, _) =>", app);
+		Assert.Contains("SystemSuspendStatus.AutoResume or Microsoft.Windows.System.Power.SystemSuspendStatus.ManualResume)", app);
+		Assert.Contains("_ = flow.Power(sleeps: false);", app);
+		// a subscription waits on no other thread after the app's first (a player page subscribes each time it opens)
+		var events = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Services", "PowerEvents.cs"));
+		Assert.Equal(1, Regex.Matches(events, @"Task\.Run\(").Count);
+		Assert.Contains("_ = s_ownThread.Value;", events);
 		var frames = File.ReadAllText(Path.Combine(FlyleafEngineTests.RepoRoot, "FluentFin", "Views", "VideoPlayerPage.Frames.cs")).Replace("\r\n", "\n");
 		Assert.Contains("_framesPower = PowerEvents.Listen(OnFramesPowerModeChanged);", frames);
 		Assert.Contains("PowerEvents.Stop(_framesPower);", frames);
