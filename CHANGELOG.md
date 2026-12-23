@@ -1,5 +1,73 @@
 # Changelog
 
+## 1.23.1 - 2026-12-23
+
+Play starts without freezing the window, Drive-in has an Up next board in the player, Play on a show starts the episode that is
+really next, and the player no longer passes your sign-in on when a server redirects a video.
+
+- **Play**
+  - Pressing Play on Home no longer freezes the window. The first Play after starting Nixie held it for 1.3 to 1.6 seconds before, and
+    for about a quarter of a second now (0.20 to 0.26 seconds in our test: the build PC, a test server, a development build).
+  - The player gets ready when you are about to play: rest the pointer on a Play button or a Continue watching card, or move the
+    keyboard to one, and it starts ahead. If you don't play, it is shut down again after a minute.
+- **Up next**
+  - Drive-in: near the end of an episode a marquee board stands over the prompt, with UP NEXT, the next episode's name, and the seconds
+    in nixie tubes. While the video is paused the count holds and the board says so. The boards are larger on a large window.
+  - **Play** on a show or a season now names, resumes and queues the same episode, in all four themes. Before, a show with episode 3
+    under way could say "Play S1 E1" beside episode 3's time left, and play episode 1. The cases:
+    - an episode under way is resumed, wherever it is in the season ("Resume S1 E5");
+    - when the episode you played last is finished, Play names the first one after it that isn't;
+    - an episode you had watched and started again is resumed;
+    - on Silo, Play follows the episode Silo names as next, unless that one is finished;
+    - "Play from the start" starts at the beginning.
+  - In a SyncPlay group, and with Play on another device, the episode you picked is the one that plays. The group could be sent the
+    show's episode under way instead.
+  - A film that is next in a queue is announced as "Up next", not "Next episode".
+- **Memory**
+  - Tidying up memory no longer holds the window while you use Nixie. While you are there it is a light pass in the background; the
+    full one waits until nobody has used Nixie for a minute. When it doesn't get Nixie under the limit, the next one waits longer,
+    up to ten minutes, instead of running every minute.
+  - A gamepad counts as someone being there. Before, only the keyboard and the mouse did, so the full tidy-up ran while you moved
+    around with a gamepad.
+  - Editorial no longer keeps a library page for each title you open or each time you scroll a library to its end (there since
+    1.3.0). In our test, 6 rounds kept 6 pages and about 300 MB before, and 1 page now.
+- **Security**
+  - The player no longer sends your sign-in to another address when a server redirects a video there. The limit: your sign-in now
+    travels in the video's own address, as it already did for a converted video. A server, or a login page in front of it, that copies
+    that whole address into its redirect still passes it on, and no player can prevent that.
+  - Nixie's own seek-bar previews open the address the player opens, so they keep working with this change.
+- **Fixes**
+  - After pressing R on Home, the Continue watching row starts at its first card, with the newest titles leading. It could be drawn
+    several cards along, in 1.22.0 too.
+  - Silo: Home is asked to reload once after a burst of library changes, not for each one, and a change that came right after a
+    reload is no longer missed.
+  - Silo: a show with no saved audio choice no longer puts four error lines in the log at Play.
+  - Pressing Play on a show reads its episodes once, not twice.
+  - Watch together: the PC going to sleep at the instant an invite was being made could, by our reading of the code, leave Nixie
+    stuck. Not seen happening; the order is fixed.
+  - A switch our tests use to count pages in memory is ignored by a release build.
+
+**Checked:** 11,584 Core tests and 2,888 app tests passed, 0 failed. 961 of the player's bridge, window, token and sign-in tests passed.
+Off-screen against test servers and a copy of the relay on the build PC: Up next in Classic and Drive-in, on a test Jellyfin and a
+test Silo; Play's start in all four themes (Back during a start failed in Drive-in, see below);
+the player's controls and the countdown in Classic and Drive-in; R on Home in all four
+themes; memory after six visits, six plays and six countdowns (Classic, Editorial, Drive-in) and six library rounds (all four
+themes); seek-bar previews; Friends, Watch together, the friend inbox and Settings.
+
+**Not checked:** real servers, a real gamepad, how long Play takes in a release build, and what a real Silo names as next when an episode
+was left behind. The redirect change was not run against a real Silo server: there, a direct play through Silo's Jellyfin-compatible
+sign-in now carries the play's own id in its address in place of the sign-in header. Two real PCs, the live relay, Narrator by ear
+and 150% scaling, as in 1.23.0. The full basics gate was not run.
+
+**Known, not fixed:** memory still rises a little with every Settings visit (about 2 to 3 MB after the first few) and every play
+(about 8 to 10 MB). Both are outside the .NET heap, and the cause is not found. The first Play after starting Nixie still holds the
+window for about a quarter of a second. In Drive-in, Back pressed in the first moment of a Play can leave the keyboard in the
+Search box instead of on Play: our test of it failed in 3 of 4 runs there.
+An episode resumed more than ten seconds into its marked credits moves on to the next
+episode at once; found in this release's tests, and there before it. On Silo, a subtitle's signed address can still show on mpv's
+own stats page. The known issues of 1.22.0 still stand, except the token on mpv's pages and the sign-in sent along with a
+redirect. There is no matching TV release yet.
+
 ## 1.23.0 - 2026-12-23
 
 Friends you can see online, Watch together in one click, a tidier Settings, and less memory used.
