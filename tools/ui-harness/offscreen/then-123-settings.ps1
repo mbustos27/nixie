@@ -6,7 +6,8 @@
 #   rows     a row the page gets late: a seeded skip rule's show and the test user's name typed, each row's own button is on screen.
 #   reach    Tab from Find a setting goes through every control with a name; Home's four switches come after Glass's group and before
 #            Collections; nothing is skipped (a stop with no name fails).
-#   fit      at 1280x800 and at 900x600, Tab goes down the whole page: every control it lands on is in view and whole (nothing cut at
+#   fit      the window sized to 1280x800 and then to 900x600 (a walk fails if the window is not the size it is named for), Tab goes
+#            down the whole page: every control it lands on is in view and whole (nothing cut at
 #            a side or left under the window's edge), with a picture at fourteen of them.
 #   open     every list on the page opened, at 900x600: Tab reaches what is inside, each stop named, in view and whole.
 #   SP_PARTS=groups,find,reach,fit,open picks parts. run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\ui-harness\offscreen\then-123-settings.ps1
@@ -193,6 +194,15 @@ function Sp-Walk([string]$Label, [string[]]$Pictures) {
     # from wherever the page is scrolled to: the box is found out of view too, and the keyboard going to it brings it back
     [void][OffscreenUi]::SetFocus((Find-Ui -Name 'Find a setting' -Type 'Edit' -OffscreenToo)); Start-Sleep -Milliseconds 900
     $stops = New-Object System.Collections.ArrayList
+    # the review's M2: a walk named for a size is made at that size, or it fails (the "1280x800" walk ran in the window as it
+    # opened, 1936x1048, in every run before)
+    if ($Label -match '(\d+)x(\d+)$') {
+        $at = New-Object OffscreenUi+RECT; [void][OffscreenUi]::GetWindowRect($script:hwnd, [ref]$at)
+        $is = '{0}x{1}' -f ($at.R - $at.L), ($at.B - $at.T)
+        $right = [Math]::Abs(($at.R - $at.L) - [int]$Matches[1]) -le 2 -and [Math]::Abs(($at.B - $at.T) - [int]$Matches[2]) -le 2
+        Sp-Check 'fit' "the window is $($Matches[1])x$($Matches[2]) for the walk named so" $right "the window is $is"
+        if (-not $right) { return , $stops }
+    }
     $last = ''; $same = 0; $n = 0
     for ($i = 0; $i -lt 220; $i++) {
         Key 0x09; Start-Sleep -Milliseconds 160
@@ -226,6 +236,7 @@ $spPictures = @('Glass', "Include shows I'm rewatching", 'Tidy collection names'
     'Hide the mouse pointer with the controls', 'Next episode countdown', 'Enter a code for Quick Connect', 'Memory limit', 'mpv backend', 'Contribute')
 
 if ($spOnly -contains 'reach') {
+    [void](G2-Size '1280x800')
     $spStops = Sp-Walk '1280x800' $spPictures
     $spNames = @($spStops | ForEach-Object { "$($_.name)" })
     $spUnnamed = @($spStops | Where-Object { -not $_.name })
