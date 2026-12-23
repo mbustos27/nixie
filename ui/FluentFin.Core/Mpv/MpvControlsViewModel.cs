@@ -603,7 +603,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		UpdateSkip();
 		_isEpisode = item.Type == "Episode";
-		// Nixie 1.24: the Next prompt's words follow what plays ("Next episode", or "Up next" for a film in a queue)
+		// Nixie 1.23.1: the Next prompt's words follow what plays ("Next episode", or "Up next" for a film in a queue)
 		OnPropertyChanged(nameof(PlaysEpisode));
 		OnPropertyChanged(nameof(NextPromptWords));
 		OnPropertyChanged(nameof(NextPromptText));
@@ -630,6 +630,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_creditsStarts = [];
 		NextItemTitle = null;
 		_backendPosition = 0;
+		_countdownFrom = null; // 1.23.2: this item's own countdown, from where its playback comes into it
+		_countdownSeen = -1;
 		if (another)
 		{
 			// 1.2.0: another item: its own countdown. The same item again (a restart for a track change) keeps a cancel,
@@ -880,6 +882,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public void Scrub(long ticks)
 	{
 		NotifyActivity();
+		_countdownMoved = true; // 1.23.2
 		ShowPosition(Clamp(ticks));
 	}
 
@@ -907,6 +910,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	{
 		_seekTarget = target;
 		_seekAt = _now();
+		_countdownMoved = true; // 1.23.2: a seek into the credits starts a full countdown there (CountdownFrom)
 		ShowPosition(target);
 	}
 
@@ -1679,7 +1683,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	public bool IsCountdownShown => IsCountingDown && !IsMini;
 
 	/// <summary>
-	/// Nixie 1.24: what plays is an episode. The Next prompt says "Next episode" only then: a film in a queue (a collection or
+	/// Nixie 1.23.1: what plays is an episode. The Next prompt says "Next episode" only then: a film in a queue (a collection or
 	/// a playlist played through) said "Next episode in 8" before another film.
 	/// </summary>
 	public bool PlaysEpisode => _isEpisode;
@@ -1783,23 +1787,76 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		return _send(Bridge.Commands.SetAutoPlay, BridgeCommands.AutoPlay(false));
 	}
 
+	/// <summary>
+	/// Nixie 1.23.2: where this item's countdown counts from. Its span's start when playback played into it; the position
+	/// playback landed on when it came there any other way (a resume, a seek, credits marked after the fact). Null: no
+	/// countdown runs.
+	/// </summary>
+	private long? _countdownFrom;
+
+	/// <summary>The position the countdown last saw for this item; -1 before the first.</summary>
+	private long _countdownSeen = -1;
+
+	/// <summary>The position about to be shown is where the user moved it (a seek, the seek bar's thumb).</summary>
+	private bool _countdownMoved;
+
+	/// <summary>
+	/// Nixie 1.23.2: a move between two looks at the position is playing, not a jump, when it is no further forward than
+	/// this at normal speed (the heartbeat and the backend's reports are well under a second apart) and no further back
+	/// than <see cref="PlayedStepBack"/> (a report correcting the time guessed since the last one).
+	/// </summary>
+	public static readonly TimeSpan PlayedStep = TimeSpan.FromSeconds(3);
+
+	public static readonly TimeSpan PlayedStepBack = TimeSpan.FromSeconds(2);
+
+	/// <summary>
+	/// Nixie 1.23.2: where a countdown counts from. Before, it always counted from its span's start, so an episode resumed
+	/// or moved more than ten seconds into its marked credits had a countdown that was already over, and the next episode
+	/// started at once. Now only playing across the start counts from the start: landing inside (the first position of a
+	/// resume, a seek, credits that are marked when playback is already in them) starts a full countdown where it landed,
+	/// and so does a jump while one runs. <paramref name="running"/> is the countdown that runs (null: none),
+	/// <paramref name="seen"/> the position of the last look (-1: none), <paramref name="position"/> at or after
+	/// <paramref name="start"/>.
+	/// </summary>
+	public static long CountdownFrom(long? running, long seen, long position, long start, double speed)
+	{
+		var played = seen >= 0
+			&& position - seen <= (long)(PlayedStep.Ticks * Math.Max(1, speed))
+			&& seen - position <= PlayedStepBack.Ticks;
+		if (running is long from)
+		{
+			return played ? Math.Max(from, start) : position;
+		}
+
+		return played && seen < start ? start : position;
+	}
+
 	private void UpdateCountdown()
 	{
+		var seen = _countdownMoved ? -1 : _countdownSeen; // a seek or a drag is never playing into the span
+		_countdownMoved = false;
+		_countdownSeen = PositionTicks;
 		if (!IsNextPromptVisible || !_nextAutoPlay || _countdownCancelled || DurationTicks <= 0)
 		{
+			_countdownFrom = null;
 			NextCountdown = null;
 			NextCountdownProgress = 0;
 			return;
 		}
 
-		var (start, end) = CountdownSpan(DurationTicks, _creditsStarts);
+		var (start, _) = CountdownSpan(DurationTicks, _creditsStarts);
 		if (PositionTicks < start)
 		{
+			_countdownFrom = null;
 			NextCountdown = null;
 			NextCountdownProgress = 0;
 			return;
 		}
 
+		// 1.23.2: the span runs from where playback came into it (CountdownFrom), never past the end
+		start = CountdownFrom(_countdownFrom, seen, PositionTicks, start, Speed);
+		_countdownFrom = start;
+		var end = Math.Min(start + TimeSpan.FromSeconds(CountdownSeconds).Ticks, DurationTicks);
 		var left = Math.Max(0, end - PositionTicks);
 		NextCountdown = (int)Math.Ceiling(left / (double)TimeSpan.TicksPerSecond / Math.Max(Speed, PlaybackSpeeds.Minimum));
 		NextCountdownProgress = end > start ? Math.Clamp(1 - left / (double)(end - start), 0, 1) : 1;

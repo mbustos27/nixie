@@ -75,7 +75,7 @@ public sealed class PlayerNextPromptTests
 		}
 	}
 
-	// Nixie 1.24 (the Up next pass): a film in a queue (a collection or a playlist played through) counted down to "Next
+	// Nixie 1.23.1 (the Up next pass): a film in a queue (a collection or a playlist played through) counted down to "Next
 	// episode in 10" before another film, and its stop button said "the next episode won't start by itself"
 	[Fact]
 	public void A_film_in_a_queue_counts_down_to_up_next_and_only_an_episode_to_the_next_episode()
@@ -201,25 +201,27 @@ public sealed class PlayerNextPromptTests
 		_vm.Tick();
 
 		Assert.InRange(_vm.PositionTicks, Ticks(1230.9), Ticks(1231.1));
-		Assert.Equal(9, _vm.NextCountdown);
+		Assert.Equal(10, _vm.NextCountdown); // 1.23.2: the credits were marked with playback already in them: a full countdown from there
 		Assert.DoesNotContain(Bridge.Commands.Next, Commands());
 	}
 
 	[Fact]
 	public void The_countdowns_next_waits_for_the_backends_report()
 	{
-		PlayingEpisode(1231);
+		PlayingEpisode(1229);
 		Credits(1230, 1320);
 		// the time moves on between reports, but no report comes: no next on a guess
-		for (var i = 0; i < 80; i++)
+		for (var i = 0; i < 48; i++)
 		{
 			Wait(0.25);
 		}
 
 		Assert.Equal(0, _vm.NextCountdown);
 		Assert.DoesNotContain(Bridge.Commands.Next, Commands());
-		_vm.OnPosition(new BridgePosition(Ticks(1240.2), Ticks(1320)));
-		_vm.Tick();
+		// the report, a little behind the guess (1.23.2: a correction this small is playing on, not a jump)
+		_vm.OnPosition(new BridgePosition(Ticks(1239.8), Ticks(1320)));
+		Assert.DoesNotContain(Bridge.Commands.Next, Commands());
+		Wait(0.25);
 		Assert.Contains(Bridge.Commands.Next, Commands());
 	}
 
