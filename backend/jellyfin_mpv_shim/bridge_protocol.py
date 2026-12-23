@@ -863,7 +863,7 @@ _PATTERNS = (
     # ('X-Emby-Token': 'x'), with escaped quotes inside the value allowed.
     (re.compile(r'(?i)(["\']?(?:access_?token|x-emby-token|'
                 r'x-mediabrowser-token|api_?key|(?:x-emby-)?authorization)'
-                r'["\']?\s*[:=]\s*)(["\'])((?:\\.|(?!\2).)*)\2'),
+                r'["\']?\s*[:=]\s*)(["\'])((?:\\.|(?!\2)[^\\])*)\2'),
      lambda m: "%s%s%s%s" % (m.group(1), m.group(2), _REDACTED,
                              m.group(2))),
     # Header lines: `Authorization: MediaBrowser ...`, `X-Emby-Token: x`.
@@ -890,7 +890,7 @@ _PATTERNS = (
      lambda m: "%s=%s" % (m.group(1), _REDACTED)),
     (re.compile(r'(?i)(["\']?(?:(?<![\w-])st|(?<![\w-])sig|signature|'
                 r'(?<![\w-])token|refresh_?token|x-profile-token)'
-                r'["\']?\s*[:=]\s*)(["\'])((?:\\.|(?!\2).)*)\2'),
+                r'["\']?\s*[:=]\s*)(["\'])((?:\\.|(?!\2)[^\\])*)\2'),
      lambda m: "%s%s%s%s" % (m.group(1), m.group(2), _REDACTED,
                              m.group(2))),
     (re.compile(r'(?i)\b(x-profile-token\s*:\s*)[^\s,;"\']+'),

@@ -192,6 +192,18 @@ class WriterTest(unittest.TestCase):
             {"event": "ended", "data": {"itemId": "a", "reason": "eof"}},
         ])
 
+    def test_a_line_of_backslashes_in_an_unclosed_quote_costs_nothing(self):
+        # Nixie 1.23.2: the quoted-value patterns let a backslash be matched
+        # two ways, and a line of them with no closing quote took time that
+        # doubled with every two of them.
+        import time
+        tail = "\\" * 48
+        began = time.monotonic()
+        for key in ("accessToken", "token", "playSessionId"):
+            line = '{"%s": "%s' % (key, tail)
+            self.assertEqual(proto.redact(line), line)
+        self.assertLess(time.monotonic() - began, 2.0)
+
     def test_a_plays_id_is_logged_by_its_short_name(self):
         # Nixie 1.23.2: in a query, as a quoted key's value, and in Silo's
         # paths; the same name the UI's log gives it; the API's own words
