@@ -76,6 +76,8 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 	public EditorialLibraryPage()
 	{
 		InitializeComponent();
+		// Nixie 1.23.1: the lines' selector reads its templates from this page's resources and keeps none (it kept the page: see it)
+		((EditorialLineTemplateSelector)Resources["LineTemplates"]).OwnedBy(this);
 		// Nixie 1.7.5: kept whole by the frame for Back to this very page (its grid as it was, at once); a new visit makes it anew
 		// (NavigationService.KeptWhole)
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;

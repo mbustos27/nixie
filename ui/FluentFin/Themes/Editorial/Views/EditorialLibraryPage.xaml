@@ -171,12 +171,12 @@
             <!--  1.6 colpage: 18 under the poster and 8 here keep the notch's 26 to the panel; the next row's letter line adds its 22  -->
             <ec:InlineDetailsRow Margin="0,8,0,12" Item="{x:Bind Item}" />
         </DataTemplate>
-        <ec:EditorialLineTemplateSelector
-            x:Key="LineTemplates"
-            Details="{StaticResource DetailsTemplate}"
-            ListRow="{StaticResource ListRowTemplate}"
-            Row="{StaticResource RowTemplate}"
-            Section="{StaticResource SectionTemplate}" />
+        <!--
+            Nixie 1.23.1: the selector reads the four templates above from these resources by their keys (SectionTemplate, RowTemplate,
+            ListRowTemplate, DetailsTemplate) and keeps none: kept in its properties, they kept every library page left with a row
+            parked in memory (EditorialLineTemplateSelector). The page names itself to it in its constructor.
+        -->
+        <ec:EditorialLineTemplateSelector x:Key="LineTemplates" />
 
     </Page.Resources>
 
