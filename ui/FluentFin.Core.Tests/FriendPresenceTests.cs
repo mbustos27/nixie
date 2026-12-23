@@ -560,6 +560,38 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => asked >= 1 && sam.Status.TitlesLimited);
 	}
 
+	/// <summary>
+	/// One check on the limit that got no answer, on a profile without a limit: the title was held back (rightly) and stayed held back until a
+	/// pause or the next film, though the server answered again a moment later.
+	/// </summary>
+	[Fact]
+	public async Task A_title_held_back_because_the_limit_got_no_answer_goes_out_once_it_does()
+	{
+		var (sam, bob) = await Sharing(ShareLevel.Watching);
+		bool? answer = true;
+		var asked = 0;
+		sam.Status.MayNameTitles = _ =>
+		{
+			Interlocked.Increment(ref asked);
+			return Task.FromResult(answer);
+		};
+		sam.Status.ProfileChanged();
+		await Until(() => asked >= 1);
+		var page = sam.Page();
+		var bobs = bob.Page();
+		answer = null; // the server doesn't answer
+		var whats = new ConcurrentBag<WatchedTitle?>();
+		bob.Status.Changed += () => whats.Add(bob.Status.Of(sam.Me).Presence.What);
+		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
+		var before = asked;
+		await Until(() => asked >= before + 2); // asked for the title, and again
+		Assert.Equal(("Online", null, false), (bobs.Friends.Single().Line, page.ShareNote, sam.Status.TitlesLimited)); // no title, and nothing said about a limit
+		Assert.All(whats, what => Assert.Null(what));
+
+		answer = true; // it answers again: the same film, not paused, nothing else done
+		await Until(() => bobs.Friends.Single().Line == "Watching Heat");
+	}
+
 	/// <summary>The check on the limit was on its way when another profile signed in (or the limits changed): its answer, "no limit", named the new profile's title.</summary>
 	[Fact]
 	public async Task An_answer_on_the_limit_that_was_asked_for_another_profile_sends_no_title()
@@ -879,6 +911,7 @@ internal sealed class StatusWorld : IDisposable
 			Every = realPace ? null : TimeSpan.FromMilliseconds(40),
 			RetrySooner = RetrySooner,
 			IdleCheck = TimeSpan.FromMilliseconds(200), // 20 seconds in the app
+			TitleRetry = TimeSpan.FromMilliseconds(100), // 30 seconds in the app
 			Gather = TimeSpan.FromMilliseconds(10),
 		};
 		status.Start();

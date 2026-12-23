@@ -469,6 +469,7 @@ public sealed class FriendPresence : IAsyncDisposable
 
 			if (changed)
 			{
+				ReadTitleIfShared(); // known to have no limit now: a title that waited for that goes out
 				Wake();
 				Changed?.Invoke();
 			}
@@ -494,6 +495,29 @@ public sealed class FriendPresence : IAsyncDisposable
 		}
 	}
 
+	/// <summary>How long after an answer on the limit that told nothing it is asked again, while a title waits for it.</summary>
+	internal TimeSpan TitleRetry { get; init; } = TimeSpan.FromSeconds(30);
+
+	private long _titleAsked; // Stopwatch's, when the limit was last asked for a title
+
+	/// <summary>
+	/// A title plays for a friend who gets titles, and it isn't out because the limit couldn't be told (the server didn't answer): it is asked
+	/// again, <see cref="TitleRetry"/> apart at most, and the title goes out when the answer is "no limit". Called at each step of the loop.
+	/// </summary>
+	private void AskAgainForTheTitle()
+	{
+		lock (_lock)
+		{
+			if (_item is null || _title is not null || _reading || _readTitle is null || _mayName is not null || MayNameTitles is null
+				|| System.Diagnostics.Stopwatch.GetElapsedTime(_titleAsked) < TitleRetry)
+			{
+				return;
+			}
+		}
+
+		ReadTitleIfShared();
+	}
+
 	private void ReadTitleIfShared()
 	{
 		Func<Task<WatchedTitle?>> read;
@@ -507,6 +531,7 @@ public sealed class FriendPresence : IAsyncDisposable
 			}
 
 			(_reading, read, item, profile) = (true, _readTitle, _item, _profile);
+			_titleAsked = System.Diagnostics.Stopwatch.GetTimestamp();
 		}
 
 		_ = ReadAsync();
@@ -554,9 +579,15 @@ public sealed class FriendPresence : IAsyncDisposable
 				{
 					_readTitle = null; // no shared id: not asked again for this item
 				}
+
+				// no answer on the limit: no title for now, and the loop asks again at a later step (AskAgainForTheTitle)
 			}
 
-			Wake();
+			if (title is not null || changed)
+			{
+				Wake();
+			}
+
 			if (changed)
 			{
 				Changed?.Invoke();
@@ -801,6 +832,7 @@ public sealed class FriendPresence : IAsyncDisposable
 			while (true)
 			{
 				ct.ThrowIfCancellationRequested();
+				AskAgainForTheTitle();
 				Interlocked.Exchange(ref _urgent, 0); // what the person chose until here goes out with this step
 				var now = _inbox.Now();
 				var (presence, front, awayAt, unattended) = Current(now);
