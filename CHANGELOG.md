@@ -16,27 +16,39 @@ sleep and waking (it never did), and Nixie's log no longer holds the ids of your
     in 1.23.1 and in the releases before it. It is delivered now. Going to sleep, a watch party is ended and your friend is told
     before Windows is given the go-ahead (Nixie waits one second at most), an invite that is out is taken back, the friend
     inbox's connection is let go, and the player lets go of the frames it holds. Waking, the friend inbox connects again.
-  - This is proven by sending this PC's Nixie the notice Windows sends, in tests. It was not tried with a real sleep.
+  - The friend inbox connects again after a sleep also when Windows does not say the PC is back, as on a PC woken over the
+    network and used from afar: Nixie notices by itself that the PC slept, within a few seconds of the wake. A sleep that was
+    called off holds the inbox 30 seconds at most.
+  - Limits: a sleep ends a watch party however short it is (a lid closed for a moment too); Nixie does not start it again.
+    All of this is proven by sending this PC's Nixie the notice Windows sends, and with a test clock. It was not tried with
+    a real sleep.
 - **Privacy**
   - Nixie's log names a play by a short name made from its id (p- and eight characters), not by the id itself: in its own lines,
     in the player's error lines, in the addresses of a Silo server (where the id is part of the address), and in the log of the
     player's own process. What Nixie tells the server is unchanged.
-  - A log line of many backslashes inside an unclosed quote could hold up logging for a minute or more. It costs nothing now.
+  - A log line of many backslashes inside an unclosed quote could hold up logging for a minute or more, in Nixie's log and in
+    the log of the player's own process. The patterns that did this (five) no longer do.
 - **Fixes**
   - Back from the player puts the keyboard on Play when Play was what you pressed, also after a touch or a pen moved a row by one
     of its posters first, and when the mouse wheel was turned after a poster was pressed. The poster could get the keyboard instead.
   - A page you came back to within a moment of leaving keeps reacting to changes (a row whose card is added or removed, a setting
     that changes). Read in the code in 1.23.1, not seen happening; the same fix Home's rows had there.
 
-**Checked:** 2,917 app tests passed, 0 failed. 11,633 Core tests passed, 0 failed, in each of three full runs (the friend-test
-row that failed in full runs of 1.23.0 and of this branch was the tests' own fault: they read a result before the step that
-sets it had finished; they wait for that step now). 962 of the player's bridge, window, token and sign-in tests passed. The
-end-to-end run of crashes, closes and sign-outs against the real player process and a test server passed, every scenario.
-Off-screen against test servers and a copy of the relay on the build PC: a resume and a move into the credits, on a test Jellyfin
-and a test Silo, in all four themes; Up next and the countdown in Classic and Drive-in; Play's start, and Back during a start, in
-all four themes; a clicked poster and Back in all four themes (in Editorial: the details that open in place, Full details, and
-Back to them); Watch together in Classic and Drive-in; resuming from Continue watching on a test Silo; memory after six visits
-and after six plays, in Classic and Editorial.
+**Checked:** on the final build: 2,917 app tests passed, 0 failed; 11,637 Core tests passed, 0 failed (three full runs in a row
+before the last changes, one after; the friend-test row that failed in full runs of 1.23.0 was the tests' own fault: they read
+a result before the step that sets it had finished); 963 of the player's bridge, window, token and sign-in tests passed.
+The end-to-end run of crashes, closes and sign-outs against the real player process and a test server passed, every scenario.
+Off-screen on the final build, against test servers and a copy of the relay on the build PC: a resume and a move into the
+credits on a test Jellyfin in Cinematic and Editorial, and on a test Silo in Classic and Drive-in; Play's start in Classic and
+Drive-in; Watch together in Classic and Drive-in; resuming from Continue watching on a test Silo in Drive-in; memory after six
+plays in Classic and Editorial. Play's start showed one slow answer of the window in both themes while the test suites ran
+beside it, and none when run alone.
+On the build before the last changes (the friend inbox's wake, and how the standby notice is asked for), not repeated: the
+a resume and a move into the credits on a test Jellyfin in Classic and Drive-in; Up next and the countdown in Classic and Drive-in; Back during a start in Drive-in; a
+clicked poster and Back in all four themes (in Editorial: the details that open in place, Full details, and Back to them);
+memory after six visits in Classic and Editorial.
+On earlier builds of this release only: the credits on a test Silo in Cinematic and Editorial; Play's start in Cinematic and
+Editorial; Back during a start in the other three themes; resuming from Continue watching on a test Silo in Classic.
 
 **Not checked:** a PC really going to sleep or waking: the steps above run for the first time on real PCs with this release.
 Real servers, a real gamepad, a real touch screen or pen (the touch and pen fix is tested on its rule, not with a finger), and
