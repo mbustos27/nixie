@@ -126,6 +126,13 @@ if ($spOnly -contains 'find') {
     Shot "settings123-find-skipping-$spTheme"
     Sp-Check 'find' '"skipping" leaves the skip settings and hides the rest' ($spMissing.Count -eq 0 -and -not (Sp-There 'Glass' 'ComboBox') -and -not (Sp-There 'Quality at home' 'ComboBox')) "missing: $($spMissing -join ', ')"
     Sp-Clear
+    # the review's m2: a word of the Skipping note ("Intros, credits, ads ...") is not the group's title: only the cards that say it
+    Sp-Type 'credits'
+    $spSay = @('Show Skip intro and Skip credits', 'Look up intros online') | Where-Object { -not (Sp-There $_) }
+    $spNot = @('Learn skips from my seeks', 'When a show has a skip rule', 'Ads and previews the server marks') | Where-Object { Sp-There $_ }
+    Shot "settings123-find-credits-$spTheme"
+    Sp-Check 'find' '"credits" shows the two skip settings that say it, not all six' (@($spSay).Count -eq 0 -and @($spNot).Count -eq 0) "missing: $(@($spSay) -join ', '); shown though they don't say it: $(@($spNot) -join ', ')"
+    Sp-Clear
     Sp-Check 'find' 'Esc shows every setting again' ((Sp-There 'Glass' 'ComboBox') -and (Sp-There 'Keyboard shortcuts')) ''
 }
 

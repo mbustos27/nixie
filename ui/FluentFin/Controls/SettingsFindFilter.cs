@@ -103,9 +103,11 @@ public sealed class SettingsFindFilter(Panel groups)
 			return Hide(element, shows, hide) ? 1 : 0;
 		}
 
-		// a group or panel: its headings and sentences (texts) say what's under them; the settings under them each on their own, and a
-		// block with no card in it (the theme tiles) as one setting
-		var headed = inherited || children.OfType<TextBlock>().Any(c => SettingsFind.Matches(words, c.Text));
+		// a group or panel: its headings say what's under them; the settings under them each on their own, and a block with no card
+		// in it (the theme tiles) as one setting. Nixie 1.23 (the settings pass's review, m2): only a heading (a text with a heading
+		// level) stands for the whole group. A sentence under it did too, so a word of Skipping's note ("credits", "ads", "show",
+		// "next video") showed all six skip settings, and one of Audio and subtitles' note every card under it
+		var headed = inherited || children.OfType<TextBlock>().Any(c => IsHeading(c) && SettingsFind.Matches(words, c.Text));
 		var count = 0;
 		foreach (var child in children.Where(c => c is not TextBlock))
 		{
@@ -198,6 +200,8 @@ public sealed class SettingsFindFilter(Panel groups)
 			_setting = false;
 		}
 	}
+
+	private static bool IsHeading(TextBlock text) => AutomationProperties.GetHeadingLevel(text) != Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.None;
 
 	// shows or hides (only what the page shows is the find's to hide); true when shown
 	private static bool Hide(UIElement element, bool shows, HashSet<UIElement> hide)
