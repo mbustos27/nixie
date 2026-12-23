@@ -75,7 +75,8 @@ public sealed class SettingsFindFilter(Panel groups)
 	}
 
 	// how many settings show in the element (0: hidden)
-	private int Narrow(FrameworkElement element, IReadOnlyList<string> words, bool inherited, HashSet<UIElement> hide)
+	// (rowWords: for a card a list made from a row, the row's own words, SettingsFind.RowWords: what the card says only once open)
+	private int Narrow(FrameworkElement element, IReadOnlyList<string> words, bool inherited, HashSet<UIElement> hide, string? rowWords = null)
 	{
 		Watch(element);
 		if (!PageShows(element))
@@ -91,7 +92,7 @@ public sealed class SettingsFindFilter(Panel groups)
 		var children = Children(element);
 		if (element is SettingsCard or SettingsExpander || !children.Any(HasSetting))
 		{
-			var says = TextOf(element);
+			var says = rowWords is null ? TextOf(element) : $"{TextOf(element)} · {rowWords}";
 			var shows = inherited || SettingsFind.Matches(words, says);
 			if (element is SettingsExpander expander)
 			{
@@ -146,7 +147,10 @@ public sealed class SettingsFindFilter(Panel groups)
 		var found = rows.Count(row => inherited || SettingsFind.Matches(words, SettingsFind.RowWords(row)));
 		foreach (var card in Realized(repeater))
 		{
-			Narrow(card, words, inherited, hide);
+			// the second review's Minor: a card shows by its row's words, as the list does. Its own text is less while it is shut
+			// (its Remove card and buttons are made when it opens), so "remove server" counted the row and then hid its card
+			var index = repeater.GetElementIndex(card);
+			Narrow(card, words, inherited, hide, index >= 0 && index < rows.Count ? SettingsFind.RowWords(rows[index]) : null);
 		}
 
 		Hide(repeater, found > 0, hide);
@@ -168,6 +172,12 @@ public sealed class SettingsFindFilter(Panel groups)
 
 	/// <summary>The find itself is opening or shutting a list (not the person).</summary>
 	private bool _setting;
+
+	/// <summary>
+	/// Whether the find itself is opening or shutting a list right now, for a list's own Expanded handler: one that reads its rows
+	/// from the mpv player when opened does so for the person's hand only (the second review: a word typed started the backend).
+	/// </summary>
+	public bool IsSetting => _setting;
 
 	private void Open(SettingsExpander expander, bool wanted)
 	{

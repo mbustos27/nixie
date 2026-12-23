@@ -171,6 +171,15 @@ public sealed class SettingsPass123Tests
 		Assert.True(SettingsFind.Matches(SettingsFind.Words("sam"), SettingsFind.RowWords(server)));
 		Assert.True(SettingsFind.Matches(SettingsFind.Words("den alex"), SettingsFind.RowWords(server)));
 		Assert.False(SettingsFind.Matches(SettingsFind.Words("robin"), SettingsFind.RowWords(server)));
+
+		// the second review's Minor: and by what every server's card says (its Remove card and the two buttons), which the page
+		// makes only once the card is open: "sign-ins", "saved" and "remove server" found nothing
+		Assert.All(new[] { "sign-ins", "saved", "remove server", "remove sign-in", "forgets" }, typed =>
+			Assert.True(SettingsFind.Matches(SettingsFind.Words(typed), SettingsFind.RowWords(server)), typed));
+		// those words are the page's own, each written in the card
+		var page = File.ReadAllText(Path.Combine(RepoRoot, Pages[0]));
+		Assert.All(SettingsFind.SavedServerCardWords, said => Assert.Contains($"=\"{said}\"", page, StringComparison.Ordinal));
+		// (that the page's filter shows and opens the card by them is driven on screen: then-123-settings.ps1's rows part)
 	}
 
 	// ---- behavior: Find a setting reads the rows an expander makes from a list

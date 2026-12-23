@@ -4,6 +4,9 @@
 #            "letter keys" finds Letter keys on Home; "skipping" leaves the six skip settings and hides Glass; Esc shows everything again.
 #   hand     a list the find opened: shut by the person it stays shut at the next key; opened again by them, Esc leaves it open.
 #   rows     a row the page gets late: a seeded skip rule's show and the test user's name typed, each row's own button is on screen.
+#            Typing starts no mpv backend (the show's name is read from the backend's file); the person opening Skip rules does,
+#            once, and gets each rule's row. "sign-ins", "sign-ins saved" and "remove server" open the saved server's card.
+#            The part FAILS when its fixtures could not be seeded (it was left out without a word).
 #   reach    Tab from Find a setting goes through every control with a name; Home's four switches come after Glass's group and before
 #            Collections; nothing is skipped (a stop with no name fails).
 #   fit      the window sized to 1280x800 and then to 900x600 (a walk fails if the window is not the size it is named for), Tab goes
@@ -84,6 +87,13 @@ $spBox = Wait-Until { Sp-Find } -Seconds 20 -PollMs 200
 Sp-Check 'open' 'Settings opens with Find a setting' ([bool]$spBox) ''
 if (-not $spBox) { return }
 Start-Sleep -Milliseconds 2500   # the playback preferences load
+# how often the app started the mpv backend so far (its log's "Starting the mpv backend" lines): the rows part holds typing to none
+function Sp-Starts {
+    $n = 0
+    foreach ($f in @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue)) { $n += @(Select-String -LiteralPath $f.FullName -Pattern 'Starting the mpv backend' -ErrorAction SilentlyContinue).Count }
+    $n
+}
+$spStarts0 = Sp-Starts
 
 # SyncPlay: Jellyfin's groups. On a Silo sign-in (NIXIE_FAKE_PROFILE=silo-native) its button is off and the card says what works instead
 $spSync = Find-Ui -Name 'Choose a group for SyncPlay' -Type 'Button' -OffscreenToo
@@ -174,12 +184,44 @@ if ($spOnly -contains 'hand') {
 # rows (the review's M1): a row the page gets late is found too. A skip rule's show (read from the mpv player only when the list
 # opens, so the find reads them at its first words) and a saved sign-in's name (its server's card is made only once in view):
 # each typed, its own button is on screen, in the list the find opened
+if ($spOnly -contains 'rows' -and -not $spSeeded -and $env:NIXIE_FAKE_PROFILE -ne 'silo-native') {
+    # the second review's Minor: the part was left out without a word when its fixtures could not be made (a check never passes by being skipped)
+    Sp-Check 'rows' 'the rows part has its fixtures (a seeded skip rule and a seeded sign-in)' $false "not seeded, so nothing of the rows part ran: the fake server's credentials.json gave the test user's name: $([bool]$spUser)"
+}
 if ($spOnly -contains 'rows' -and $spSeeded) {
     Sp-Type 'zebra'
     $spForget = Wait-Until { Find-Ui -Name "Forget everything for $spShow" -Type 'Button' } -Seconds 25 -PollMs 300
     Shot "settings123-rows-rule-$spTheme"
     Sp-Check 'rows' 'a skip rule''s show typed: its Forget button is on screen, not "No settings match"' ([bool]$spForget -and -not (Find-Ui -Name 'No settings match' -Type 'Text' -Contains) -and -not (Sp-There 'Glass' 'ComboBox')) "button: $([bool]$spForget)"
+    # the second review's Major: the find reads the shows from the backend's file. Nothing typed since Settings opened (the find and
+    # hand parts' words, and this show's name with its list opened by the find) started the mpv backend, which then ran until sign-out or exit
+    Start-Sleep -Seconds 2
+    $spStarts1 = Sp-Starts
+    Sp-Check 'rows' 'typing into Find a setting starts no mpv backend, also when it finds a skip rule''s show and opens the list' ($spStarts1 -eq $spStarts0) "the app's `"Starting the mpv backend`" lines: $spStarts0 when Settings opened, $spStarts1 now"
+    # and the way in that does start it, as before: the person opens Skip rules themselves (here: shuts the list the find opened
+    # and opens it again, the words still in the box, so the list is in view), and the backend's own list comes, each rule a row
+    $spEcRows = [System.Windows.Automation.ExpandCollapsePattern]::Pattern
+    $spNoRule = -not (Find-Ui -Name "from the start of $spShow" -Type 'Button' -Contains)   # the file gave the show's row only
+    try { (Find-Ui -Name 'Skip rules' -Type 'Button').GetCurrentPattern($spEcRows).Collapse() } catch { }
+    Start-Sleep -Milliseconds 600
+    try { (Find-Ui -Name 'Skip rules' -Type 'Button').GetCurrentPattern($spEcRows).Expand() } catch { }
+    $spRule = Wait-Until { Find-Ui -Name "from the start of $spShow" -Type 'Button' -Contains } -Seconds 30 -PollMs 300
+    $spStarts2 = Sp-Starts
+    Shot "settings123-rows-rule-opened-$spTheme"
+    Sp-Check 'rows' 'Skip rules opened by the person: the mpv backend is asked, once, and the show''s rule has its own row and Forget' ($spNoRule -and [bool]$spRule -and $spStarts2 -eq ($spStarts1 + 1)) "the rule's Forget button before: $(-not $spNoRule), after: $([bool]$spRule); `"Starting the mpv backend`" lines: $spStarts1 before, $spStarts2 after"
     Sp-Clear
+    try { (Find-Ui -Name 'Skip rules' -Type 'Button' -OffscreenToo).GetCurrentPattern($spEcRows).Collapse() } catch { }   # theirs now: Esc leaves it open
+    Start-Sleep -Milliseconds 500
+    # the second review's Minor: what every saved server's card says finds the servers ("sign-ins", "saved" and "remove server" found nothing)
+    # (the button is made only when the card opens, so finding it at all means the find showed the card and opened it)
+    foreach ($spWord in @('sign-ins', 'sign-ins saved', 'remove server')) {
+        Sp-Type $spWord
+        $spCard = Wait-Until { Find-Ui -Name 'Remove server Harness' -Type 'Button' -Contains -OffscreenToo } -Seconds 10 -PollMs 300
+        if ($spWord -eq 'remove server') { Shot "settings123-rows-server-$spTheme" }
+        Sp-Check 'rows' ('"{0}" finds the saved server and opens its card, with its Remove server button' -f $spWord) ([bool]$spCard -and -not (Find-Ui -Name 'No settings match' -Type 'Text' -Contains)) "button: $([bool]$spCard)"
+        Sp-Clear
+        Start-Sleep -Milliseconds 400
+    }
     Sp-Type $spSignIn
     $spRemove = Wait-Until { Find-Ui -Name "Remove the sign-in for $spSignIn" -Type 'Button' } -Seconds 10 -PollMs 300
     Shot "settings123-rows-signin-$spTheme"

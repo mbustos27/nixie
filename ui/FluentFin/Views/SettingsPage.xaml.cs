@@ -35,8 +35,11 @@ public sealed partial class SettingsPage : Page
 	}
 
 	// Nixie 1.23 (the settings pass's review, M1): the skip rules are read from the mpv player only when their list opens, so the
-	// find had none to look in and a rule's show said "No settings match". The first words typed read them (once a page, and only
-	// where the page shows the list: not with Windows Media Player), and the words narrow again when the rows come
+	// find had none to look in and a rule's show said "No settings match". The first words typed read the shows (once a page, and
+	// only where the page shows the list: not with Windows Media Player).
+	// The second review's Major: from the backend's own file, read-only (SkipRulesList.ShowFromFile), never by asking the backend:
+	// that started it at the first word typed, and it then ran until sign-out or exit (1.16: an idle Home carries no backend).
+	// The backend is asked when the person opens the list themselves (OnSkipRulesExpanded) or forgets a row, as before.
 	private bool _findReadSkipRules;
 
 	private void ReadSkipRulesForFind()
@@ -47,12 +50,16 @@ public sealed partial class SettingsPage : Page
 		}
 
 		_findReadSkipRules = true;
-		ViewModel.SkipRules.Rows.CollectionChanged += (_, _) => _find.Changed();
-		if (!SkipRulesExpander.IsExpanded) // open, it has read them already
+		if (!SkipRulesExpander.IsExpanded) // open, it has the backend's own list already
 		{
-			_ = ViewModel.LoadSkipRulesCommand.ExecuteAsync(null);
+			ViewModel.SkipRules.ShowFromFile();
 		}
 	}
+
+	// the skip rules' rows came or went (read for the find, or the backend's answer after the list was opened): the words narrow
+	// again. The second review's Major: a named handler, given while the page is shown and taken back when it leaves
+	// (HookViewModel): as a lambda added at the first word typed and never removed, it kept every Settings page typed in alive
+	private void OnSkipRulesRowsChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e) => _find.Changed();
 
 	private void ShowFound(bool announce)
 	{
@@ -227,6 +234,9 @@ public sealed partial class SettingsPage : Page
 		// kept every Settings page left alive (1.22.0: 4 pages after 4 visits, 24 to 37 MB a visit).
 		DirectLink.PropertyChanged -= OnDirectLinkChanged;
 		DirectLink.PropertyChanged += OnDirectLinkChanged;
+		// 1.23: the skip rules' rows, for Find a setting (OnSkipRulesRowsChanged)
+		ViewModel.SkipRules.Rows.CollectionChanged -= OnSkipRulesRowsChanged;
+		ViewModel.SkipRules.Rows.CollectionChanged += OnSkipRulesRowsChanged;
 	}
 
 	// the page left: the view model holds nothing of it (Confirm and OpenSiloSignIn unset do nothing: SettingsViewModel.Asked, SignInToSilo),
@@ -240,6 +250,7 @@ public sealed partial class SettingsPage : Page
 		ThemePicker.PropertyChanged -= OnThemePickerChanged;
 		ThemePicker.Detach();
 		DirectLink.PropertyChanged -= OnDirectLinkChanged;
+		ViewModel.SkipRules.Rows.CollectionChanged -= OnSkipRulesRowsChanged;
 	}
 
 	private void OnDirectLinkChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -469,7 +480,17 @@ public sealed partial class SettingsPage : Page
 
 	// ---- 1.6 skip: Settings > Playback > Skip rules, read from the backend when the list opens
 
-	private void OnSkipRulesExpanded(object sender, EventArgs e) => _ = ViewModel.LoadSkipRulesCommand.ExecuteAsync(null);
+	// 1.23 (the second review's Major): by the person's hand only. Opened by Find a setting (a show's name typed), the list shows
+	// the shows read from the backend's file, and the backend is not started for it
+	private void OnSkipRulesExpanded(object sender, EventArgs e)
+	{
+		if (_find?.IsSetting == true)
+		{
+			return;
+		}
+
+		_ = ViewModel.LoadSkipRulesCommand.ExecuteAsync(null);
+	}
 
 	private async void OnForgetSkipRuleClick(object sender, RoutedEventArgs e)
 	{

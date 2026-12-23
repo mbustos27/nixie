@@ -550,9 +550,13 @@ public partial class SettingsViewModel(ISettings settings, IMpvBackend mpvBacken
 		}
 	}
 
-	/// <summary>The "Skip rules" list, read from the backend when its expander opens (<see cref="LoadSkipRulesCommand"/>).</summary>
+	/// <summary>
+	/// The "Skip rules" list, read from the backend when its expander opens (<see cref="LoadSkipRulesCommand"/>). 1.23: Find a
+	/// setting reads the shows' names from the backend's file instead (<see cref="SkipRulesList.ShowFromFile"/>), so typing starts no backend.
+	/// </summary>
 	public SkipRulesList SkipRules => field ??= new SkipRulesList(mpvBackend, () =>
-		MpvIdentity.FromSession(settings) is { } identity ? (identity.ServerId, identity.UserId) : (null, null));
+		MpvIdentity.FromSession(settings) is { } identity ? (identity.ServerId, identity.UserId) : (null, null),
+		() => knownFolders is null ? null : SkipRulesFile.PathIn(knownFolders.ApplicationData));
 
 	[RelayCommand]
 	private Task LoadSkipRules() => SkipRules.LoadAsync();
