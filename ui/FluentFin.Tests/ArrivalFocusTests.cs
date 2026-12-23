@@ -317,7 +317,9 @@ public sealed class ArrivalFocusTests
 		Assert.Contains("LastUsed = this;\n\t\t\tCardPressedAt = Environment.TickCount64;", pressed);
 		Assert.Contains("List.AddHandler(PointerPressedEvent, new PointerEventHandler((_, e) => CardPressed(e.OriginalSource as DependencyObject)), true);", row);
 		var hook = Source("Services", "HarnessPointer.cs").Replace("\r\n", "\n");
-		Assert.Contains("ShelfRow.HarnessPressed(hit);\n\t\t\tReturnFocus.Pressed();\n\t\t\tPageRefresh.UserActed(\"a click\");\n\t\t\tArrivalFocus.UserActed();\n\t\t\tcardInvoke.Invoke();", hook);
+		Assert.Contains("ShelfRow.HarnessPressed(hit);\n\t\t\tReturnFocus.Pressed();\n\t\t\tPageRefresh.UserActed(\"a click\");\n\t\t\tArrivalFocus.UserActed();\n", hook);
+		// 1.23.2: an Editorial poster takes the keyboard on its tap (EditorialPoster.OnTapped) before it opens; the shared card does not
+		Assert.Contains("if (card is Themes.Editorial.Controls.EditorialPoster poster)\n\t\t\t{\n\t\t\t\tposter.Focus(FocusState.Pointer);\n\t\t\t}\n\n\t\t\tcardInvoke.Invoke();", hook);
 
 		// m2: the rows' cards stay out when the control took the keyboard, and when it was on it already
 		Assert.True(ReturnFocus.KeepsCardsOut(tookIt: true, alreadyOnIt: false));

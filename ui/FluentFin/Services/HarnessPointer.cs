@@ -411,6 +411,13 @@ public static class HarnessPointer
 			ReturnFocus.Pressed();
 			PageRefresh.UserActed("a click");
 			ArrivalFocus.UserActed();
+			// 1.23.2: an Editorial poster takes the keyboard on its tap, as a pointer's (EditorialPoster.OnTapped), before it opens
+			// its details in place; the shared card does not
+			if (card is Themes.Editorial.Controls.EditorialPoster poster)
+			{
+				poster.Focus(FocusState.Pointer);
+			}
+
 			cardInvoke.Invoke();
 		}
 

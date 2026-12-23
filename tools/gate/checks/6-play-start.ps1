@@ -380,8 +380,26 @@ elseif ($psCase -eq 'card') {
     if ($psLow) {
         $psFrom = Ps-Count
         [void][PsProbe]::Pointer($script:hwnd, 1, $psLow.X, $psLow.Y)
+        # 1.23.2, Editorial: a click on a poster opens its details in place, under its row, and not a page (EditorialPoster.Open). The
+        # page is one more click away, on the details' Full details; Back from it brings Home back with the details open again.
+        $psDetails = $null; $psY1 = -1
+        if ($(if ($env:GATE_THEME) { $env:GATE_THEME } else { $env:NIXIE_LAYOUT }) -eq 'Editorial') {
+            $psFull = Wait-Until { $psB = Find-Ui -Id 'FullDetailsButton'; if ($psB -and -not $psB.Current.IsOffscreen) { $psB } } -Seconds 8 -PollMs 250
+            $psNoPage = @(Ps-Since $psFrom | Where-Object { $_ -match '\[nav\] ' }).Count
+            $psOnPoster = Ps-Focused
+            S111-Check $psCase 'Editorial: a click on the poster opens its details in place (no page, not the player), and the poster has the keyboard' `
+                ([bool]$psFull -and $psNoPage -eq 0 -and $psOnPoster.StartsWith("'" + $psLow.Name + "'")) "Full details in view: $([bool]$psFull); $psNoPage page(s) opened; the keyboard on $psOnPoster"
+            if ($psFull) {
+                Start-Sleep -Milliseconds 1200   # the details came into view (the page may have moved for them)
+                $psDetails = $true
+                $psY1 = try { $psRc = $psLow.Card.Current.BoundingRectangle; [int]($psRc.Top + $psRc.Height / 2) } catch { -1 }
+                $psR = $psFull.Current.BoundingRectangle
+                $psFrom = Ps-Count
+                [void][PsProbe]::Pointer($script:hwnd, 1, [int]($psR.X + $psR.Width / 2), [int]($psR.Y + $psR.Height / 2))
+            }
+        }
         $psOpened = Wait-Until { @(Ps-Since $psFrom | ForEach-Object { if ($_ -match '\[nav\] (\w+Page) \(' -and $Matches[1] -notmatch 'HomePage$') { $Matches[1] } }) | Select-Object -First 1 } -Seconds 20 -PollMs 300
-        S111-Check $psCase 'a click on the poster opens its page (not the player)' ([bool]$psOpened -and $psOpened -ne 'VideoPlayerPage') "opened: $(if ($psOpened) { $psOpened } else { 'nothing in 20 s' }); the press at $($psLow.X),$($psLow.Y)"
+        S111-Check $psCase $(if ($psDetails) { 'Editorial: a click on Full details opens the item''s page (not the player)' } else { 'a click on the poster opens its page (not the player)' }) ([bool]$psOpened -and $psOpened -ne 'VideoPlayerPage') "opened: $(if ($psOpened) { $psOpened } else { 'nothing in 20 s' }); the press at $($psLow.X),$($psLow.Y)"
         if ($psOpened -and $psOpened -ne 'VideoPlayerPage') {
             Start-Sleep -Milliseconds 2500   # the item page's own arrival is done (its Play has the keyboard)
             $psOnItem = Ps-Focused
@@ -389,6 +407,24 @@ elseif ($psCase -eq 'card') {
             Key 0xA6
             $psHomeAgain = Wait-Until { @(Ps-Since $psFrom | Where-Object { $_ -match '\[nav\] \w*HomePage \(.*Back\)' }) | Select-Object -First 1 } -Seconds 20 -PollMs 250
             $psWant = "'" + $psLow.Name + "'"
+            if ($psDetails) {
+                # Editorial: the details are open again under the poster, and the keyboard is on the control used last, Full details
+                $psAgain = Wait-Until { $psB = Find-Ui -Id 'FullDetailsButton'; if ($psB -and -not $psB.Current.IsOffscreen) { $psB } } -Seconds 8 -PollMs 250
+                $psOnFull = Wait-Until { if ((Ps-Focused) -match '\[FullDetailsButton\]$') { $true } } -Seconds 6 -PollMs 250
+                Start-Sleep -Milliseconds 1500
+                $psNow = Ps-Focused
+                $psBackAt = Ps-PageAt
+                $psCardY = try { $psRc = $psLow.Card.Current.BoundingRectangle; [int]($psRc.Top + $psRc.Height / 2) } catch { -1 }
+                S111-Check $psCase 'Editorial: Back from the item page: the poster''s details are open again, and the keyboard is on Full details, and stays' `
+                    ([bool]$psHomeAgain -and [bool]$psAgain -and [bool]$psOnFull -and $psNow -match '\[FullDetailsButton\]$') `
+                    ("Home again {0}; the details open again {1}; the keyboard on {2} (on the item page it was on {3})" -f [bool]$psHomeAgain, [bool]$psAgain, $psNow, $psOnItem)
+                S111-Check $psCase 'and the poster is where it was: Home did not jump' ($psY1 -ge 0 -and $psCardY -ge 0 -and [Math]::Abs($psCardY - $psY1) -le 24) `
+                    ("the poster's middle was {0} px down the screen with its details open, and is {1} px after Back; the page {2:0.0}% down" -f $psY1, $psCardY, $psBackAt)
+                Shot "ps124-$psCase-back"
+                $psOpened = $null   # (the other themes' two rows below are not Editorial's)
+            }
+        }
+        if ($psOpened -and $psOpened -ne 'VideoPlayerPage') {
             $psOnCard = Wait-Until { if ((Ps-Focused).StartsWith($psWant)) { $true } } -Seconds 6 -PollMs 250
             Start-Sleep -Milliseconds 1500
             $psNow = Ps-Focused

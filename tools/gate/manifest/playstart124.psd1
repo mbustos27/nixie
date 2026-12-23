@@ -86,9 +86,9 @@
         SignIn   = 'quickconnect'
         Settings = @()
         Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; NIXIE_LOG_LEVEL = 'debug'; PS124_CASE = 'card' }
-        # 1.23.2: Cinematic too. Not Editorial: the dev build's pointer hook finds no control to open in an Editorial row's card
-        # (its press goes to the poster's image and nothing above it has an Invoke), so the click opens nothing there
-        Themes   = @('Classic', 'DriveIn', 'Cinematic')
+        # 1.23.2: all four. In Editorial a click on a poster opens its details in place, not a page: the check clicks Full details
+        # there, and after Back asks for the details open again with the keyboard on Full details, and the poster where it was
+        Themes   = 'all'
         Sizes    = 'none'
         Dev      = $true   # the click is the dev build's pointer hook
         Minutes  = 8
