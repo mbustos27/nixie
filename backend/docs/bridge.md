@@ -383,7 +383,7 @@ instead of printed raw to stderr.
 global, and the last server item's token would otherwise go to the file's
 host (docs/auth-headers.md).
 
-1.22: mpv itself is handed no `Authorization` header
+1.23.1: mpv itself is handed no `Authorization` header
 (`PlayerManager.AUTH_HEADER_TO_MPV`, docs/auth-headers.md section 5): it
 would send it on to the host a redirect names. The stream's and the
 sidecars' addresses carry the token in their query (`ApiKey`), which mpv

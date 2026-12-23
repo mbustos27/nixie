@@ -65,7 +65,7 @@ and 150% scaling, as in 1.23.0. The full basics gate was not run.
 **Known, not fixed:** memory still rises a little with every Settings visit (about 2 to 3 MB after the first few) and every play
 (about 8 to 10 MB). Both are outside the .NET heap, and the cause is not found. The first Play after starting Nixie still holds the
 window for about a quarter of a second.
-An episode resumed more than ten seconds into its marked credits moves on to the next
+An episode resumed or moved more than ten seconds into its marked credits moves on to the next
 episode at once; found in this release's tests, and there before it. On Silo, a subtitle's signed address can still show on mpv's
 own stats page. The known issues of 1.22.0 still stand, except the token on mpv's pages and the sign-in sent along with a
 redirect. There is no matching TV release yet.
