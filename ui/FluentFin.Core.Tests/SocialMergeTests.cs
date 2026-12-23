@@ -336,6 +336,87 @@ public sealed class SocialMergeTests : IDisposable
 	}
 
 	/// <summary>
+	/// 1.23.2: the handler Windows calls for standby (<see cref="WatchFlow.Power"/>) has ended the party when it returns. With 1.23.1's
+	/// yield the app's handler returned before the party's end had run, so a PC that suspends at once left the friend an invite that could
+	/// not be joined. The work runs on another thread, never under the flow's lock.
+	/// </summary>
+	[Fact]
+	public async Task Standbys_handler_returns_with_the_party_ended_and_ran_it_on_another_thread()
+	{
+		var (sam, bob) = await _w.Friends();
+		var (sams, bobs) = (Watch(sam), Watch(bob));
+		var bobsAddress = Friend(sam, bob);
+		Assert.Null(await sams.Flow.InviteAsync(bobsAddress, Film));
+		await Until(() => bobs.Flow.Pending is not null);
+
+		var flowsLock = (Lock)typeof(WatchFlow).GetField("_lock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(sams.Flow)!;
+		var (changes, onTheCallers, underTheLock) = (0, 0, 0);
+		var handler = -1;
+		sams.Session.Changed += () =>
+		{
+			Interlocked.Increment(ref changes);
+			if (Environment.CurrentManagedThreadId == Volatile.Read(ref handler))
+			{
+				Interlocked.Increment(ref onTheCallers);
+			}
+
+			if (flowsLock.IsHeldByCurrentThread)
+			{
+				Interlocked.Increment(ref underTheLock);
+			}
+		};
+
+		// as Windows calls it: a thread of its own, which the handler holds until the party has ended
+		(bool Done, bool Active, string Status, bool Queued) seen = default;
+		var windows = new Thread(() =>
+		{
+			Volatile.Write(ref handler, Environment.CurrentManagedThreadId);
+			var done = sams.Flow.Power(sleeps: true);
+			seen = (done, sams.Session.IsActive, sams.Session.Status, sam.Inbox.HasOutgoing(bobsAddress)); // read as the handler returns
+		});
+		windows.Start();
+		Assert.True(windows.Join(TimeSpan.FromSeconds(20)), "the handler never returned");
+		Assert.Equal((true, false, WatchFlow.SleepText, false), seen); // ended, and the word that the invite is off has left
+		Assert.True(changes > 0, "the party said nothing as it ended, so this test saw nothing");
+		Assert.Equal((0, 0), (onTheCallers, underTheLock));
+		await Until(() => bobs.Flow.Pending is null); // Bob's card goes while Sam's PC sleeps
+
+		// waking is not waited for, and the inbox comes back
+		Assert.True(sams.Flow.Power(sleeps: false));
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+	}
+
+	/// <summary>1.23.2: the handler waits <see cref="WatchFlow.SleepWithin"/> at most: an end that is held up does not hold Windows up.</summary>
+	[Fact]
+	public async Task Standbys_handler_gives_up_waiting_at_its_limit()
+	{
+		var (sam, bob) = await _w.Friends();
+		var (sams, bobs) = (Watch(sam), Watch(bob));
+		Assert.Null(await sams.Flow.InviteAsync(Friend(sam, bob), Film));
+		await Until(() => bobs.Flow.Pending is not null);
+		sams.Flow.SleepWithin = TimeSpan.FromMilliseconds(300);
+
+		using var held = new ManualResetEventSlim();
+		var first = 0;
+		sams.Session.Changed += () =>
+		{
+			if (Interlocked.Exchange(ref first, 1) == 0)
+			{
+				held.Wait(TimeSpan.FromSeconds(30)); // something the party's end waits on
+			}
+		};
+
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		var done = await Task.Run(() => sams.Flow.Power(sleeps: true));
+		var took = clock.Elapsed;
+		held.Set();
+		Assert.False(done);
+		Assert.InRange(took, TimeSpan.FromMilliseconds(250), TimeSpan.FromSeconds(5));
+		await Until(() => !sams.Session.IsActive); // the work went on by itself
+		await sams.Flow.PowerAsync(sleeps: false);
+	}
+
+	/// <summary>
 	/// Closing Nixie, the three steps run one after another as the app runs them (Watch together, friend status, the inbox): the invite that is
 	/// out is taken back, friends read Offline, and nothing of this PC's asks the relay or a room for anything afterwards.
 	/// </summary>

@@ -152,7 +152,8 @@ public partial class App : Application
 		{
 			if (e.Mode is Microsoft.Win32.PowerModes.Suspend or Microsoft.Win32.PowerModes.Resume)
 			{
-				_ = flow.PowerAsync(e.Mode == Microsoft.Win32.PowerModes.Suspend);
+				// 1.23.2: off this thread, and waited for (a second at most) going to sleep: the party has ended when Windows is told to go on
+				_ = flow.Power(e.Mode == Microsoft.Win32.PowerModes.Suspend);
 			}
 		};
 	}

@@ -644,6 +644,31 @@ public sealed class WatchFlow : IDisposable
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.23.2: standby as the handler Windows calls runs it. Since 1.23.1 <see cref="PowerAsync"/> gives its caller back at once, before
+	/// the party has ended, and the app's handler let it go: a PC that suspends the moment the handler returns had told nobody, and the friend
+	/// kept an invite that could not be joined. Here the work runs on another thread (nothing of it runs on the caller's, so no lock of the
+	/// caller's and no lock of the flow's is held across it, as in 1.23.1), and going to sleep the caller waits for it, <see cref="SleepWithin"/>
+	/// at most. False: the wait ran out first (the work goes on by itself).
+	/// </summary>
+	public bool Power(bool sleeps)
+	{
+		var work = Task.Run(() => PowerAsync(sleeps));
+		if (!sleeps)
+		{
+			return true; // waking: nothing has to be out before the handler returns
+		}
+
+		try
+		{
+			return work.Wait(SleepWithin);
+		}
+		catch (AggregateException)
+		{
+			return true; // sleep goes on
+		}
+	}
+
 	/// <summary>How long the inbox's switch waits for the word that an invite is off to reach the relay, before it closes anyway.</summary>
 	internal TimeSpan OffWithin { get; set; } = TimeSpan.FromSeconds(2);
 
