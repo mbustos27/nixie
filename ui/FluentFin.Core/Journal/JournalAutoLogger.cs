@@ -158,7 +158,7 @@ public sealed class JournalAutoLogger : IDisposable
 
 		if (play.Outcome is not (BridgeReported.Sent or BridgeReported.Failed) || AutoLogRules.IsShortPlay(play))
 		{
-			_logger.LogDebug("Journal: not logging play session {PlaySession} of {ItemId} ({Outcome}, watched {Watched})", play.PlaySessionId, play.ItemId, play.Outcome, TimeSpan.FromTicks(play.WatchedTicks));
+			_logger.LogDebug("Journal: not logging play session {PlaySession} of {ItemId} ({Outcome}, watched {Watched})", Mpv.BridgeRedaction.PlayForLog(play.PlaySessionId), play.ItemId, play.Outcome, TimeSpan.FromTicks(play.WatchedTicks));
 			return;
 		}
 
@@ -216,7 +216,7 @@ public sealed class JournalAutoLogger : IDisposable
 		var decision = AutoLogRules.Decide(play, before, after, canAsk);
 		if (!decision.Log)
 		{
-			_logger.LogInformation("Journal: play session {PlaySession} of {ItemId} not logged: {Reason}", play.PlaySessionId, play.ItemId, decision.Reason);
+			_logger.LogInformation("Journal: play session {PlaySession} of {ItemId} not logged: {Reason}", Mpv.BridgeRedaction.PlayForLog(play.PlaySessionId), play.ItemId, decision.Reason);
 			return;
 		}
 
@@ -247,11 +247,11 @@ public sealed class JournalAutoLogger : IDisposable
 
 		if (entry is null)
 		{
-			_logger.LogInformation("Journal: play session {PlaySession} of {ItemId} is already in the journal", play.PlaySessionId, play.ItemId);
+			_logger.LogInformation("Journal: play session {PlaySession} of {ItemId} is already in the journal", Mpv.BridgeRedaction.PlayForLog(play.PlaySessionId), play.ItemId);
 			return;
 		}
 
-		_logger.LogInformation("Journal: logged {ItemId} (play session {PlaySession}): {Reason}", play.ItemId, play.PlaySessionId, decision.Reason);
+		_logger.LogInformation("Journal: logged {ItemId} (play session {PlaySession}): {Reason}", play.ItemId, Mpv.BridgeRedaction.PlayForLog(play.PlaySessionId), decision.Reason);
 		if (!decision.OnServer)
 		{
 			store.AddPendingAction(profile, play.ItemId, PendingJournalAction.MarkPlayed, watchedAt, entry.Id);

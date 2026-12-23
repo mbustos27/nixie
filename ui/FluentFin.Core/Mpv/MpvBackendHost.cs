@@ -721,7 +721,7 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		catch (TimeoutException)
 		{
 			logger.LogWarning("The mpv backend had not finished the stop report of play session {PlaySessionId} after {Seconds} s; going on without it",
-				session?.OpenPlay?.PlaySessionId ?? "(none open)", timeout.TotalSeconds);
+				session?.OpenPlay is { } owed ? BridgeRedaction.PlayForLog(owed.PlaySessionId) : "(none open)", timeout.TotalSeconds);
 			return false;
 		}
 		catch (Exception ex)
@@ -1064,7 +1064,7 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 
 				// a state of this session that comes later (snapshots and reports come from different threads) does not open it
 				session.SeenPlaySessions.Add(reported);
-				logger.LogDebug("The mpv backend is done with the stop report of play session {PlaySessionId}: {Outcome}", reported, (e.Data as JsonObject)?["outcome"]?.ToJsonString());
+				logger.LogDebug("The mpv backend is done with the stop report of play session {PlaySessionId}: {Outcome}", BridgeRedaction.PlayForLog(reported), (e.Data as JsonObject)?["outcome"]?.ToJsonString());
 				break;
 			case Bridge.Events.Error when Parse<BridgeError>(e) is { } error:
 				if (error.Fatal && !string.IsNullOrWhiteSpace(error.Message))
@@ -1113,7 +1113,7 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		{
 			var playedAs = session.PlayIdentity ?? session.Identity;
 			session.OpenPlay = new OpenPlaySession(itemId, state.MediaSourceId, playSessionId, playedAs?.ServerUrl, playedAs?.UserId);
-			logger.LogDebug("Play session {PlaySessionId} opened for {ItemId}", playSessionId, itemId);
+			logger.LogDebug("Play session {PlaySessionId} opened for {ItemId}", BridgeRedaction.PlayForLog(playSessionId), itemId); // 1.23.2: its short name, never the id
 		}
 		else if (session.OpenPlay is { MediaSourceId: null } open && open.PlaySessionId == playSessionId && state.MediaSourceId is { Length: > 0 } mediaSourceId)
 		{
@@ -1193,7 +1193,7 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 				// one Stopped, even when FluentFin's own stop had begun (the backend could not finish it)
 				var ended = $"Windows ended the mpv backend as the session ended (exit code 0x{WindowsEndedExitCode:X8})";
 				logger.LogInformation("{Message}{During}; {Play}", ended, session.ShuttingDown ? ", during the app's own stop" : "",
-					session.OpenPlay is { } open ? $"its play session {open.PlaySessionId} had no stop report yet: the app sends it" : "no stop report was owed");
+					session.OpenPlay is { } open ? $"its play session {BridgeRedaction.PlayForLog(open.PlaySessionId)} had no stop report yet: the app sends it" : "no stop report was owed");
 				if (Interlocked.CompareExchange(ref _session, null, session) == session)
 				{
 					ReleaseSession(session);

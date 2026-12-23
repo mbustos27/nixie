@@ -41,7 +41,33 @@ public static partial class BridgeRedaction
 		// ?api_key=x / &ApiKey=x / accessToken=x
 		text = QueryValue().Replace(text, Mask);
 
+		// 1.23.2: a play's own id, in a state event ("playSessionId": "x") or an address (PlaySessionId=x): its short name for a log
+		text = PlayIdValue().Replace(text, m => m.Groups["pre"].Value + PlayForLog(m.Groups["id"].Value) + m.Groups["quote"].Value);
+		text = PlayIdQuery().Replace(text, m => PlayForLog(m.Value));
+
 		return text;
+	}
+
+	/// <summary>
+	/// Nixie 1.23.2: a play's own id (<c>PlaySessionId</c>) as a log names it: "p-" and eight hex digits of its SHA-256. The id itself
+	/// is of use to whoever holds it while the play lasts (a Silo server takes it alone for that play's video), and a log is sent to
+	/// people; the short name still tells one play from another, and is the same on every line about a play. A name that is already
+	/// one stays as it is (a line can pass here twice). Only for logs: every report to the server carries the real id.
+	/// </summary>
+	public static string PlayForLog(string? playSessionId)
+	{
+		if (string.IsNullOrEmpty(playSessionId))
+		{
+			return "(none)";
+		}
+
+		if (PlayName().IsMatch(playSessionId))
+		{
+			return playSessionId;
+		}
+
+		var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(playSessionId));
+		return "p-" + Convert.ToHexStringLower(hash.AsSpan(0, 4));
 	}
 
 	/// <summary>
@@ -73,6 +99,18 @@ public static partial class BridgeRedaction
 	// review's Major): and a signed link's sig= and signature=, and refresh_token=, as the backend's redaction has them
 	[GeneratedRegex("""(?<=\b(?:api_?key|access_?token|refresh_?token|token|st|sig|signature)=)[^&\s'"]+""", RegexOptions.IgnoreCase)]
 	private static partial Regex QueryValue();
+
+	// 1.23.2: "playSessionId": "x" / 'PlaySessionId': 'x' / "play_session_id": "x"
+	[GeneratedRegex("""(?<pre>(?<kq>["'])play_?session_?id\k<kq>\s*:\s*(?<quote>["']))(?<id>(?:\\.|(?!\k<quote>).)*)\k<quote>""", RegexOptions.IgnoreCase)]
+	private static partial Regex PlayIdValue();
+
+	// 1.23.2: ?PlaySessionId=x / &playSessionId=x
+	[GeneratedRegex("""(?<=\bplay_?session_?id=)[^&\s'"]+""", RegexOptions.IgnoreCase)]
+	private static partial Regex PlayIdQuery();
+
+	// 1.23.2: a play's short name, whole
+	[GeneratedRegex("^p-[0-9a-f]{8}$")]
+	private static partial Regex PlayName();
 
 	// devlogs: http-header-fields and what follows it on the line (mpv's echo of the option or property)
 	[GeneratedRegex("""(?<pre>http[-_]header[-_]fields["']?\s*[:=]\s*)(?<rest>[^\r\n]*)""", RegexOptions.IgnoreCase)]
