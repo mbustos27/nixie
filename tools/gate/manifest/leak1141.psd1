@@ -40,4 +40,23 @@
         Minutes  = 14
         Fails173 = 'this check on wip/123-social 2649fb94, before the fix (a Debug build of it, the fake Silo, 2026-12-23): player pages alive 7 after 6 plays in Drive-in (private bytes 556 to 846 MB, threads 148 to 241, handles 5595 to 9231) and 7 in Classic (579 to 837 MB)'
     }
+    # 1.23.1: Editorial kept every library page left with a row parked (its lines' template selector kept the rows' template).
+    # The clicks part never parks a row, so it passed; this job opens a title and scrolls to the library's end, in every theme.
+    @{
+        Id       = 'page-leak-library'
+        Class    = 4
+        Owner    = 'leak1141'
+        What     = 'Movies, a film''s page (Editorial: its details in place, then Full details) and Home 6 times, then Movies, the library scrolled to its end and Home 6 times: after each set the app''s live pages after a full collection hold at most 2 library pages (a library page left with a row pushed out of its grid is let go)'
+        Kind     = 'then'
+        Then     = 'tools\gate\checks\4-page-leak.ps1'
+        Steps    = 'wait:1'
+        SignIn   = 'quickconnect'
+        Settings = @()
+        Env      = @{ NIXIE_HARNESS_LEAKS = '1'; PL_ROUNDS = '6'; PL_PARTS = 'library' }
+        Themes   = 'all'   # each theme has its own library page; Editorial's and Cinematic's draw their own grids
+        Sizes    = 'none'
+        Dev      = $true   # a release build never reads NIXIE_HARNESS_LEAKS
+        Minutes  = 8
+        Fails173 = 'this check on rel/1.23.0 69998b8a, before the fix (a Debug build of it, Editorial, 2026-12-23): library pages alive 6 after the 6 title rounds (private bytes 319 to 613 MB) and 12 after the 6 end rounds (613 to 926 MB)'
+    }
 ) }

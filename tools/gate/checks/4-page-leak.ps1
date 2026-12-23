@@ -19,6 +19,8 @@
 #             PL_ROUNDS times: player pages alive at most 1, player view models at most 1 (below); then (1.23.1, PL_COUNTDOWN
 #             rounds) an episode played to its credits, the Up next prompt counting down (Drive-in: under its board), left by
 #             Back: no player page, no player view model
+#   library  (1.23.1, PL_PARTS=library, the job page-leak-library) a film opened from the library, then the library scrolled
+#             to its end, PL_ROUNDS times each: library pages alive at most 2 (below)
 # The app's private bytes before and after each part are in the details (not bounded: the pages are).
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\4-page-leak.ps1 (NIXIE_LAYOUT the theme)
 # Dot-sourced by drive.ps1: every name here starts with pl / Pl. ASCII only.
@@ -27,7 +29,7 @@ $plId = if ($env:GATE_ID) { $env:GATE_ID } else { 'page-leak' }
 $plTheme = G2-Theme
 $plRounds = if ($env:PL_ROUNDS) { [int]$env:PL_ROUNDS } else { 6 }
 $plWord = if ($env:PL_WORD) { $env:PL_WORD } else { 'glass' }   # the word typed into Find a setting (the find part)
-$plParts = @("$env:PL_PARTS" -split ',' | Where-Object { $_ })   # empty: clicks, settings, find; player: the player part alone
+$plParts = @("$env:PL_PARTS" -split ',' | Where-Object { $_ })   # empty: clicks, settings, find, friends; player or library: that part alone
 
 # the app's last "[leak] live pages" line ("DriveInHomePage 1, SettingsPage 1, ShellPage 1"), or '' when there is none
 function Pl-Live {
@@ -240,12 +242,18 @@ if ($plParts -contains 'player') {
     return
 }
 
-# --- library (1.23, PL_PARTS=library: this part alone, run by hand): Movies, a film's page, then Home, PL_ROUNDS times -----
-# On 2649fb94 Editorial kept its library pages (10 alive, then 8 for good, with 8 letter rows; a full collection went from 171 to
-# 1,121 ms): the letter row's handler on the page's view model held the row's page. Counted here the way a person browses, a
-# title opened from the library each round. At most 4 library pages may be left (the one the frame keeps whole, the ones Back
-# keeps a view model for, and one not yet collected). Not a gate job yet: the clicks part bounds the same pages in every theme.
+# --- library (PL_PARTS=library: this part alone, the job page-leak-library): a title opened, and the library's end ----------
+# Two sets of PL_ROUNDS rounds, counted the way a person browses:
+#   title   Movies, a film's page (Editorial: its details in place, then Full details), then Home
+#   end     Movies, the library scrolled to its end, then Home (the scroll is read back: it has to have moved)
+# At most 2 library pages may be left after each set (the one the frame keeps whole, and one not yet collected).
+# 1.23.1: until then Editorial kept every library page left with a row parked (8 alive after 8 rounds, private bytes 319 to
+# 683 MB; a full collection went from 171 to 1,121 ms). Its lines' template selector kept the rows' template, and an
+# ItemsRepeater holds its selector by a plain COM reference: a row pushed out of the grid (by a title's details, or at the
+# library's end) is parked in a pool on that template, so grid, selector, template, pool, grid was a cycle nothing broke
+# (EditorialLineTemplateSelector). 1.23.0's letter row fix (the clicks part) did not reach it: no click there parks a row.
 if ($plParts -contains 'library') {
+    $plLibMost = 2
     $plDone = 0; $plWhy = ''; $plMb0 = Pl-PrivateMb
     try {
         for ($i = 1; $i -le $plRounds; $i++) {
@@ -272,9 +280,35 @@ if ($plParts -contains 'library') {
     Start-Sleep -Seconds 2
     $plLine = Pl-Live
     $plLibraries = Pl-Count $plLine 'LibraryPage' -Suffix
-    $plOk = [bool]($plDone -eq $plRounds -and $plLine -and $plLibraries -le 4)
+    $plMb1 = Pl-PrivateMb
+    $plOk = [bool]($plDone -eq $plRounds -and $plLine -and $plLibraries -le $plLibMost)
     Check "${plId} [$plTheme, library]: after $plRounds rounds of Movies, a film's page and Home, the library pages left are let go" $plOk (
-        "{0} of {1} rounds{2}; library pages alive {3} (at most 4); private bytes {4} MB before, {5} MB after; the app's lines: {6} | {7}" -f $plDone, $plRounds, $plWhy, $plLibraries, $plMb0, (Pl-PrivateMb), $plLine, (Pl-Models))
+        "{0} of {1} rounds{2}; library pages alive {3} (at most {8}); private bytes {4} MB before, {5} MB after; the app's lines: {6} | {7}" -f $plDone, $plRounds, $plWhy, $plLibraries, $plMb0, $plMb1, $plLine, (Pl-Models), $plLibMost)
+
+    $plDone = 0; $plWhy = ''; $plAt = @()
+    try {
+        for ($i = 1; $i -le $plRounds; $i++) {
+            Open-Nav 'Movies'; $script:page = 'nav:Movies'
+            $plCard = Wait-Until { Find-MediaCard $fixture.movie.name } -Seconds 20 -PollMs 300
+            if (-not $plCard) { throw "round ${i}: the film's card did not show in the library" }
+            $plCard = $null
+            Start-Sleep -Seconds 1
+            [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 50); Start-Sleep -Milliseconds 700
+            [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 100); Start-Sleep -Milliseconds 1200
+            # asked again once the scroll has settled: what comes back is where the library is now
+            $plAt += [Math]::Round([OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 100), 0); Start-Sleep -Milliseconds 500
+            Open-Nav 'Home'; $script:page = 'home'
+            Start-Sleep -Seconds 3
+            $plDone = $i
+        }
+    } catch { $plWhy = " (stopped: $($_.Exception.Message))"; Shot 'page-leak-library-end-stopped' }
+    Start-Sleep -Seconds 2
+    $plLine = Pl-Live
+    $plLibraries = Pl-Count $plLine 'LibraryPage' -Suffix
+    $plMoved = [bool]($plAt.Count -eq $plRounds -and @($plAt | Where-Object { $_ -lt 90 }).Count -eq 0)
+    $plOk = [bool]($plDone -eq $plRounds -and $plLine -and $plMoved -and $plLibraries -le $plLibMost)
+    Check "${plId} [$plTheme, library end]: after $plRounds rounds of Movies, the library scrolled to its end and Home, the library pages left are let go" $plOk (
+        "{0} of {1} rounds{2}; the library's scroll after each: {3} percent (each at least 90); library pages alive {4} (at most {5}); private bytes {6} MB before, {7} MB after; the app's lines: {8} | {9}" -f $plDone, $plRounds, $plWhy, ($plAt -join ' '), $plLibraries, $plLibMost, $plMb1, (Pl-PrivateMb), $plLine, (Pl-Models))
     return
 }
 

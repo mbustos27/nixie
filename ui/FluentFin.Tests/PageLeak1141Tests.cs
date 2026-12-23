@@ -238,6 +238,51 @@ public sealed class PageLeak1141Tests
 		Assert.Contains("$plBoardOk = if ($plTheme -eq 'DriveIn') { $plBoards -eq $plCount } else { $plBoards -eq 0 }", check);
 	}
 
+	// 1.23.1: Editorial kept every library page left with a row parked (a title's details opened, or the library scrolled to its
+	// end): 8 pages after 8 rounds, about 45 MB each. An ItemsRepeater holds its template selector by a plain COM reference, and
+	// parks a row in a pool on the row's DataTemplate; the selector kept that template, so grid, selector, template, pool, grid
+	// was a cycle with a root. The selector keeps no template now (it reads the page's resources, the page held weakly).
+	[Fact]
+	public void EditorialsLineSelector_KeepsNoTemplate_AndThePageNamesItselfToIt()
+	{
+		var selector = typeof(FluentFin.Themes.Editorial.Controls.EditorialLineTemplateSelector);
+		var kept = selector
+			.GetFields(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.DeclaredOnly)
+			.Where(f => typeof(Microsoft.UI.Xaml.DependencyObject).IsAssignableFrom(f.FieldType))
+			.Select(f => f.Name)
+			.ToList();
+		Assert.True(kept.Count == 0, "the selector keeps a XAML object (a template kept here keeps every library page left): " + string.Join(", ", kept));
+
+		// each kind of line gets its template by its key
+		var item = FluentFin.Core.ViewModels.BaseItemViewModel.FromDto(new Jellyfin.Sdk.Generated.Models.BaseItemDto { Id = Guid.NewGuid(), Name = "A" });
+		var row = new FluentFin.Core.ViewModels.EditorialRowLine([item], 0, "A", 1);
+		Assert.Equal("SectionTemplate", FluentFin.Themes.Editorial.Controls.EditorialLineTemplateSelector.KeyFor(new FluentFin.Core.ViewModels.EditorialSectionLine("A", "1 film", 0)));
+		Assert.Equal("RowTemplate", FluentFin.Themes.Editorial.Controls.EditorialLineTemplateSelector.KeyFor(row));
+		Assert.Equal("ListRowTemplate", FluentFin.Themes.Editorial.Controls.EditorialLineTemplateSelector.KeyFor(row with { Metrics = new FluentFin.Core.ViewModels.EditorialGridMetrics { ListForm = true } }));
+		Assert.Equal("DetailsTemplate", FluentFin.Themes.Editorial.Controls.EditorialLineTemplateSelector.KeyFor(new FluentFin.Core.ViewModels.EditorialDetailsLine(item)));
+		Assert.Null(FluentFin.Themes.Editorial.Controls.EditorialLineTemplateSelector.KeyFor("not a line"));
+
+		// the page's resources hold a template under each key, the selector is given none, and the page names itself to it
+		var xaml = Source("Themes", "Editorial", "Views", "EditorialLibraryPage.xaml");
+		foreach (var key in new[] { "SectionTemplate", "RowTemplate", "ListRowTemplate", "DetailsTemplate" })
+		{
+			Assert.Contains($"<DataTemplate x:Key=\"{key}\"", xaml);
+		}
+
+		Assert.Contains("<ec:EditorialLineTemplateSelector x:Key=\"LineTemplates\" />", xaml);
+		Assert.Contains("ItemTemplate=\"{StaticResource LineTemplates}\"", xaml);
+		Assert.Contains("((EditorialLineTemplateSelector)Resources[\"LineTemplates\"]).OwnedBy(this);", Source("Themes", "Editorial", "Views", "EditorialLibraryPage.xaml.cs"));
+
+		// the gate counts the library pages in every theme: a title opened, and the library's end
+		var job = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("tools", "gate", "manifest", "leak1141.psd1")));
+		var library = job[job.IndexOf("Id       = 'page-leak-library'", StringComparison.Ordinal)..];
+		Assert.Contains("PL_PARTS = 'library'", library);
+		Assert.Contains("Themes   = 'all'", library);
+		var check = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("tools", "gate", "checks", "4-page-leak.ps1")));
+		Assert.Contains("$plLibMost = 2", check);
+		Assert.Equal(2, check.Split("$plLibraries -le $plLibMost").Length - 1);
+	}
+
 	// a view model shown and let go (never on the caller's stack)
 	[MethodImpl(MethodImplOptions.NoInlining)]
 	private static void MakeAndCount(List<WeakReference<object>> seen) => Assert.Equal("Owner 2", NavigationService.CountLive<object>(seen, new Owner()));
