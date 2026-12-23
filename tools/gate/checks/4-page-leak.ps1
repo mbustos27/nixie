@@ -155,6 +155,38 @@ if ($plParts -contains 'player') {
     return
 }
 
+# --- library (1.23, PL_PARTS=library: this part alone, run by hand): Movies, a film's page, then Home, PL_ROUNDS times -----
+# On 2649fb94 Editorial kept its library pages (10 alive, then 8 for good, with 8 letter rows; a full collection went from 171 to
+# 1,121 ms): the letter row's handler on the page's view model held the row's page. Counted here the way a person browses, a
+# title opened from the library each round. At most 4 library pages may be left (the one the frame keeps whole, the ones Back
+# keeps a view model for, and one not yet collected). Not a gate job yet: the clicks part bounds the same pages in every theme.
+if ($plParts -contains 'library') {
+    $plDone = 0; $plWhy = ''; $plMb0 = Pl-PrivateMb
+    try {
+        for ($i = 1; $i -le $plRounds; $i++) {
+            Open-Nav 'Movies'; $script:page = 'nav:Movies'
+            $plCard = Wait-Until { Find-MediaCard $fixture.movie.name } -Seconds 20 -PollMs 300
+            if (-not $plCard) { throw "round ${i}: the film's card did not show in the library" }
+            $plBefore = Pl-Live
+            [void](Invoke-Element $plCard)
+            $plCard = $null
+            if (-not (Wait-Until { $l = Pl-Live; if ($l -and $l -ne $plBefore) { $true } } -Seconds 15 -PollMs 250)) { throw "round ${i}: the film's page did not open" }
+            $script:page = 'item'
+            Start-Sleep -Seconds 2
+            Open-Nav 'Home'; $script:page = 'home'
+            Start-Sleep -Seconds 3
+            $plDone = $i
+        }
+    } catch { $plWhy = " (stopped: $($_.Exception.Message))"; Shot 'page-leak-library-stopped' }
+    Start-Sleep -Seconds 2
+    $plLine = Pl-Live
+    $plLibraries = Pl-Count $plLine 'LibraryPage' -Suffix
+    $plOk = [bool]($plDone -eq $plRounds -and $plLine -and $plLibraries -le 4)
+    Check "${plId} [$plTheme, library]: after $plRounds rounds of Movies, a film's page and Home, the library pages left are let go" $plOk (
+        "{0} of {1} rounds{2}; library pages alive {3} (at most 4); private bytes {4} MB before, {5} MB after; the app's lines: {6} | {7}" -f $plDone, $plRounds, $plWhy, $plLibraries, $plMb0, (Pl-PrivateMb), $plLine, (Pl-Models))
+    return
+}
+
 # --- clicks: Movies, then Home, on the top bar ------------------------------------------------------------------------
 $plDone = 0
 $plMb0 = Pl-PrivateMb
