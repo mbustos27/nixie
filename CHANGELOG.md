@@ -1,5 +1,61 @@
 # Changelog
 
+## 1.23.0 - 2026-12-23
+
+Friends you can see online, Watch together in one click, a tidier Settings, and less memory used.
+
+- **Friends**
+  - The Friends page is a list of cards. Each friend has a status line and a **...** menu with **Share with**, **Find** (their title, when
+    it shows) and **Remove**. Remove has an **Undo** that brings back the friend and what they sent.
+  - **Friend status** is new, and off until you turn it on (Friends, **More options**). For each friend you choose **Nothing** (the
+    default), **Online status** or **What I'm watching**. A friend who shares with you shows as Online, Away or Watching, with the title.
+  - No position and no watch history are sent. A profile with an age limit never sends a title: friends see "Watching".
+  - **Add a friend** is one button and one panel: your link with Copy, and a box for a friend's link or code. People who ask are cards at
+    the top, with **Add** and **Don't add**.
+  - One friend's Nixie sending a status with an impossible date can no longer stop everybody's status from updating.
+- **Watch together** (still Beta)
+  - Pick a friend and press **Invite**. They get a card with **Join** and **Not now**. Nothing to copy, paste or type, and nothing joins
+    by itself. Both need the friend inbox on and Nixie 1.23.
+  - The two PCs connect directly when both have Direct link on and it works, and through Nixie's relay otherwise. The relay can't read or
+    change what is sent. The screen says which of the two it is.
+  - In the player, a chip says who you're watching with, with **Leave**. Both of you are told why a party ended.
+  - **Join** opens the title's page when the server you use has it.
+  - Removing a friend, turning the friend inbox off, or standby takes an invite back and ends the party.
+  - Addresses, ports and pasted codes are still there, under **Connect another way**. An invite that names a typed address no longer gets
+    the one-click card. It is filled in there, and before you press Join a line says where it connects and that your friend will see
+    your IP address.
+- **Settings**
+  - A new **Home** group. **Skipping** is one heading under Playback. Advanced is just above About.
+  - **Find a setting** also finds the switches inside a list (kinds of collections, skip rules, saved sign-ins) and opens the list.
+  - Choices with no obvious way back name their default, and several texts are plainer.
+  - On a Silo sign-in, **SyncPlay** is off and names Watch together instead.
+- **Memory**
+  - A video you played no longer leaves its player page in memory. Every play did, since 1.0: about 45 MB a play before, about 10 after.
+  - Settings no longer keeps a page for every visit, as 1.22.0 did (24 to 37 MB each).
+  - Opening Settings, a library or the Watch together screen many times no longer keeps a copy of each in memory.
+- **Security and privacy**
+  - With mpv's own player controls (not the default), mpv's stats page, track list, console and file name no longer show your sign-in
+    token. The limit: if mpv's helper script is missing or can't run, the stats page can still show the address, token included.
+  - The player never hands a video's address to yt-dlp.
+  - A subtitle that is still downloading when you stop a video is dropped, and its file is removed.
+  - PRIVACY.md is up to date: friend status, the relay, and what the friend inbox's server sees and keeps.
+- **Fixes**
+  - Settings in Cinematic: Tab from Volume step keeps the next switch in view.
+  - Friends: holding Enter on Add a friend no longer goes on to press Copy.
+  - Settings: the credits card says Nixie, not the app's old name.
+
+**Checked:** <core> Core tests and <app> app tests passed, 0 failed. Off-screen against test servers and a copy of the relay on the build PC:
+Friends in Classic, Watch together in Classic and Drive-in and with Direct link on, the friend inbox, Settings in all four themes, and
+memory after six visits and six plays.
+
+**Not checked:** two real PCs, the live relay, real routers, a real gamepad, Narrator by ear, 150% scaling, canceling a subtitle download
+over HTTPS. The full basics gate was stopped at 4 of 436 jobs; those 4 passed.
+
+**Known, not fixed:** memory still rises a little with every Settings visit, though only one page stays alive. About 10 MB still stays
+after each play. Nixie can freeze for a long moment while it tidies up memory. After pressing R on Home, the Continue watching row can be
+drawn scrolled several cards along, as in 1.22.0. On Silo, a subtitle's signed address can still show on mpv's own stats page. The known
+issues of 1.22.0 still stand, except the token on mpv's pages. There is no matching TV release yet.
+
 ## 1.22.0 - 2026-12-22
 
 Better Collections, easier subtitles, and safer sign-in away from home.
