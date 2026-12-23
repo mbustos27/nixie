@@ -195,9 +195,11 @@ class _Bridge:
     def __init__(self, folder):
         self.config = os.path.join(folder, "config")
         os.makedirs(self.config)
-        with open(os.path.join(self.config, "mpv.conf"), "w") as handle:
+        with open(os.path.join(self.config, "mpv.conf"), "w",
+                  encoding="utf-8") as handle:
             handle.write("ao=null\n")
-        with open(os.path.join(self.config, "conf.json"), "w") as handle:
+        with open(os.path.join(self.config, "conf.json"), "w",
+                  encoding="utf-8") as handle:
             json.dump({"mpv_log_level": "debug"}, handle)
         self.log = os.path.join(folder, "bridge.log")
         self.err_path = os.path.join(folder, "stderr.txt")

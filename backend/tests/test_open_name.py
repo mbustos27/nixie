@@ -317,7 +317,7 @@ class SidecarTest(unittest.TestCase):
             "http://h/Stream.%s?ApiKey=x" % ("a" * 30), 3)
         self.assertTrue(odd.endswith("subtitle-0-3.srt"), odd)
         # each start empties it
-        with open(path, "w") as handle:
+        with open(path, "w", encoding="utf-8") as handle:
             handle.write("old")
         self.names.folder(self.folder)
         self.assertFalse(os.path.exists(path))
