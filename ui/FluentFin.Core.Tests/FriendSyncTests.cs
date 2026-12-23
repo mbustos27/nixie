@@ -226,6 +226,46 @@ public sealed class FriendSyncTests
 		Assert.Equal(PresenceState.Offline, alex.Sync.PresenceOf(sam.Me).State); // Sam's PC lost power
 	}
 
+	/// <summary>
+	/// 1.23 (the security review's S2): the date in a status is its sender's word. One near long.MaxValue made the arithmetic throw, which ended the
+	/// status loop for every friend, at every start, for as long as the relay kept the value. It is dropped, and the others are read.
+	/// </summary>
+	[Theory]
+	[InlineData(long.MaxValue)]
+	[InlineData(long.MaxValue - 1000)]
+	[InlineData(long.MaxValue / 2)]
+	public async Task A_status_with_an_absurd_date_from_one_friend_is_dropped_and_the_others_are_still_read(long at)
+	{
+		var w = new World();
+		var (sam, alex, kim) = (w.Device("Sam"), w.Device("Alex"), w.Device("Kim"));
+		sam.Contacts = [new(alex.Me, Share: SyncShare.Presence), new(kim.Me, Share: SyncShare.Presence)];
+		alex.Contacts = [new(sam.Me, Share: SyncShare.Presence)];
+		kim.Contacts = [new(sam.Me, Share: SyncShare.Presence)];
+		var bad = SyncValue.Of(ValueKind.Presence, "", at, new Presence(PresenceState.Online));
+		w.Relay.Put(sam.Me.BoxHash, alex.Me.BoxHash, "zz", bad.Seal(alex.Id, sam.Me)!, 600);
+
+		await w.Everyone(); // lets each other in
+		w.Now += FriendSync.RefusedWait;
+		await w.Everyone();
+		await w.Everyone(); // no step threw
+
+		Assert.True(sam.Sync.BadValues >= 1);
+		Assert.Equal("date", sam.Sync.LastBadValue);
+		Assert.Equal(PresenceState.Online, sam.Sync.PresenceOf(kim.Me).State); // the other friend's is read
+		Assert.Equal(PresenceState.Online, sam.Sync.PresenceOf(alex.Me).State); // and the same friend's real one after it
+
+		// a day ahead is still a clock that differs; two days is not
+		var near = SyncValue.Of(ValueKind.Presence, "", w.Now.AddHours(23).ToUnixTimeMilliseconds(), new Presence(PresenceState.Online));
+		var far = SyncValue.Of(ValueKind.Presence, "", w.Now.AddDays(2).ToUnixTimeMilliseconds(), new Presence(PresenceState.Online));
+		var before = sam.Sync.BadValues;
+		w.Relay.Put(sam.Me.BoxHash, alex.Me.BoxHash, "zy", near.Seal(alex.Id, sam.Me)!, 600);
+		await sam.Sync.TickAsync();
+		Assert.Equal(before, sam.Sync.BadValues);
+		w.Relay.Put(sam.Me.BoxHash, alex.Me.BoxHash, "zx", far.Seal(alex.Id, sam.Me)!, 600);
+		await sam.Sync.TickAsync();
+		Assert.Equal(before + 1, sam.Sync.BadValues);
+	}
+
 	[Fact]
 	public async Task Going_offline_is_seen_at_the_next_look()
 	{

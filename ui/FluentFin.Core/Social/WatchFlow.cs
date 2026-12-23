@@ -288,7 +288,7 @@ public sealed class WatchFlow : IDisposable
 
 		if (code.StartsWith(WatchInvite.Prefix, StringComparison.Ordinal))
 		{
-			return HasCard(arrival.From); // the card; else the notice and the box, as 1.22 had them
+			return HasCard(arrival); // the card; else the notice and the box, as 1.22 had them
 		}
 
 		lock (_lock)
@@ -301,7 +301,19 @@ public sealed class WatchFlow : IDisposable
 	/// Whose invite gets a card with Join: a friend added on both sides. Somebody this PC added who hasn't added it back can still send an invite (they have
 	/// the address from the request); theirs is filled in under "Connect another way" and says who sent it, as 1.22 did, and nothing more is offered.
 	/// </summary>
-	public bool HasCard(InboxAddress from) => _inbox.IsMutual(from);
+	/// <para>
+	/// 1.23 (the security review's S1): and only an invite Nixie connects by itself, the relay's room or a direct link between the two PCs (a punched
+	/// one). A plain invite names an address its maker typed: Join on a card dialed it, whatever it was (a device on this PC's network, this PC itself),
+	/// unencrypted and with Direct link off, while the screen spoke of the relay. That kind is filled in under "Connect another way", as in 1.22, where
+	/// the person sees the address and chooses.
+	/// </para>
+	public bool HasCard(InboxArrival arrival) => _inbox.IsMutual(arrival.From) && IsCardKind(WatchInvite.TryParse(arrival.WatchCode));
+
+	/// <summary>The kinds of invite a card's Join may connect to: the room's, and a punched direct one. Never an address somebody wrote.</summary>
+	internal static bool IsCardKind(WatchInvite? invite) => invite is { IsRoom: true } or { IsPunch: true };
+
+	/// <summary>Join's answer for an invite that names a typed address.</summary>
+	public const string TypedAddressText = "This invite names an address to connect to. Open Watch together and use Connect another way to see it and join.";
 
 	/// <summary>The friend's answer to the invite that is out is taken as it comes: nobody pastes or presses anything.</summary>
 	private void TakeAnswers()
@@ -460,7 +472,7 @@ public sealed class WatchFlow : IDisposable
 
 		EndWithRemoved();
 		TakeAnswers();
-		var arrival = _inbox.WaitingInvites.FirstOrDefault(a => HasCard(a.From)); // a friend's on both sides, not run out; the oldest
+		var arrival = _inbox.WaitingInvites.FirstOrDefault(HasCard); // a friend's on both sides, of a kind Nixie connects by itself, not run out; the oldest
 		var invite = arrival?.WatchCode is { } text ? WatchInvite.TryParse(text) : null;
 		var canShow = CanShow();
 		Shown? fresh = null;
@@ -491,20 +503,25 @@ public sealed class WatchFlow : IDisposable
 				(missed, _unseen) = (_unseen, null); // it ran out behind the film: said once, now that a line has a place
 			}
 
-			if (_shown is null || fresh is not null)
+			// the timer is set again when it came and the same invite is still good: it waits no longer than an hour at a time (Due), so the card of
+			// an invite that lasts longer stayed after its end, with a Join that could only say it was gone
+			if (_shown is null || fresh is not null || _expiryCame)
 			{
+				_expiryCame = false;
 				_expiry?.Dispose();
-				_expiry = fresh is null ? null : new Timer(_ =>
+				ExpiryIn = _shown is null ? null : Due(_shown.Invite.ExpiresAt - _inbox.Now());
+				ExpirySet += _shown is null ? 0 : 1;
+				_expiry = ExpiryIn is not { } due ? null : new Timer(_ =>
 				{
 					try
 					{
-						Look();
+						ExpiryCame();
 					}
 					catch (Exception)
 					{
 						// nothing may escape a timer's thread
 					}
-				}, null, Due(invite!.ExpiresAt - _inbox.Now()), Timeout.InfiniteTimeSpan);
+				}, null, due, Timeout.InfiniteTimeSpan);
 			}
 		}
 
@@ -652,6 +669,24 @@ public sealed class WatchFlow : IDisposable
 		await _inbox.FlushAsync(OffWithin, [with]).ConfigureAwait(false);
 	}
 
+	private bool _expiryCame;
+
+	/// <summary>How long the card's timer was last set for, or null with no card to end; and how many times it was set.</summary>
+	internal TimeSpan? ExpiryIn { get; private set; }
+
+	internal int ExpirySet { get; private set; }
+
+	/// <summary>The card's timer came: looks again, and sets the timer again when the invite is still good.</summary>
+	internal void ExpiryCame()
+	{
+		lock (_lock)
+		{
+			_expiryCame = true;
+		}
+
+		Look();
+	}
+
 	/// <summary>When to look again for an invite that runs out in <paramref name="left"/>: just after, and never further off than an hour (the date in an invite is its maker's word, and a timer takes no more than 49 days).</summary>
 	internal static TimeSpan Due(TimeSpan left) =>
 		left < TimeSpan.Zero ? TimeSpan.FromMilliseconds(500) : left > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : left + TimeSpan.FromMilliseconds(500);
@@ -779,10 +814,15 @@ public sealed class WatchFlow : IDisposable
 			return inIts && _session is { IsActive: true, Role: WatchRole.Guest } ? null : GoneText; // joined already, by the first press; or gone
 		}
 
-		if (shown is null || !_inbox.WaitingInvites.Any(a => a.WatchCode == shown.Code && HasCard(a.From)))
+		if (shown is null || !_inbox.WaitingInvites.Any(a => a.WatchCode == shown.Code && HasCard(a)))
 		{
 			Look();
 			return GoneText;
+		}
+
+		if (!IsCardKind(shown.Invite))
+		{
+			return TypedAddressText; // S1: no card shows one, and nothing here dials an address somebody wrote
 		}
 
 		// a direct invite made by hand ("Connect another way", or a Nixie 1.22): its host waits for an answer code and knows nothing of the room, so with

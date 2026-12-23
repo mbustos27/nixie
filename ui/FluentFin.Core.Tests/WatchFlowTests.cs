@@ -385,6 +385,74 @@ public sealed partial class WatchFlowTests : IDisposable
 		Assert.Equal(("Bob didn't join before the invite ran out. " + PartyText.RoomNeeds, false), (later.Status, later.IsActive));
 	}
 
+	/// <summary>
+	/// 1.23 (the memory review's m5): the card's timer waits an hour at most, and was set once per invite. An invite that says it lasts three
+	/// hours (the date is its maker's word) kept its card after its end, until something else made Nixie look.
+	/// </summary>
+	[Fact]
+	public async Task The_cards_timer_is_set_again_while_a_long_invite_is_good_and_the_card_goes_at_its_end()
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
+		var invite = WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow) with { ExpiresAt = DateTimeOffset.UtcNow.AddHours(3) };
+		Assert.True(sam.Inbox.TrySendWatch(sam.Friend, invite.ToCode()));
+		await Until(() => bob.Flow!.Pending is not null);
+		Assert.Equal((TimeSpan.FromHours(1), 1), (bob.Flow!.ExpiryIn, bob.Flow.ExpirySet));
+
+		bob.Clock.Ahead = TimeSpan.FromHours(1);
+		bob.Flow.ExpiryCame(); // the timer's call
+		Assert.NotNull(bob.Flow.Pending);
+		Assert.Equal((TimeSpan.FromHours(1), 2), (bob.Flow.ExpiryIn, bob.Flow.ExpirySet));
+
+		bob.Clock.Ahead = TimeSpan.FromMinutes(150);
+		bob.Flow.ExpiryCame();
+		Assert.NotNull(bob.Flow.Pending);
+		Assert.Equal(3, bob.Flow.ExpirySet);
+		Assert.InRange(bob.Flow.ExpiryIn!.Value, TimeSpan.FromMinutes(29), TimeSpan.FromMinutes(31)); // to the invite's own end now
+
+		bob.Clock.Ahead = TimeSpan.FromHours(3) + TimeSpan.FromSeconds(2);
+		bob.Flow.ExpiryCame();
+		Assert.Null(bob.Flow.Pending);
+		Assert.Equal((null, 3), (bob.Flow.ExpiryIn, bob.Flow.ExpirySet)); // no card, no timer
+		Assert.Equal(WatchFlow.GoneText, await bob.Flow.JoinAsync());
+	}
+
+	/// <summary>
+	/// 1.23 (the security review's S1): a plain invite names an address its maker typed. From a friend added on both sides it got the one-click card,
+	/// and Join dialed whatever host and port it said (this PC itself, a device on its network), unencrypted, with Direct link off. No card now; Join
+	/// has nothing to join; it waits under "Connect another way", where the address is seen, as in 1.22.
+	/// </summary>
+	[Fact]
+	public async Task A_friends_invite_that_names_a_typed_address_gets_no_card_and_Join_dials_nothing()
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
+		using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+		listener.Start();
+		var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+		var plain = WatchInvite.Create("127.0.0.1", port, "Sam", DateTimeOffset.UtcNow);
+		Assert.False(plain.IsRoom || plain.IsPunch);
+		Assert.False(WatchFlow.IsCardKind(plain));
+		Assert.True(sam.Inbox.TrySendWatch(sam.Friend, plain.ToCode()));
+		await Until(() => bob.Inbox.WaitingInvites.Count > 0); // it came, from a friend added on both sides
+		Assert.True(bob.Inbox.IsMutual(bob.Inbox.WaitingInvites[0].From));
+
+		bob.Flow!.Look();
+		Assert.Null(bob.Flow.Pending);
+		Assert.False(bob.Flow.HasCard(bob.Inbox.WaitingInvites[0]));
+		Assert.Equal(WatchFlow.GoneText, await bob.Flow.JoinAsync());
+		await Task.Delay(400);
+		Assert.False(listener.Pending(), "nothing dialed the address in the invite");
+		Assert.False(bob.Session.IsActive, Show(bob));
+
+		// it is still there for "Connect another way": filled into the box, where the person sees it and chooses
+		using var screen = new WatchTogetherViewModel(bob.Session, bob.Social, bob.Inbox, bob.Flow);
+		Assert.Equal(plain.ToCode(), screen.JoinText);
+		Assert.False(listener.Pending());
+
+		// the kinds Nixie connects by itself still get the card
+		Assert.True(WatchFlow.IsCardKind(WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow)));
+		Assert.True(WatchFlow.IsCardKind(WatchInvite.CreatePunch(["203.0.113.7:4000"], "Sam", DateTimeOffset.UtcNow)));
+	}
+
 	[Fact]
 	public async Task An_invite_from_a_friend_who_was_removed_since_is_gone()
 	{

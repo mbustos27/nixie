@@ -861,6 +861,8 @@ public sealed class FriendPresence : IAsyncDisposable
 		return sync;
 	}
 
+	private int _badSaid;
+
 	private async Task LoopAsync(FriendSync sync, CancellationToken ct)
 	{
 		try
@@ -876,6 +878,12 @@ public sealed class FriendPresence : IAsyncDisposable
 				sync.HasPush = _inbox.State == InboxLiveState.Live;
 				sync.Now(presence);
 				var tick = await sync.TickAsync(ct).ConfigureAwait(false);
+				if (sync.BadValues != _badSaid)
+				{
+					_badSaid = sync.BadValues;
+					_log?.LogWarning("[status] {Count} value(s) from friends could not be used and were dropped ({Kind})", sync.BadValues, sync.LastBadValue); // the kind only, never the value
+				}
+
 				lock (_lock)
 				{
 					Keep(force: false);

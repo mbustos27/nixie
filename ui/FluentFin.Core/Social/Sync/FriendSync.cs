@@ -83,6 +83,14 @@ public sealed class FriendSync
 	/// <summary>The longest a presence is good for after its writer's signed time: 15 minutes, and the 10 two clocks the relay takes can be apart.</summary>
 	private static readonly TimeSpan PresenceLasts = TimeSpan.FromMinutes(25);
 
+	/// <summary>How far ahead of this PC's clock a friend's value may be dated (clocks differ; nobody's differs by more).</summary>
+	internal static readonly TimeSpan AheadMost = TimeSpan.FromDays(1);
+
+	/// <summary>How many values were dropped as unusable (a date out of range, or one that threw), and the last one's kind: "date", or an exception's type.</summary>
+	public int BadValues { get; private set; }
+
+	public string? LastBadValue { get; private set; }
+
 	/// <summary>How long the relay keeps an "offline": long enough for a friend's Nixie to read it, and then it is gone by itself.</summary>
 	internal static readonly TimeSpan GoodbyeKeep = TimeSpan.FromMinutes(1);
 
@@ -733,12 +741,21 @@ public sealed class FriendSync
 
 			foreach (var row in call.Value!.Slots)
 			{
-				if (SyncValue.Open(row.Body, _me, known) is var (from, value))
+				try
 				{
-					lock (_lock)
+					if (SyncValue.Open(row.Body, _me, known) is var (from, value))
 					{
-						run.Changed |= Take(from, value, row.Left);
+						lock (_lock)
+						{
+							run.Changed |= Take(from, value, row.Left);
+						}
 					}
+				}
+				catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+				{
+					// S2: one friend's value is that friend's only. Thrown on, it ended the whole step, and with it everybody's status
+					BadValues++;
+					LastBadValue = ex.GetType().Name; // the type only: never what a friend wrote
 				}
 
 				_cursor = Math.Max(_cursor, row.Id);
@@ -754,6 +771,16 @@ public sealed class FriendSync
 	/// <summary>One opened value. True when something a page shows changed.</summary>
 	private bool Take(InboxAddress from, SyncValue value, TimeSpan left)
 	{
+		// 1.23 (the security review's S2): the date is the sender's word. One near long.MaxValue made the arithmetic below throw, which ended the
+		// status loop for every friend, at every start, for as long as the relay kept the value. A value dated before 1970 or more than a day
+		// ahead of this PC's clock is nobody's real status: dropped before anything is done with it (and it could never be replaced by a real one)
+		if (value.At < 0 || value.At > _now().ToUnixTimeMilliseconds() + (long)AheadMost.TotalMilliseconds)
+		{
+			BadValues++;
+			LastBadValue = "date";
+			return false;
+		}
+
 		var seen = $"{from.Id}|{value.Kind}|{value.Id}";
 		if (_seen.TryGetValue(seen, out var last) && value.At < last)
 		{

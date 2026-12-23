@@ -101,7 +101,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 				FromInbox = $"{from.From.Name} sent this answer. Press Connect.";
 			}
 		}
-		else if (CanStart && string.IsNullOrWhiteSpace(JoinText) && _inbox?.WaitingInvites.FirstOrDefault(a => _flow?.HasCard(a.From) != true) is { WatchCode: { } invite } sender) // 1.23: with one-click invites it has its card, with Join and Not now
+		else if (CanStart && string.IsNullOrWhiteSpace(JoinText) && _inbox?.WaitingInvites.FirstOrDefault(a => _flow?.HasCard(a) != true) is { WatchCode: { } invite } sender) // 1.23: with one-click invites it has its card, with Join and Not now
 		{
 			JoinText = invite;
 			_friendsInvite = (invite, sender.From); // sealed by an added friend's key, so Join asks nothing more; any other text in the box is asked about
