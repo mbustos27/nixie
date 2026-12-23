@@ -18,7 +18,7 @@
         Sizes    = 'none'
         Dev      = $true   # the pointer on Play is the dev build's hook
         Minutes  = 14
-        Fails173 = 'see briefs: the same job on the build before the fix fails the window-answers check (and the started-ahead checks, which it does not have)'
+        Fails173 = 'the same job on the build before the fix (2649fb94, a Debug build, the fake Silo, 2026-12-23) fails the window-answers check: the window took 1.3 to 1.6 s to answer during a cold Play, with a [freeze] line; that build has none of the started-ahead lines either, so those checks fail on it too'
     }
     @{
         Id       = 'play-start-cold'

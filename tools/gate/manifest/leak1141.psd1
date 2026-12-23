@@ -34,7 +34,7 @@
         SignIn   = 'quickconnect'
         Settings = @()
         Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO_MODE = 'password'; NIXIE_HARNESS_LEAKS = '1'; PL_ROUNDS = '6'; PL_PARTS = 'player'; PL_COUNTDOWN = '6' }
-        Themes   = @('Classic', 'DriveIn')   # one player page in every theme; these two dress it least and most
+        Themes   = 'all'   # one player page in every theme, each with its own Home entry and its own dress (1.23.1: Editorial and Cinematic too)
         Sizes    = 'none'
         Dev      = $true   # a release build never reads NIXIE_HARNESS_LEAKS
         Minutes  = 14

@@ -229,7 +229,7 @@ public sealed class PageLeak1141Tests
 		Assert.Contains("PL_PARTS = 'player'", player);
 		Assert.Contains("PL_ROUNDS = '6'", player);
 		Assert.Contains("NIXIE_FAKE_PROFILE = 'silo-native'", player);
-		Assert.Contains("Themes   = @('Classic', 'DriveIn')", player);
+		Assert.Contains("Themes   = 'all'", player[..player.IndexOf("Fails173", StringComparison.Ordinal)]); // 1.23.1: Editorial and Cinematic too
 		var check = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("tools", "gate", "checks", "4-page-leak.ps1")));
 		Assert.Contains("$plPages -le 1 -and $null -ne $plVms -and $plVms -le 1", check);
 		// 1.23.1: and six plays to the Up next countdown (Drive-in: its board standing each time), each left by Back: none left at all
