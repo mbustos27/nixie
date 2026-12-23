@@ -123,4 +123,34 @@ public sealed partial class WatchFlowTests
 		Assert.Contains("Sam took the invite back.", bob.Said);
 		Assert.True(sam.Inbox.HasOutgoing(toCasey));
 	}
+
+	// ---- N4: a title is opened for the party it came with, and not after that party is left
+
+	[Theory]
+	[InlineData(false)] // Leave
+	[InlineData(true)] // the host ends it
+	public async Task A_title_still_being_looked_up_is_not_opened_after_the_party_is_left(bool hostEnds)
+	{
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
+		var titles = new ProfileTitles(() => "server-a|adult") { Takes = TimeSpan.FromMilliseconds(900) };
+		bob.Flow!.Titles = titles;
+		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend, Film));
+		await Until(() => bob.Flow.Pending is not null);
+		Assert.Null(await bob.Flow.JoinAsync()); // at once: the server has 900 ms to go
+		if (hostEnds)
+		{
+			await Together(sam, bob);
+			sam.Session.Leave(null);
+			await Ticking(() => !bob.Session.IsActive, bob);
+		}
+		else
+		{
+			bob.Session.Leave(null);
+		}
+
+		await bob.Flow.Opening;
+		Assert.Single(titles.AskedAs); // it was looked up
+		Assert.Empty(titles.OpenedAs); // and nothing opened once the party was over
+		Assert.False(bob.Session.IsActive);
+	}
 }

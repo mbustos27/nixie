@@ -60,6 +60,7 @@ public sealed class WatchFlow : IDisposable
 	private Sent? _out;
 	private Shown? _shown;
 	private Shown? _joined; // the friend's invite that was joined, until its party is on or over
+	private Shown? _partyOf; // the friend's invite whose party this PC is in, until that party is over: its title is opened for that party only
 	private string? _visible; // the invite whose card is up
 	private string? _unseen; // who invited while nothing could be shown
 	private Timer? _expiry;
@@ -415,6 +416,11 @@ public sealed class WatchFlow : IDisposable
 				_joined = null; // in, or over: an "off" for it means nothing now
 			}
 
+			if (!_session.IsActive)
+			{
+				_partyOf = null; // over: a title still being looked up is not opened behind the user's back
+			}
+
 			if (_out is { } sent)
 			{
 				sent.Joined |= _session.IsConnected && _session.InviteCode == sent.Code;
@@ -555,7 +561,7 @@ public sealed class WatchFlow : IDisposable
 		{
 			// the lookup may still run (Join was quick), or be a new one (the user changed with the card up): waited for, not long
 			var found = await lookup.Task.WaitAsync(TitleWait).ConfigureAwait(false);
-			if (found is not null && Who() == lookup.As)
+			if (found is not null && Who() == lookup.As && IsIn(shown)) // not after Leave, or for a party that ended while the server answered
 			{
 				await titles.OpenAsync(found).ConfigureAwait(false);
 			}
@@ -567,6 +573,15 @@ public sealed class WatchFlow : IDisposable
 		catch (Exception ex) when (ex is not OperationCanceledException)
 		{
 			// the party is on; the title is opened by hand
+		}
+	}
+
+	/// <summary>This PC is still in (or still joining) the party that came of this invite.</summary>
+	private bool IsIn(Shown shown)
+	{
+		lock (_lock)
+		{
+			return ReferenceEquals(_partyOf, shown) && _session is { IsActive: true, Role: WatchRole.Guest };
 		}
 	}
 
@@ -666,6 +681,7 @@ public sealed class WatchFlow : IDisposable
 			lock (_lock)
 			{
 				_joined = shown; // before the card goes: its host's "off" has somebody to reach from here on
+				_partyOf = null; // an earlier party's title has nothing to open now
 			}
 
 			_inbox.WatchDone(shown.Code);
@@ -704,6 +720,11 @@ public sealed class WatchFlow : IDisposable
 					_session.Leave("");
 					return AnswerNotSentText;
 				}
+			}
+
+			lock (_lock)
+			{
+				_partyOf = _session is { IsActive: true, Role: WatchRole.Guest } ? shown : null; // left already (a quick Leave): nothing opens
 			}
 
 			Opening = OpenTitleAsync(shown); // not waited for: the party is joined, and its screen closes now
