@@ -204,7 +204,14 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
   card says "Shared once Sam's Nixie allows it", and it is tried again after 20 seconds, 2 minutes, then every 10 minutes, and from the
   fifth try once an hour, until their Nixie's status shows up here.
 - **A profile with an age limit never sends a title:** "What I'm watching" then says that something is watched, without the title, and
-  the menu says so. A profile switch drops the title that was read for the profile before.
+  the menu says so. A profile switch drops the title that was read for the profile before. The answer has three values: no limit, a
+  limit, can't be told. It is asked when status comes on and for each title. The age-limit text shows only for a known limit; while it
+  can't be told nothing is said about limits, no title goes, and it is asked again every 30 seconds while a title waits. On native Silo,
+  "last known to have no limit" counts for sending only from an answer in this run (`SuggestionNames.MaySendTitlesAsync`), not from what
+  the saved index was read under.
+- **The relay out of reach:** the card says "Not shared right now: Nixie can't reach the friend inbox's server" while the last step
+  failed or the inbox has no connection. A box's own "slow down" (429) is kept apart from a turned-away write's wait: choosing again
+  never shortens it. With nobody shared with, the moment of "away" runs no step.
 - **Away** also when nobody has touched the PC for 5 minutes with Nixie in front (Windows' last-input time, or Nixie's own for a gamepad);
   a film that plays is never away.
 - **Sleep, offline, another window holding the inbox, close:** the loop stops with the inbox (`FriendInbox.State`), after one "offline" when there
