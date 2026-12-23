@@ -213,7 +213,8 @@ class ShownNameTest(unittest.TestCase):
         for key in ("api_key", "ApiKey", "access_token", "AccessToken",
                     "X-Emby-Token", "x-mediabrowser-token", "token", "Token",
                     "X-Emby-Authorization", "refresh_token",
-                    "X-Profile-Token", "st", "sig", "signature"):
+                    "X-Profile-Token", "st", "sig", "signature",
+                    "PlaySessionId", "playsessionid"):
             with self.subTest(key=key):
                 url = BASE + "stream?a=1&%s=%s&b=2" % (key, TOKEN)
                 self.assertEqual(BASE + "stream?a=1&b=2",

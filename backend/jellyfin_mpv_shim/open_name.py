@@ -83,7 +83,12 @@ TOKEN_KEYS = frozenset({
 #: stream, so a name does not show it either. A sidecar that carries only
 #: one of these is still mpv's to fetch (`carries_token`): the backend asks
 #: a Silo server nothing (`bridge_silo`).
-SIGNED_KEYS = frozenset({"st", "sig", "signature"})
+#: 1.23.1: and the play's own id (`PlaySessionId`, `media.py`). A Silo
+#: server reached through its Jellyfin-compatible layer serves the stream to
+#: a request that carries nothing else, so it is kept off mpv's pages as the
+#: others are. The UI's frame reader has the same list
+#: (`FrameStreamRules.HiddenKeys`; a test there reads both).
+SIGNED_KEYS = frozenset({"st", "sig", "signature", "playsessionid"})
 #: Every parameter a name is shown without.
 HIDDEN_KEYS = TOKEN_KEYS | SIGNED_KEYS
 #: A sidecar larger than this is not ours to hold (text is a few hundred KB).

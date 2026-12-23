@@ -175,9 +175,17 @@ What follows from it:
   `ApiKey`, as Nixie's built-in player sends. Without the header, a server
   that does not read `ApiKey` has nothing else to know the request by: a
   Silo server signed in through its Jellyfin-compatible layer takes a
-  sign-in token, a `PlaySessionId` or a tag. Not a credential (it is in
-  every progress report); it stays in the file's name. Not run against a
-  real Silo server (`tests/test_player_auth_scope.py`, `StaticAddressTest`).
+  sign-in token, a `PlaySessionId` or a tag. That makes it a credential for
+  this one play on such a server: whoever has it can be given the stream
+  while the play's session lasts (it is not the sign-in, and opens nothing
+  else). So mpv's pages do not show it: it is out of the file's name
+  (`open_name.SIGNED_KEYS`, and the UI's frame reader's same list), and
+  mpv's own log lines lose the whole query (`redact_mpv`). **Not hidden
+  elsewhere:** it is in every progress report and `state` event, and the
+  app's own log names a play by it, so a log sent to someone holds the ids
+  of the plays in it (each good only while that play's session lasts). Not
+  run against a real Silo server (`tests/test_player_auth_scope.py`,
+  `StaticAddressTest`).
 - **Cookies.** ffmpeg keeps a `Set-Cookie` that names no domain and sends it
   on to the redirect's host (measured). It is the server's cookie, not our
   token, and mpv has no switch for it.

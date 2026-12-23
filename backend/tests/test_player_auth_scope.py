@@ -129,13 +129,19 @@ class StaticAddressTest(unittest.TestCase):
                      {"PlaySessionId": ""}, ["not", "a", "dict"]):
             self.assertEqual(plain, self._url(info), info)
 
-    def test_the_name_mpv_shows_keeps_the_play_and_loses_only_the_token(self):
+    def test_the_name_mpv_shows_has_neither_the_token_nor_the_play(self):
+        """A Silo server's Jellyfin layer serves the stream to the play's id
+        alone, so mpv's pages show it no more than the token. It is not the
+        sign-in: a sidecar that carried only it would stay mpv's to fetch."""
         from jellyfin_mpv_shim import open_name
 
         url = self._url({"PlaySessionId": "p1"})
         self.assertEqual(
-            SERVER + "/Videos/item1/stream?static=true&MediaSourceId=src"
-            "&PlaySessionId=p1", open_name.shown_name(url))
+            SERVER + "/Videos/item1/stream?static=true&MediaSourceId=src",
+            open_name.shown_name(url))
+        self.assertNotIn("p1", open_name.shown_name(url))
+        self.assertFalse(open_name.carries_token(
+            SERVER + "/Videos/item1/Subtitles/2/Stream.srt?PlaySessionId=p1"))
 
 
 class ForeignMediaHostTest(unittest.TestCase):

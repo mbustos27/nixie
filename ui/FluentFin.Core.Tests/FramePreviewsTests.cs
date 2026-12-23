@@ -195,7 +195,12 @@ public sealed class FramePreviewsTests
 	[InlineData("http://qa.test/Videos/a/stream?a=1#t=5", "http://qa.test/Videos/a/stream?a=1&APIKEY=SECRET#t=5", true)]
 	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true", true)] // no hook, or a server with no token in the address
 	[InlineData("http://qa.test/api/play/a/original", "http://qa.test/api/play/a/original?st=tok", true)] // Silo's signed reference is out of the name since 1.23
-	[InlineData("http://qa.test/Videos/a/stream?static=true&PlaySessionId=p1", "http://qa.test/Videos/a/stream?static=true&ApiKey=SECRET&PlaySessionId=p1", true)] // 1.23.1: the play's id stays in the name
+	// 1.23.1: the play's id is out of the name with the token (a Silo server's Jellyfin layer takes it alone for the stream), so a
+	// static address that carries both is still the name plus credentials, and the previews get theirs
+	[InlineData("http://qa.test/Videos/a/stream?static=true&MediaSourceId=s1", "http://qa.test/Videos/a/stream?static=true&MediaSourceId=s1&ApiKey=SECRET&PlaySessionId=p1", true)]
+	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true&playsessionid=p1", true)]
+	// (a name that still shows the play's id is not the name the backend makes now: the reader keeps to the name)
+	[InlineData("http://qa.test/Videos/a/stream?static=true&PlaySessionId=p1", "http://qa.test/Videos/a/stream?static=true&ApiKey=SECRET&PlaySessionId=p1", false)]
 	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true&access_token=SECRET&X-Emby-Token=S2&sig=S3", true)] // every spelling the backend hides
 	[InlineData("http://qa.test/Videos/a/stream?static=true", "http://qa.test/Videos/a/stream?static=true&Signature=S&refresh_token=R&x-profile-token=P&AccessToken=A", true)]
 	[InlineData("https://video.test/watch?v=1", "https://cdn.test/videoplayback?static=true&sig=x", false)] // another hook's address: not read

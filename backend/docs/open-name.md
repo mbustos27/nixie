@@ -29,7 +29,8 @@ key, so none of these can be reached there.
 - **The file.** `_load_url` loads the address WITHOUT its credential
   parameters (`shown_name`, any case: `ApiKey`, `api_key` and the token's
   other spellings, and from 1.23 Silo's signed reference `st` and a signed
-  address's `sig` / `signature`; the rest of the query byte for byte). Before that it hands the real address to `open_name.lua`, whose
+  address's `sig` / `signature`, and from 1.23.1 the play's own
+  `PlaySessionId`; the rest of the query byte for byte). Before that it hands the real address to `open_name.lua`, whose
   `on_load` hook writes it to `stream-open-filename`. mpv opens the real
   address; `path`, `filename` and the playlist hold the name. HLS segments
   resolve against the real address.

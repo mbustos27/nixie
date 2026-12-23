@@ -126,14 +126,15 @@ public static class FrameStreamRules
 
 	/// <summary>
 	/// The query parameters a name is shown without, lower case: the backend's <c>open_name.HIDDEN_KEYS</c> (the access token in
-	/// every spelling a server or a proxy takes one by, Silo's signed reference, a signed address's signature). The two lists
+	/// every spelling a server or a proxy takes one by, Silo's signed reference, a signed address's signature, and from 1.23.1 the
+	/// play's own id, which a Silo server's Jellyfin-compatible layer takes by itself for a stream). The two lists
 	/// are one list: a key the backend hides and this one does not makes <see cref="OpenedAddress"/> take the name for an
 	/// address that is not the name plus credentials, and the reader then asks with none (a test reads both and compares).
 	/// </summary>
 	public static IReadOnlySet<string> HiddenKeys { get; } = new HashSet<string>(StringComparer.Ordinal)
 	{
 		"apikey", "api_key", "access_token", "accesstoken", "x-emby-token", "x-mediabrowser-token", "x-emby-authorization", "authorization",
-		"token", "refresh_token", "x-profile-token", "st", "sig", "signature",
+		"token", "refresh_token", "x-profile-token", "st", "sig", "signature", "playsessionid",
 	};
 
 	/// <summary>

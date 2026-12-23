@@ -809,9 +809,14 @@ class Video(object):
             # server that does not read ApiKey has nothing else to know
             # the request by: a Silo server reached through its
             # Jellyfin-compatible layer takes a sign-in token, a
-            # PlaySessionId or a tag. Not a credential: it names this play
-            # and is in every progress report. Jellyfin ignores it on a
-            # static stream.
+            # PlaySessionId or a tag. On such a server it is enough by
+            # itself to be given this stream, for as long as the play's
+            # session lasts: treat it as a credential for this one play
+            # (not the sign-in). It is kept out of the name mpv shows
+            # (open_name.SIGNED_KEYS), and mpv's own log lines lose the
+            # whole query. It is still in every progress report and state
+            # event and, as the play's name, in the app's own log.
+            # Jellyfin ignores it on a static stream.
             info = getattr(self, "playback_info", None)
             play_session_id = (info.get("PlaySessionId")
                                if isinstance(info, dict) else None)
