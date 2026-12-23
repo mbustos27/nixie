@@ -153,4 +153,53 @@ public sealed partial class WatchFlowTests
 		Assert.Empty(titles.OpenedAs); // and nothing opened once the party was over
 		Assert.False(bob.Session.IsActive);
 	}
+
+	// ---- N5: a press answers the invite its card showed
+
+	/// <summary>
+	/// Sam and Casey both invite Bob. Bob presses Join on Sam's card; Casey's card is up at once. A second press that was meant for Sam's card (a double
+	/// click, a held key) must not leave Sam's party for Casey's, nor turn Casey down.
+	/// </summary>
+	[Fact]
+	public async Task A_second_press_on_a_card_never_answers_the_next_friends_invite()
+	{
+		var (sam, bob, casey) = (Make("Sam"), Make("Bob"), Make("Casey"));
+		await Befriend(bob, sam);
+		await Befriend(bob, casey);
+		var me = bob.Inbox.Book!.Me.Me;
+		Assert.Null(await sam.Flow!.InviteAsync(me));
+		await Until(() => bob.Flow!.Pending?.From == "Sam");
+		Assert.Null(await casey.Flow!.InviteAsync(me));
+		await Until(() => bob.Inbox.WaitingInvites.Count == 2);
+
+		var sams = bob.Flow!.Pending!;
+		Assert.Equal(32, sams.Invite.Length); // the invite's id: a hash, not its secret
+		Assert.DoesNotContain(sams.Invite, sam.Session.InviteCode!);
+		Assert.Null(await bob.Flow.JoinAsync(sams));
+		await Until(() => bob.Flow.Pending?.From == "Casey");
+		var caseys = bob.Flow.Pending!;
+		Assert.NotEqual(sams.Invite, caseys.Invite);
+
+		Assert.Null(await bob.Flow.JoinAsync(sams)); // the second press: joined already, and nothing else happens
+		bob.Flow.NotNow(sams); // nor is Casey turned down by a press on Sam's card
+		await Together(sam, bob);
+		await Task.Delay(300);
+		Assert.Equal(("Sam", true), (bob.Session.With, sam.Session.IsConnected));
+		Assert.Equal("Casey", bob.Flow.Pending?.From); // still there to answer
+		Assert.True(casey.Session is { IsActive: true, IsConnected: false }, Show(casey));
+		Assert.StartsWith("Waiting for Bob to join…", casey.Session.Status);
+
+		// once that party is over, a press on its card joins nothing, and says the invite is gone
+		bob.Session.Leave(null);
+		await Ticking(() => !sam.Session.IsActive, sam);
+		Assert.Equal((WatchFlow.GoneText, false), (await bob.Flow.JoinAsync(sams), bob.Session.IsActive));
+		Assert.Equal("Casey", bob.Flow.Pending?.From);
+
+		// the screen's buttons answer the card the screen shows
+		using var screen = new WatchTogetherViewModel(bob.Session, bob.Social, bob.Inbox, bob.Flow);
+		Assert.Equal("Casey invites you to watch together.", screen.PendingText);
+		await screen.JoinInviteCommand.ExecuteAsync(null);
+		await Together(casey, bob);
+		Assert.Equal("Casey", bob.Session.With);
+	}
 }

@@ -62,7 +62,7 @@ internal static class WatchInviteCard
 			return;
 		}
 
-		if (s_popup is not null && s_shown is { } shown && shown.From == pending!.From && shown.Text == pending.Text)
+		if (s_popup is not null && s_shown is { } shown && shown.From == pending!.From && shown.Text == pending.Text && shown.Invite == pending.Invite) // the same invite: a friend's newer one gets its own card, whose buttons answer it
 		{
 			if (s_detail is { } detail && shown.Detail != pending.Detail) // the title was looked up meanwhile: the card stays, with the keyboard where it is
 			{
@@ -125,7 +125,7 @@ internal static class WatchInviteCard
 		join.Click += async (_, _) =>
 		{
 			join.IsEnabled = notNow.IsEnabled = false; // a double click joins once
-			if (await flow.JoinAsync() is { Length: > 0 } error)
+			if (await flow.JoinAsync(pending) is { Length: > 0 } error) // this card's invite, whatever is in front by now
 			{
 				ItemUserData.Say(error);
 				join.IsEnabled = notNow.IsEnabled = true; // not joined, and the invite may still wait (Direct link is needed; another press was on its way): never a card with two dead buttons
@@ -136,7 +136,7 @@ internal static class WatchInviteCard
 		notNow.Click += (_, _) =>
 		{
 			join.IsEnabled = notNow.IsEnabled = false;
-			flow.NotNow();
+			flow.NotNow(pending);
 			Sync();
 		};
 

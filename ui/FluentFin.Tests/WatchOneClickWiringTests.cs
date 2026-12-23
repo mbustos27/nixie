@@ -128,9 +128,27 @@ public sealed class WatchOneClickWiringTests
 		Assert.Contains("Tag = UndoToast.NoticeTag", card); // not a menu: a page's arrival does not wait it out
 		Assert.Contains("pending is not null && !screenOpen", card); // the invite screen has the same Join: never two at once
 		// Join is pressed, never run by the card showing
-		var joins = Regex.Matches(card, @"flow\.JoinAsync\(\)");
+		var joins = Regex.Matches(card, @"flow\.JoinAsync\(");
 		Assert.Single(joins);
-		Assert.Matches(@"join\.Click \+= async \(_, _\) =>\s*\{[^}]*flow\.JoinAsync\(\)", card);
+		Assert.Matches(@"join\.Click \+= async \(_, _\) =>\s*\{[^}]*flow\.JoinAsync\(pending\)", card);
+	}
+
+	/// <summary>The second review's N5: a card's buttons answer the invite the card showed, never the one that is in front by the time of the press.</summary>
+	[Fact]
+	public void ACardsButtons_AnswerItsOwnInvite()
+	{
+		var card = Read("FluentFin", "Controls", "WatchInviteCard.cs");
+		Assert.Matches(@"join\.Click \+= async \(_, _\) =>\s*\{[^}]*flow\.JoinAsync\(pending\)", card);
+		Assert.Matches(@"notNow\.Click \+= \(_, _\) =>\s*\{[^}]*flow\.NotNow\(pending\);", card);
+		Assert.DoesNotContain("flow.JoinAsync()", card);
+		Assert.DoesNotContain("flow.NotNow()", card);
+		Assert.Contains("shown.Invite == pending.Invite", card); // a friend's newer invite is a new card, not new buttons under an old one
+
+		var screen = Read("FluentFin.Core", "Social", "WatchTogetherViewModel.OneClick.cs");
+		Assert.Contains("await _flow.JoinAsync(card);", screen);
+		Assert.Contains("_flow?.NotNow(card);", screen);
+		Assert.DoesNotContain("JoinAsync()", screen);
+		Assert.DoesNotContain("NotNow()", screen.Replace("private void NotNow()", "")); // no call without the card
 	}
 
 	[Fact]

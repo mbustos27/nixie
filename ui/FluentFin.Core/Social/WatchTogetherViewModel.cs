@@ -51,6 +51,7 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 		if (_flow is not null)
 		{
 			_flow.Changed += OnFlow;
+			_pending = _flow.Pending; // the card as the screen opens with it
 			InviteTo = InviteFriends.FirstOrDefault(); // one friend: already picked
 		}
 	}

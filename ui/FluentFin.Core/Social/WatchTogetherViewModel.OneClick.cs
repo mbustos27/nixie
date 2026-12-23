@@ -87,17 +87,20 @@ public sealed partial class WatchTogetherViewModel
 
 	// ---- a friend's invite
 
-	public bool HasPending => _flow?.Pending is not null;
+	/// <summary>The friend's invite as the screen shows it now (read when the screen is refreshed): Join and Not now answer this one, not one that took its place since.</summary>
+	private PendingWatch? _pending;
 
-	public string PendingText => _flow?.Pending?.Text ?? "";
+	public bool HasPending => _pending is not null;
 
-	public string PendingDetail => _flow?.Pending?.Detail ?? "";
+	public string PendingText => _pending?.Text ?? "";
+
+	public string PendingDetail => _pending?.Detail ?? "";
 
 	public bool HasPendingDetail => PendingDetail.Length > 0;
 
-	public string JoinInviteName => _flow?.Pending?.JoinName ?? "Join";
+	public string JoinInviteName => _pending?.JoinName ?? "Join";
 
-	public string NotNowName => _flow?.Pending?.NotNowName ?? "Not now";
+	public string NotNowName => _pending?.NotNowName ?? "Not now";
 
 	/// <summary>How the party travels, once the friend is there: directly, or through the relay.</summary>
 	public string Route => _flow?.Route ?? "";
@@ -124,6 +127,7 @@ public sealed partial class WatchTogetherViewModel
 
 	private void RefreshOneClick()
 	{
+		_pending = _flow?.Pending;
 		var friends = InviteFriends;
 		var same = InviteTo is { } picked ? friends.FirstOrDefault(f => f.Address.Id == picked.Address.Id) : null;
 		OnPropertyChanged(nameof(InviteFriends)); // the picker needs the list before what is picked in it
@@ -195,13 +199,13 @@ public sealed partial class WatchTogetherViewModel
 	[RelayCommand]
 	private async Task JoinInvite()
 	{
-		if (_flow is null)
+		if (_flow is null || _pending is not { } card)
 		{
 			return;
 		}
 
 		Notice = "";
-		var error = await _flow.JoinAsync();
+		var error = await _flow.JoinAsync(card);
 		Notice = error ?? "";
 		Refresh();
 		if (error is null)
@@ -213,7 +217,11 @@ public sealed partial class WatchTogetherViewModel
 	[RelayCommand]
 	private void NotNow()
 	{
-		_flow?.NotNow();
+		if (_pending is { } card)
+		{
+			_flow?.NotNow(card);
+		}
+
 		Refresh();
 	}
 }

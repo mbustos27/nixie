@@ -8,6 +8,9 @@ namespace FluentFin.Core.Social;
 /// <param name="Detail">A second line (the title isn't on this server), or empty. Never a title's name.</param>
 public sealed record PendingWatch(string From, string Text, string Detail)
 {
+	/// <summary>Which invite the card is for (<see cref="WatchNote.IdOf"/>: a hash, never the invite's secret). Its Join and Not now answer this invite and no other.</summary>
+	public string Invite { get; init; } = "";
+
 	public string JoinName => $"Join {From}'s watch party";
 
 	public string NotNowName => $"Not now: turn down {From}'s invite";
@@ -158,7 +161,7 @@ public sealed class WatchFlow : IDisposable
 			}
 
 			return shown is null ? null
-				: new PendingWatch(shown.From.Name, $"{shown.From.Name} invites you to watch together.", shown is { Title: not null, Looked: true, Found: null } && shown.LookedAs == Who() ? TitleMissingText : "");
+				: new PendingWatch(shown.From.Name, $"{shown.From.Name} invites you to watch together.", shown is { Title: not null, Looked: true, Found: null } && shown.LookedAs == Who() ? TitleMissingText : "") { Invite = WatchNote.IdOf(shown.Invite) };
 		}
 	}
 
@@ -644,17 +647,28 @@ public sealed class WatchFlow : IDisposable
 	/// Join on the card. Null when the party is being joined (the session's line says the rest), else why not. The answer goes back by itself; a title this
 	/// library has is opened. An invite that ran out, was taken back, or whose sender was removed since is not joined.
 	/// </summary>
-	public async Task<string?> JoinAsync()
+	/// <param name="card">The card whose Join was pressed (<see cref="Pending"/>, as it was shown): only its own invite is joined. Null: the invite that is up now.</param>
+	public async Task<string?> JoinAsync(PendingWatch? card = null)
 	{
 		Shown? shown;
+		bool inIts;
 		lock (_lock)
 		{
 			shown = _shown;
+			inIts = card is not null && _partyOf is { } party && WatchNote.IdOf(party.Invite) == card.Invite;
 		}
 
 		if (Volatile.Read(ref _busy) == 1)
 		{
 			return BusyText; // a second click while the first Join is on its way: its card is gone already, and "isn't there any more" would be the wrong word
+		}
+
+		// a card answers the invite it showed and no other: after Join the next friend's card is up at once, and a second press that was meant for the
+		// first must not leave that party for the next friend's
+		if (card is not null && (shown is null || WatchNote.IdOf(shown.Invite) != card.Invite))
+		{
+			Look();
+			return inIts && _session is { IsActive: true, Role: WatchRole.Guest } ? null : GoneText; // joined already, by the first press; or gone
 		}
 
 		if (shown is null || !_inbox.WaitingInvites.Any(a => a.WatchCode == shown.Code && HasCard(a.From)))
@@ -742,7 +756,8 @@ public sealed class WatchFlow : IDisposable
 	}
 
 	/// <summary>Not now on the card: the invite is dropped here, and the friend is told so they don't wait.</summary>
-	public void NotNow()
+	/// <param name="card">The card whose Not now was pressed: only its own invite is turned down. Null: the invite that is up now.</param>
+	public void NotNow(PendingWatch? card = null)
 	{
 		Shown? shown;
 		lock (_lock)
@@ -750,9 +765,9 @@ public sealed class WatchFlow : IDisposable
 			shown = _shown;
 		}
 
-		if (shown is null)
+		if (shown is null || (card is not null && WatchNote.IdOf(shown.Invite) != card.Invite))
 		{
-			return;
+			return; // nothing waits, or what waits now is another friend's: a second press never turns down an invite nobody saw
 		}
 
 		_inbox.WatchDone(shown.Code);
