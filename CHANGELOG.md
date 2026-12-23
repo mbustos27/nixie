@@ -53,9 +53,9 @@ over HTTPS. The full basics gate was stopped at 4 of 436 jobs; those 4 passed.
 
 **Known, not fixed:** memory still rises with every Settings visit (about 14 MB in our test), though only one page stays alive. About
 10 MB still stays after each play. In the Editorial theme, a library page you opened a title from stays in memory (about 45 MB each
-time in our test); the other themes let it go. Nixie can freeze for a long moment while it tidies up memory. After pressing R on Home, the Continue watching row can be
-drawn scrolled several cards along, as in 1.22.0. On Silo, a subtitle's signed address can still show on mpv's own stats page. The known
-issues of 1.22.0 still stand, except the token on mpv's pages. There is no matching TV release yet.
+time in our test); the other themes let it go. Nixie can freeze for a long moment while it tidies up memory. After pressing R on Home,
+the Continue watching row can be drawn scrolled several cards along, as in 1.22.0. On Silo, a subtitle's signed address can still show
+on mpv's own stats page. The known issues of 1.22.0 still stand, except the token on mpv's pages. There is no matching TV release yet.
 
 ## 1.22.0 - 2026-12-22
 
