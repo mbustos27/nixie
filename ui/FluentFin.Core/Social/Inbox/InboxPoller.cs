@@ -181,6 +181,9 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 	/// <summary>1.23: what is queued for friends and not yet taken by the relay.</summary>
 	public int Outgoing => _outbox.Count;
 
+	/// <summary>1.23: what is queued for this friend and not yet taken by the relay. Another friend's full box keeps only that friend's packs waiting.</summary>
+	public int OutgoingTo(InboxAddress to) => _outbox.Count(p => p.To.BoxHash == to.BoxHash);
+
 	public int Waiting => _outbox.Count + (requests?.Due().Count ?? 0);
 
 	internal FriendRequests? Requests => requests;

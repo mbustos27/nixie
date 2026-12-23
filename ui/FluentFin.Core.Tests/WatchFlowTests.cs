@@ -122,7 +122,7 @@ public sealed partial class WatchFlowTests : IDisposable
 		Pc? made = null;
 		var inbox = new FriendInbox(new FriendInboxAppTests.Memory(), social, new FileInboxStore(Path.Combine(folder, FileInboxStore.FileName), Flip, Flip), FriendInbox.ClaimFile(folder))
 		{
-			NewHttp = () => new HttpClient(_relay, false),
+			NewHttp = () => new HttpClient(new FullBoxes(this) { InnerHandler = _relay }, false),
 			NewSocket = (_, me) => _relay.SocketFor(me.Me),
 			Now = () => DateTimeOffset.UtcNow + (made?.Clock.Ahead ?? TimeSpan.Zero),
 		};
@@ -143,6 +143,17 @@ public sealed partial class WatchFlowTests : IDisposable
 
 		_pcs.Add(pc);
 		return pc;
+	}
+
+	/// <summary>The box (its hash) that takes nothing more: the relay answers 429 with no wait, as it does for a full one. What is sent to it stays queued on the sender's PC.</summary>
+	private string? _fullBox;
+
+	private sealed class FullBoxes(WatchFlowTests test) : DelegatingHandler
+	{
+		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+			request.Method == HttpMethod.Put && test._fullBox is { } full && request.RequestUri!.AbsolutePath.Split('/')[2] == full
+				? Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests))
+				: base.SendAsync(request, ct);
 	}
 
 	private static byte[] Flip(byte[] b) => [.. b.Select(x => (byte)(x ^ 0x5a))];

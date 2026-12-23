@@ -65,6 +65,7 @@ public sealed class WatchFlow : IDisposable
 	private Timer? _expiry;
 	private int _busy;
 	private bool _disposed;
+	private readonly Dictionary<string, InboxAddress> _told = []; // who this flow queued a word for: closing waits for theirs, and for nobody else's
 
 	public WatchFlow(WatchTogetherSession session, SocialStore store, FriendInbox inbox)
 	{
@@ -212,7 +213,7 @@ public sealed class WatchFlow : IDisposable
 				_out = new Sent(to, code, invite);
 			}
 
-			if (_inbox.TrySendWatch(to, code) != true)
+			if (Send(to, code) != true)
 			{
 				lock (_lock)
 				{
@@ -240,7 +241,7 @@ public sealed class WatchFlow : IDisposable
 	/// <summary>How long an invite may be on its way to the relay before the line says it hasn't gone.</summary>
 	internal TimeSpan QueuedAfter { get; set; } = TimeSpan.FromSeconds(2);
 
-	/// <summary>Tests: whether something is still queued for the relay (the inbox tries again a minute after a failure, longer than a test waits).</summary>
+	/// <summary>Tests: whether the invite is still queued for the relay (the inbox tries again a minute after a failure, longer than a test waits).</summary>
 	internal Func<bool>? StillQueued { get; set; }
 
 	/// <summary>
@@ -254,7 +255,7 @@ public sealed class WatchFlow : IDisposable
 			await Task.Delay(QueuedAfter).ConfigureAwait(false);
 			var queued = PartyText.Queued(to.Name);
 			var said = false;
-			while (!_disposed && (StillQueued?.Invoke() ?? _inbox.HasOutgoing) && _session.InviteCode == code && _session.Status == (said ? queued : waiting))
+			while (!_disposed && (StillQueued?.Invoke() ?? _inbox.HasOutgoing(to)) && _session.InviteCode == code && _session.Status == (said ? queued : waiting))
 			{
 				_session.Reword(code, waiting, queued);
 				said = true;
@@ -426,7 +427,7 @@ public sealed class WatchFlow : IDisposable
 
 		if (over is { Joined: false })
 		{
-			_inbox.SendNote(over.To, WatchNote.About(over.Invite, WatchNote.Off)); // their card goes; nothing is sent when the inbox is off
+			Tell(over.To, WatchNote.About(over.Invite, WatchNote.Off)); // their card goes; nothing is sent when the inbox is off
 		}
 
 		Raise();
@@ -694,9 +695,9 @@ public sealed class WatchFlow : IDisposable
 
 			if (viaRoom)
 			{
-				_inbox.SendNote(from, WatchNote.About(shown.Invite, WatchNote.Room)); // no answer will come: the host's Nixie moves to the room now
+				Tell(from, WatchNote.About(shown.Invite, WatchNote.Room)); // no answer will come: the host's Nixie moves to the room now
 			}
-			else if (shown.Invite.IsPunch && (_session.AnswerCode is not { } answer || _inbox.TrySendWatch(from, answer) != true))
+			else if (shown.Invite.IsPunch && (_session.AnswerCode is not { } answer || Send(from, answer) != true))
 			{
 				if (_session.IsActive && !_session.IsConnected)
 				{
@@ -736,15 +737,38 @@ public sealed class WatchFlow : IDisposable
 		_inbox.WatchDone(shown.Code);
 		if (_inbox.IsFriend(shown.From))
 		{
-			_inbox.SendNote(shown.From, WatchNote.About(shown.Invite, WatchNote.NotNow));
+			Tell(shown.From, WatchNote.About(shown.Invite, WatchNote.NotNow));
 		}
 
 		Look();
 	}
 
+	/// <summary>A word about an invite, queued for a friend.</summary>
+	private bool Tell(InboxAddress to, WatchNote note)
+	{
+		Told(to);
+		return _inbox.SendNote(to, note);
+	}
+
+	/// <summary>An invite or its answer, queued for a friend.</summary>
+	private bool? Send(InboxAddress to, string code)
+	{
+		Told(to);
+		return _inbox.TrySendWatch(to, code);
+	}
+
+	private void Told(InboxAddress to)
+	{
+		lock (_lock)
+		{
+			_told[to.Id] = to;
+		}
+	}
+
 	/// <summary>
 	/// Closing Nixie: the party is left with a word, and an invite that is out is taken back, before the inbox goes: the friend's card goes with it and
-	/// nobody waits for a window that is closed. Bounded: offline, the word stays unsent.
+	/// nobody waits for a window that is closed. Bounded: offline, the word stays unsent. It waits for what this flow queued, for the friends it was
+	/// queued for: something that waits for another friend's full box holds no window open.
 	/// </summary>
 	public async Task CloseAsync(TimeSpan? within = null)
 	{
@@ -752,7 +776,13 @@ public sealed class WatchFlow : IDisposable
 		{
 			var inRoom = _session is { IsConnected: true, IsRelayed: true };
 			_session.Leave(null);
-			await _inbox.FlushAsync(within ?? TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+			InboxAddress[] told;
+			lock (_lock)
+			{
+				told = [.. _told.Values];
+			}
+
+			await _inbox.FlushAsync(within ?? TimeSpan.FromSeconds(2), told).ConfigureAwait(false);
 			if (inRoom)
 			{
 				await Task.Delay(Relay.RelayPeer.ByeWait).ConfigureAwait(false); // the room's goodbye is sent behind Leave's back: it gets its moment before the process goes

@@ -89,4 +89,38 @@ public sealed partial class WatchFlowTests
 		Assert.Equal(PunchText.NeedsDirectLink, await sam.Flow.JoinAsync());
 		Assert.NotNull(sam.Flow.Pending);
 	}
+
+	// ---- N3: what waits for another friend's full box is not this invite's
+
+	/// <summary>
+	/// Sam has something queued for Casey, whose box is full: it stays queued. Sam invites Bob, and Bob has the card. Sam's line must not say the invite
+	/// hasn't gone, and closing Nixie waits for Bob's word only, not two seconds for Casey's box.
+	/// </summary>
+	[Fact]
+	public async Task Something_queued_for_another_friends_full_box_does_not_make_the_invite_look_unsent_or_closing_slow()
+	{
+		var (sam, bob, casey) = (Make("Sam"), Make("Bob"), Make("Casey"));
+		await Befriend(sam, bob);
+		await Befriend(sam, casey);
+		var (toBob, toCasey) = (bob.Inbox.Book!.Me.Me, casey.Inbox.Book!.Me.Me);
+		_fullBox = toCasey.BoxHash;
+		Assert.True(sam.Inbox.SendNote(toCasey, WatchNote.About(WatchInvite.CreateRoom("Sam", DateTimeOffset.UtcNow), WatchNote.NotNow)));
+		await Task.Delay(300);
+		Assert.True(sam.Inbox.HasOutgoing(toCasey)); // it waits, and goes on waiting
+
+		sam.Flow!.QueuedAfter = TimeSpan.FromMilliseconds(100);
+		Assert.Null(await sam.Flow.InviteAsync(toBob));
+		await Until(() => bob.Flow!.Pending is not null);
+		await Task.Delay(700); // long after the line would have turned
+		Assert.StartsWith("Waiting for Bob to join…", sam.Session.Status);
+		Assert.DoesNotContain(sam.Lines, l => l.StartsWith("The invite goes", StringComparison.Ordinal));
+		Assert.Equal((true, false), (sam.Inbox.HasOutgoing(toCasey), sam.Inbox.HasOutgoing(toBob)));
+
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		await sam.Flow.CloseAsync(); // the app's two seconds
+		Assert.InRange(watch.ElapsedMilliseconds, 0, 1200);
+		await Until(() => bob.Flow!.Pending is null); // and Bob's card went: his word was waited for
+		Assert.Contains("Sam took the invite back.", bob.Said);
+		Assert.True(sam.Inbox.HasOutgoing(toCasey));
+	}
 }

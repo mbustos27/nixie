@@ -352,17 +352,17 @@ public sealed class FriendInbox : IAsyncDisposable
 	/// <summary>1.23: queues a word about a watch invite. False when the inbox isn't running.</summary>
 	public bool SendNote(InboxAddress to, WatchNote note) => _running?.Live.SendNote(to, note) == true;
 
-	/// <summary>1.23: something queued for a friend is not with the relay yet.</summary>
-	public bool HasOutgoing => _running?.Poller.Outgoing > 0;
+	/// <summary>1.23: something queued for this friend is not with the relay yet. What waits for another friend (a full box keeps its packs queued) says nothing about this one.</summary>
+	public bool HasOutgoing(InboxAddress to) => _running?.Poller.OutgoingTo(to) > 0;
 
 	/// <summary>
-	/// 1.23: waits, not longer than <paramref name="within"/>, until what was queued for friends is with the relay. For closing Nixie: the word that an
-	/// invite is off must not be lost with the window. True when nothing is left (or the inbox is off).
+	/// 1.23: waits, not longer than <paramref name="within"/>, until what was queued for these friends is with the relay. For closing Nixie: the word that an
+	/// invite is off must not be lost with the window. True when nothing is left for them (or the inbox is off).
 	/// </summary>
-	public async Task<bool> FlushAsync(TimeSpan within)
+	public async Task<bool> FlushAsync(TimeSpan within, IReadOnlyCollection<InboxAddress> to)
 	{
 		var until = Environment.TickCount64 + (long)within.TotalMilliseconds;
-		while (_running is { } running && running.Poller.Outgoing > 0)
+		while (_running is { } running && to.Any(friend => running.Poller.OutgoingTo(friend) > 0))
 		{
 			if (Environment.TickCount64 >= until)
 			{
