@@ -117,7 +117,7 @@ public sealed partial class SubtitleToolsPanel : UserControl
 		(_takingLeft, _takingHad, _takingMoved) = (12, false, !move);
 		// Nixie 1.23 (the player page leak): one timer, holding the panel weakly. A timer made per call with a lambda of the panel's
 		// kept the panel, and through its controls the player page, once the subtitle tools had been opened
-		_taking ??= FluentFin.Services.UiDispatch.WeakTimer(DispatcherQueue, this, "the subtitle tools' keyboard", static (panel, timer) => panel.OnTakingTick(timer));
+		_taking ??= FluentFin.Services.UiDispatch.WeakTimer(DispatcherQueue, this, "the subtitle panel's keyboard", static (panel, timer) => panel.OnTakingTick(timer));
 		_taking.Interval = TimeSpan.FromMilliseconds(50);
 		_taking.Start();
 	}
