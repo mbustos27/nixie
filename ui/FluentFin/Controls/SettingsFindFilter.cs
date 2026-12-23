@@ -65,13 +65,11 @@ public sealed class SettingsFindFilter(Panel groups)
 
 		if (words.Count == 0)
 		{
-			// the box is empty (Esc, or the page left): every expander the find opened is shut, also one the page hid meanwhile
-			foreach (var expander in _opened)
+			// the box is empty (Esc, or the page left): every list the find opened is shut, also one the page hid meanwhile
+			foreach (var expander in _lists.Emptied())
 			{
-				expander.IsExpanded = false;
+				Set(expander, open: false);
 			}
-
-			_opened.Clear();
 		}
 		return count;
 	}
@@ -160,19 +158,44 @@ public sealed class SettingsFindFilter(Panel groups)
 	private static IEnumerable<FrameworkElement> Realized(ItemsRepeater repeater) =>
 		Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(repeater)).Select(i => VisualTreeHelper.GetChild(repeater, i)).OfType<FrameworkElement>();
 
-	/// <summary>The expanders the find opened (one the person opened is never shut by it).</summary>
-	private readonly HashSet<SettingsExpander> _opened = [];
+	/// <summary>Which lists the find opened and may shut, and which the person shut themselves (the review's m1).</summary>
+	private readonly SettingsFindLists<SettingsExpander> _lists = new();
+
+	/// <summary>The lists whose shutting is listened to.</summary>
+	private readonly HashSet<SettingsExpander> _heard = [];
+
+	/// <summary>The find itself is opening or shutting a list (not the person).</summary>
+	private bool _setting;
 
 	private void Open(SettingsExpander expander, bool wanted)
 	{
-		if (wanted && !expander.IsExpanded)
+		if (_heard.Add(expander))
 		{
-			expander.IsExpanded = true;
-			_opened.Add(expander);
+			expander.Collapsed += (sender, _) =>
+			{
+				if (!_setting)
+				{
+					_lists.PersonShut((SettingsExpander)sender!); // theirs now: not opened again while the words stay
+				}
+			};
 		}
-		else if (!wanted && _opened.Remove(expander))
+
+		if (_lists.Decide(expander, wanted, expander.IsExpanded) is { } open)
 		{
-			expander.IsExpanded = false;
+			Set(expander, open);
+		}
+	}
+
+	private void Set(SettingsExpander expander, bool open)
+	{
+		_setting = true;
+		try
+		{
+			expander.IsExpanded = open;
+		}
+		finally
+		{
+			_setting = false;
 		}
 	}
 

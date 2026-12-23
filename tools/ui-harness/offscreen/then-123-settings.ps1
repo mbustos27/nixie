@@ -2,6 +2,7 @@
 #   groups   the group titles are there, top to bottom: Appearance, Home, Collections, ..., Memory, Updates, Advanced, About.
 #   find     "spotlight" and "franchises" (rows an expander makes from a list) find Made by Nixie collections, not "No settings match";
 #            "letter keys" finds Letter keys on Home; "skipping" leaves the six skip settings and hides Glass; Esc shows everything again.
+#   hand     a list the find opened: shut by the person it stays shut at the next key; opened again by them, Esc leaves it open.
 #   rows     a row the page gets late: a seeded skip rule's show and the test user's name typed, each row's own button is on screen.
 #   reach    Tab from Find a setting goes through every control with a name; Home's four switches come after Glass's group and before
 #            Collections; nothing is skipped (a stop with no name fails).
@@ -14,7 +15,7 @@
 if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'chord-keys.ps1') }
 if (-not (Get-Command SrRows -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'search-common.ps1') }
 $spTheme = G2-Theme
-$spOnly = if ($env:SP_PARTS) { @($env:SP_PARTS -split ',') } else { @('groups', 'find', 'rows', 'reach', 'fit', 'open') }
+$spOnly = if ($env:SP_PARTS) { @($env:SP_PARTS -split ',') } else { @('groups', 'find', 'hand', 'rows', 'reach', 'fit', 'open') }
 
 $spId = if ($env:GATE_ID) { $env:GATE_ID } else { 'settings123' }
 function Sp-Check([string]$Part, [string]$What, [bool]$Ok, [string]$Detail = '') { Check ('{0} [{1}, {2}]: {3}' -f $spId, $Part, $spTheme, $What) $Ok $Detail }
@@ -126,6 +127,40 @@ if ($spOnly -contains 'find') {
     Sp-Check 'find' '"skipping" leaves the skip settings and hides the rest' ($spMissing.Count -eq 0 -and -not (Sp-There 'Glass' 'ComboBox') -and -not (Sp-There 'Quality at home' 'ComboBox')) "missing: $($spMissing -join ', ')"
     Sp-Clear
     Sp-Check 'find' 'Esc shows every setting again' ((Sp-There 'Glass' 'ComboBox') -and (Sp-There 'Keyboard shortcuts')) ''
+}
+
+# hand (the review's m1): the person's own hand on a list the find opened wins. Shut by them with the words still in the box, it
+# stays shut at the next key (the find opened it again); opened again by them, it stays open when the box is emptied (Esc shut it)
+if ($spOnly -contains 'hand') {
+    $spEc = [System.Windows.Automation.ExpandCollapsePattern]::Pattern
+    function Sp-List { Find-Ui -Name 'Made by Nixie collections' -Type 'Button' -OffscreenToo }
+    function Sp-ListOpen { try { (Sp-List).GetCurrentPattern($spEc).Current.ExpandCollapseState -eq [System.Windows.Automation.ExpandCollapseState]::Expanded } catch { $false } }
+    Sp-Type 'spotlight'
+    $spWasOpen = Sp-ListOpen
+    try { (Sp-List).GetCurrentPattern($spEc).Collapse() } catch { }
+    Start-Sleep -Milliseconds 500
+    Sp-Type ' spot'   # more keys, the same list still found by its row
+    $spStaysShut = -not (Sp-ListOpen)
+    Shot "settings123-hand-shut-$spTheme"
+    Sp-Check 'hand' 'a list the find opened, shut by the person: more keys do not open it again' ($spWasOpen -and $spStaysShut -and (Sp-There 'Made by Nixie collections')) "opened by the find: $spWasOpen; shut after more keys: $spStaysShut"
+    try { (Sp-List).GetCurrentPattern($spEc).Expand() } catch { }
+    Start-Sleep -Milliseconds 500
+    Sp-Clear
+    Start-Sleep -Milliseconds 600
+    $spStaysOpen = Sp-ListOpen
+    Sp-Check 'hand' 'opened again by the person: Esc leaves it open' $spStaysOpen "open after Esc: $spStaysOpen"
+    try { (Sp-List).GetCurrentPattern($spEc).Collapse() } catch { }
+    Start-Sleep -Milliseconds 400
+    # and the other order: the find's own list, untouched, is still shut by Esc; one the person had open before is left open
+    try { (Sp-List).GetCurrentPattern($spEc).Expand() } catch { }
+    Start-Sleep -Milliseconds 400
+    Sp-Type 'spotlight'
+    Sp-Clear
+    Start-Sleep -Milliseconds 600
+    $spTheirs = Sp-ListOpen
+    Sp-Check 'hand' 'a list the person had open before typing: Esc leaves it open' $spTheirs "open after Esc: $spTheirs"
+    try { (Sp-List).GetCurrentPattern($spEc).Collapse() } catch { }
+    Start-Sleep -Milliseconds 400
 }
 
 # rows (the review's M1): a row the page gets late is found too. A skip rule's show (read from the mpv player only when the list

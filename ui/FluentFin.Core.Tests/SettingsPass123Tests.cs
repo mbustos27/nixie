@@ -194,7 +194,6 @@ public sealed class SettingsPass123Tests
 		Assert.Contains("Add(SettingsFind.RowWords(row));", filter, StringComparison.Ordinal);
 		// found by a row inside it, the expander opens; the find shuts only what it opened, when the words go
 		Assert.Contains("Open(expander, shows && !inherited && words.Sum(w => w.Length) >= 3 && !SettingsFind.Matches(words,", filter, StringComparison.Ordinal);
-		Assert.Contains("else if (!wanted && _opened.Remove(expander))", filter, StringComparison.Ordinal);
 		Assert.Contains("if (words.Count == 0)", filter, StringComparison.Ordinal);
 		Assert.True(Load(Pages[0]).Descendants(Toolkit + "SettingsExpander").Count(e => e.Attribute("ItemsSource") is not null) >= 5);
 	}
