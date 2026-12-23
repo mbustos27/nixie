@@ -162,6 +162,17 @@ public sealed class SettingsPass123Tests
 		}
 	}
 
+	// the review's M1: a saved server's words before the page has made its card (the list makes them only once in view)
+	[Fact]
+	public void FindASetting_KnowsASavedServer_ByItsNameAddressAndSignIns()
+	{
+		var server = new SavedServer { DisplayName = "Den", PublicUrl = "http://den.example", Users = [new SavedUser { Username = "Alex" }, new SavedUser { Username = "Sam" }] };
+
+		Assert.True(SettingsFind.Matches(SettingsFind.Words("sam"), SettingsFind.RowWords(server)));
+		Assert.True(SettingsFind.Matches(SettingsFind.Words("den alex"), SettingsFind.RowWords(server)));
+		Assert.False(SettingsFind.Matches(SettingsFind.Words("robin"), SettingsFind.RowWords(server)));
+	}
+
 	// ---- behavior: Find a setting reads the rows an expander makes from a list
 
 	[Fact]

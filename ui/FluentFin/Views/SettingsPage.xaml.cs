@@ -34,9 +34,33 @@ public sealed partial class SettingsPage : Page
 		}
 	}
 
+	// Nixie 1.23 (the settings pass's review, M1): the skip rules are read from the mpv player only when their list opens, so the
+	// find had none to look in and a rule's show said "No settings match". The first words typed read them (once a page, and only
+	// where the page shows the list: not with Windows Media Player), and the words narrow again when the rows come
+	private bool _findReadSkipRules;
+
+	private void ReadSkipRulesForFind()
+	{
+		if (_findReadSkipRules || !Controls.SettingsFindFilter.ShownByPage(SkipRulesExpander))
+		{
+			return;
+		}
+
+		_findReadSkipRules = true;
+		ViewModel.SkipRules.Rows.CollectionChanged += (_, _) => _find.Changed();
+		if (!SkipRulesExpander.IsExpanded) // open, it has read them already
+		{
+			_ = ViewModel.LoadSkipRulesCommand.ExecuteAsync(null);
+		}
+	}
+
 	private void ShowFound(bool announce)
 	{
 		var query = FindBox.Text;
+		if (SettingsFind.Words(query).Count > 0)
+		{
+			ReadSkipRulesForFind();
+		}
 		var count = _find.Apply(query);
 		var nothing = count == 0 && SettingsFind.Words(query).Count > 0;
 		FindNothing.Text = nothing ? SettingsFind.NothingFound(query) : "";

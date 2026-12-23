@@ -85,6 +85,11 @@ public sealed class SettingsFindFilter(Panel groups)
 			return 0; // kept hidden by the page (a switch, a sign-in kind, still loading): not ours to show
 		}
 
+		if (element is ItemsRepeater repeater && IsRowList(repeater))
+		{
+			return NarrowRows(repeater, words, inherited, hide);
+		}
+
 		var children = Children(element);
 		if (element is SettingsCard or SettingsExpander || !children.Any(HasSetting))
 		{
@@ -123,6 +128,37 @@ public sealed class SettingsFindFilter(Panel groups)
 		Hide(element, count > 0, hide);
 		return count;
 	}
+
+	/// <summary>The lists made from data whose cards are watched for (<see cref="NarrowRows"/>).</summary>
+	private readonly HashSet<ItemsRepeater> _rowLists = [];
+
+	// Nixie 1.23 (the settings pass's review, M1): a list of cards made from data (the saved servers). It was one block to the find:
+	// a sign-in's name showed every server, all shut. Now each card it has made is a setting of its own (found by a sign-in inside,
+	// it opens), and the list shows by its data, since it makes its cards only once it is in view: a card made later narrows again
+	private int NarrowRows(ItemsRepeater repeater, IReadOnlyList<string> words, bool inherited, HashSet<UIElement> hide)
+	{
+		if (_rowLists.Add(repeater))
+		{
+			repeater.ElementPrepared += (_, _) => Changed();
+		}
+
+		var rows = repeater.ItemsSourceView is { } view ? Enumerable.Range(0, view.Count).Select(view.GetAt).ToList() : [];
+		var found = rows.Count(row => inherited || SettingsFind.Matches(words, SettingsFind.RowWords(row)));
+		foreach (var card in Realized(repeater))
+		{
+			Narrow(card, words, inherited, hide);
+		}
+
+		Hide(repeater, found > 0, hide);
+		return found;
+	}
+
+	// a list whose rows the find knows the words of (the saved servers); any other is a block as before
+	private static bool IsRowList(ItemsRepeater repeater) =>
+		repeater.ItemsSourceView is { Count: > 0 } view && SettingsFind.RowWords(view.GetAt(0)) is not null;
+
+	private static IEnumerable<FrameworkElement> Realized(ItemsRepeater repeater) =>
+		Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(repeater)).Select(i => VisualTreeHelper.GetChild(repeater, i)).OfType<FrameworkElement>();
 
 	/// <summary>The expanders the find opened (one the person opened is never shut by it).</summary>
 	private readonly HashSet<SettingsExpander> _opened = [];
@@ -192,20 +228,29 @@ public sealed class SettingsFindFilter(Panel groups)
 			}
 
 			_pageSaid[(UIElement)sender] = now;
-			if (!_changePending)
-			{
-				_changePending = true; // after the page's other changes of the same moment
-				groups.DispatcherQueue.TryEnqueue(() =>
-				{
-					_changePending = false;
-					PageChanged?.Invoke(this, EventArgs.Empty);
-				});
-			}
+			Changed();
 		});
 	}
 
+	/// <summary>The page changed what there is to find (a setting shown or hidden, a list's rows read): once for a batch, after it.</summary>
+	public void Changed()
+	{
+		if (!_changePending)
+		{
+			_changePending = true; // after the page's other changes of the same moment
+			groups.DispatcherQueue.TryEnqueue(() =>
+			{
+				_changePending = false;
+				PageChanged?.Invoke(this, EventArgs.Empty);
+			});
+		}
+	}
+
+	/// <summary>Whether the page itself shows the element (under any hold of the find's).</summary>
+	public static bool ShownByPage(UIElement element) => PageShows(element);
+
 	private static bool HasSetting(FrameworkElement element) =>
-		element is SettingsCard or SettingsExpander || Children(element).Any(HasSetting);
+		element is SettingsCard or SettingsExpander || (element is ItemsRepeater repeater && IsRowList(repeater)) || Children(element).Any(HasSetting);
 
 	/// <summary>The element's own parts: a panel's children, a user control's content, a border's child.</summary>
 	private static IReadOnlyList<FrameworkElement> Children(FrameworkElement element) => element switch

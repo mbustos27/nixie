@@ -2,6 +2,7 @@
 #   groups   the group titles are there, top to bottom: Appearance, Home, Collections, ..., Memory, Updates, Advanced, About.
 #   find     "spotlight" and "franchises" (rows an expander makes from a list) find Made by Nixie collections, not "No settings match";
 #            "letter keys" finds Letter keys on Home; "skipping" leaves the six skip settings and hides Glass; Esc shows everything again.
+#   rows     a row the page gets late: a seeded skip rule's show and the test user's name typed, each row's own button is on screen.
 #   reach    Tab from Find a setting goes through every control with a name; Home's four switches come after Glass's group and before
 #            Collections; nothing is skipped (a stop with no name fails).
 #   fit      at 1280x800 and at 900x600, Tab goes down the whole page: every control it lands on is in view and whole (nothing cut at
@@ -13,7 +14,7 @@
 if (-not (Get-Command CK-Key -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'chord-keys.ps1') }
 if (-not (Get-Command SrRows -ErrorAction SilentlyContinue)) { . (Join-Path $PSScriptRoot 'search-common.ps1') }
 $spTheme = G2-Theme
-$spOnly = if ($env:SP_PARTS) { @($env:SP_PARTS -split ',') } else { @('groups', 'find', 'reach', 'fit', 'open') }
+$spOnly = if ($env:SP_PARTS) { @($env:SP_PARTS -split ',') } else { @('groups', 'find', 'rows', 'reach', 'fit', 'open') }
 
 $spId = if ($env:GATE_ID) { $env:GATE_ID } else { 'settings123' }
 function Sp-Check([string]$Part, [string]$What, [bool]$Ok, [string]$Detail = '') { Check ('{0} [{1}, {2}]: {3}' -f $spId, $Part, $spTheme, $What) $Ok $Detail }
@@ -31,6 +32,50 @@ function Sp-Clear {
     Key 0x1B; Start-Sleep -Milliseconds 900
 }
 function Sp-Top($Element) { try { [double]$Element.Current.BoundingRectangle.Y } catch { [double]::NaN } }
+
+# rows: one skip rule for a made-up show, written where the mpv backend keeps them (skip-rules.json in its folder, keyed by the
+# fake server's and the test user's ids, as the fake makes them), before Settings is opened. Not on the Silo profile (other ids).
+$spShow = 'Zebra Crossing'
+$spSeeded = $false
+$spSignIn = 'harness-two'
+$spUser = try { "$((Get-Content (Join-Path $PSScriptRoot '..\fakeserver\credentials.json') -Raw | ConvertFrom-Json).username)" } catch { '' }
+if ($spOnly -contains 'rows' -and $env:NIXIE_FAKE_PROFILE -ne 'silo-native' -and $spUser) {
+    $spMd5 = { param($t) (([Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($t)) | ForEach-Object { $_.ToString('x2') }) -join '') }
+    $spKey = '{0}:{1}:{2}' -f (& $spMd5 'ffh-server'), (& $spMd5 ('ffh-user:' + $spUser)), ('ab' * 16)
+    $spRules = @{ version = 2; shows = @{ $spKey = @{ name = $spShow; rules = @(@{ id = 'sp-rule-1'; anchor = 'start'; start = 30; end = 70; action = $null; origin = 'marked'; created = 0 }); intros = @{}; seasons = @{}; candidates = @(); refused = $false } } }
+    $spDir = Join-Path $DataDir 'mpv-backend'
+    [void](New-Item -ItemType Directory -Force $spDir)
+    [IO.File]::WriteAllText((Join-Path $spDir 'skip-rules.json'), ($spRules | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+    # and one saved sign-in (Quick Connect saves the server only): the fake's second user, with an empty password protected as
+    # Nixie protects one, written into the closed app's settings; started again, the run signs in as before. The server's name
+    # ("Harness Jellyfin (fake)") has no "two" in it, so only the sign-in's row has the words typed below
+    Step-Close 'settings123-seed'
+    Add-Type -AssemblyName System.Security
+    $spFile = Join-Path $DataDir 'LocalSettings.json'
+    $spSettings = Get-Content -LiteralPath $spFile -Raw -Encoding utf8 | ConvertFrom-Json
+    $spServers = @($spSettings.Servers | Where-Object { $null -ne $_ })
+    if (-not $spSettings.PSObject.Properties['Entropy']) {
+        $spBytes = New-Object byte[] 20
+        [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($spBytes)
+        $spSettings | Add-Member -NotePropertyName Entropy -NotePropertyValue ([Convert]::ToBase64String($spBytes))
+    }
+    $spNone = [Security.Cryptography.ProtectedData]::Protect([byte[]]@(), [Convert]::FromBase64String($spSettings.Entropy), 'CurrentUser')
+    $spServers[0].Users = @([pscustomobject]@{ Username = $spSignIn; Password = [Convert]::ToBase64String($spNone) })
+    $spSettings.Servers = $spServers
+    [IO.File]::WriteAllText($spFile, ($spSettings | ConvertTo-Json -Depth 20), [Text.UTF8Encoding]::new($false))
+    $script:navPane = $null
+    Start-App 'settings123_seed_window_ms'
+    $spPage = Wait-Until {
+        if (Find-Ui -Id 'TxtUrl' -Type 'Edit') { 'server' }
+        elseif ([OffscreenUi]::FindButton($script:hwnd, $script:ui.Id, 'Use Quick Connect')) { 'signin' }
+        else { $p = [OffscreenUi]::NavPane($script:hwnd, $script:ui.Id); if ($p -and ([OffscreenUi]::NavItem($p, 'Home') -or (Find-Ui -Id 'TopTabsMenu'))) { 'home' } }
+    } -Seconds 30 -PollMs 150
+    if ($spPage -eq 'server') { Step-SignIn $false }
+    elseif ($spPage -eq 'signin') { Step-SignIn $false -OnSignInPage }
+    $script:page = 'home'
+    Start-Sleep -Seconds 1
+    $spSeeded = $true
+}
 
 CK-Key 'Ctrl+,'
 $spBox = Wait-Until { Sp-Find } -Seconds 20 -PollMs 200
@@ -81,6 +126,24 @@ if ($spOnly -contains 'find') {
     Sp-Check 'find' '"skipping" leaves the skip settings and hides the rest' ($spMissing.Count -eq 0 -and -not (Sp-There 'Glass' 'ComboBox') -and -not (Sp-There 'Quality at home' 'ComboBox')) "missing: $($spMissing -join ', ')"
     Sp-Clear
     Sp-Check 'find' 'Esc shows every setting again' ((Sp-There 'Glass' 'ComboBox') -and (Sp-There 'Keyboard shortcuts')) ''
+}
+
+# rows (the review's M1): a row the page gets late is found too. A skip rule's show (read from the mpv player only when the list
+# opens, so the find reads them at its first words) and a saved sign-in's name (its server's card is made only once in view):
+# each typed, its own button is on screen, in the list the find opened
+if ($spOnly -contains 'rows' -and $spSeeded) {
+    Sp-Type 'zebra'
+    $spForget = Wait-Until { Find-Ui -Name "Forget everything for $spShow" -Type 'Button' } -Seconds 25 -PollMs 300
+    Shot "settings123-rows-rule-$spTheme"
+    Sp-Check 'rows' 'a skip rule''s show typed: its Forget button is on screen, not "No settings match"' ([bool]$spForget -and -not (Find-Ui -Name 'No settings match' -Type 'Text' -Contains) -and -not (Sp-There 'Glass' 'ComboBox')) "button: $([bool]$spForget)"
+    Sp-Clear
+    Sp-Type $spSignIn
+    $spRemove = Wait-Until { Find-Ui -Name "Remove the sign-in for $spSignIn" -Type 'Button' } -Seconds 10 -PollMs 300
+    Shot "settings123-rows-signin-$spTheme"
+    Sp-Check 'rows' 'a saved sign-in''s name typed: its Remove sign-in button is on screen, in its server''s opened card' ([bool]$spRemove -and -not (Sp-There 'Glass' 'ComboBox')) "button: $([bool]$spRemove)"
+    Sp-Clear
+    Start-Sleep -Milliseconds 600
+    Sp-Check 'rows' 'Esc shuts both lists again and shows every setting' (-not (Find-Ui -Name "Remove the sign-in for $spSignIn" -Type 'Button') -and -not (Find-Ui -Name "Forget everything for $spShow" -Type 'Button') -and (Sp-There 'Glass' 'ComboBox')) ''
 }
 
 # Tab from Find a setting to the page's end: each stop as the keyboard meets it (name, type, place), a picture at the stops named

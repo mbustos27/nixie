@@ -25,6 +25,8 @@ public static class SettingsFind
 		SmartCollections.CollectionSwitch s => $"{s.Name} · {s.Description}",
 		Mpv.SkipRuleRow r => $"{r.Title} · {r.Detail}",
 		Settings.SavedUser u => u.Username,
+		// a saved server, before the page has made its card (a list made as it scrolls into view): its name, address and sign-ins
+		Settings.SavedServer s => string.Join(" · ", new[] { s.DisplayName, s.PublicUrl }.Concat(s.Users.Select(u => u.Username))),
 		_ => null,
 	};
 
