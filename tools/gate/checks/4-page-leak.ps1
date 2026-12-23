@@ -16,7 +16,9 @@
 #             1.22.0 shipped keeping every Settings page (4 after 4 visits, 313 to 462 MB): this job covered it and was not run,
 #             a release built on GitHub leaves the gate out (-NoGate). Run this job on the build PC for every release.
 #   player    (1.23, PL_PARTS=player, the job page-leak-player, on the fake Silo) a film played from Home and left by Back
-#             PL_ROUNDS times: player pages alive at most 1, player view models at most 1 (below)
+#             PL_ROUNDS times: player pages alive at most 1, player view models at most 1 (below); then (1.23.1, PL_COUNTDOWN
+#             rounds) an episode played to its credits, the Up next prompt counting down (Drive-in: under its board), left by
+#             Back: no player page, no player view model
 # The app's private bytes before and after each part are in the details (not bounded: the pages are).
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\4-page-leak.ps1 (NIXIE_LAYOUT the theme)
 # Dot-sourced by drive.ps1: every name here starts with pl / Pl. ASCII only.
@@ -152,6 +154,72 @@ if ($plParts -contains 'player') {
         "{0} of {1} plays{2}; player pages alive {3} (at most 1), player view models {4} (at most 1); private bytes {5} MB after the first play, {6} MB after the last ({7} MB a play); threads {8} to {9}, handles {10} to {11}; the app's lines: {12} | {13}" -f
         $plDone, $plRounds, $plWhy, $plPages, $(if ($null -eq $plVms) { 'not counted (no "[leak] live view models" line: an older build)' } else { $plVms }),
         $(if ($plP0) { $plP0.Mb }), $(if ($plP1) { $plP1.Mb }), $plPer, $(if ($plP0) { $plP0.Threads }), $(if ($plP1) { $plP1.Threads }), $(if ($plP0) { $plP0.Handles }), $(if ($plP1) { $plP1.Handles }), $plLine, $plModels)
+
+    # --- the countdown (1.23.1, PL_COUNTDOWN rounds): an episode played to its credits, so the Up next prompt counts down (in
+    # Drive-in under its marquee board, which is made when it first stands), then the Back key; PL_COUNTDOWN times; then Settings
+    # and Home. No player page and no player view model may be left: the board, its tubes and the prompt hold nothing of the page.
+    $plCount = if ($env:PL_COUNTDOWN) { [int]$env:PL_COUNTDOWN } else { 0 }
+    if ($plCount -le 0) { return }
+    function Pl-Prompt { $x = Find-Ui -Id 'NextPill'; if ($x -and -not $x.Current.IsOffscreen -and $x.Current.Name -match '^Next episode in \d+') { $x.Current.Name } }
+    function Pl-BoardUp { $h = Find-Ui -Id 'UpNextHeading'; [bool]($h -and -not $h.Current.IsOffscreen) }
+    $plCdDone = 0; $plCdWhy = ''; $plBoards = 0; $plC0 = $null; $plSaid = ''
+    try {
+        $plShow = Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false }
+        $plEpisode = @($plShow.episodes | Where-Object { $_.name -eq $fixture.episode.name }) | Select-Object -First 1
+        if (-not $plEpisode) { $plEpisode = @($plShow.episodes | Sort-Object season, index) | Select-Object -First 1 }
+        if (-not $plEpisode -or [double]$plEpisode.runtime -le 120) { throw 'the fake names no episode to play to its credits' }
+        # a native Silo's credits are its last 45 s, a Jellyfin's fake's the last 40: 10 s before the earlier of the two
+        $plNear = [math]::Round([double]$plEpisode.runtime - 55, 1)
+        if ($env:NIXIE_FAKE_PROFILE -eq 'silo-native') {
+            # a native Silo sorts its Shows without the leading article, so the series is not among the first cards: its letter first
+            Open-Library $fixture.series.library
+            $plLetter = Wait-Until { Find-Ui -Name 'Jump to S' -Type 'Button' } -Seconds 20 -PollMs 250
+            if ($plLetter) { [void](Invoke-Element $plLetter); Start-Sleep -Seconds 3 }
+            $script:page = "library:$($fixture.series.library)"
+        }
+        Step-Season $false
+        $plC0 = Pl-Proc
+        for ($i = 1; $i -le $plCount; $i++) {
+            # the episode not watched, left 10 s before its credits a moment ago; the season's page asked again (R) so its row has it
+            [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false })
+            [void](Invoke-Server '/__harness/position' 'POST' @{ id = $plEpisode.id; seconds = $plNear })
+            Key 0x52
+            Start-Sleep -Milliseconds 2000
+            $plRow = Wait-Until { Find-EpisodeRow } -Seconds 20 -PollMs 250
+            if (-not $plRow) { throw "countdown round ${i}: no row for the episode on the season's page" }
+            [void](Invoke-Element $plRow)
+            $plRow = $null
+            $script:page = 'player'
+            $plSaid = Wait-Until { Pl-Prompt } -Seconds 75 -PollMs 200
+            if (-not $plSaid) { throw "countdown round ${i}: the Up next prompt did not count down within 75 s of the press" }
+            Start-Sleep -Milliseconds 700
+            if (Pl-BoardUp) { $plBoards++ }
+            if ($i -eq 1) { Shot "page-leak-player-countdown" }
+            Key 0xA6   # the Back key
+            if (-not (Wait-Until { if (-not (Find-Ui -Id 'PlayPauseButton' -OffscreenToo) -and (Find-EpisodeRow)) { $true } } -Seconds 25 -PollMs 300)) { throw "countdown round ${i}: Back did not show the season's page" }
+            $script:page = 'season'
+            Start-Sleep -Milliseconds 1500
+            $plCdDone = $i
+        }
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers(); [GC]::Collect()
+        Open-Nav 'Settings'; $script:page = 'nav:Settings'
+        if (-not (Wait-Ui -Id 'FindBox' -Seconds 15)) { throw 'Settings did not show after the countdowns' }
+        Start-Sleep -Seconds 1
+        Open-Nav 'Home'; $script:page = 'home'
+        if (-not (Wait-Until { if (-not (Find-Ui -Id 'FindBox')) { $true } } -Seconds 15 -PollMs 250)) { throw 'Home did not show after the countdowns' }
+    } catch { $plCdWhy = " (stopped: $($_.Exception.Message))"; Shot "page-leak-player-countdown-stopped" }
+    Start-Sleep -Seconds 2
+    $plLine = Pl-Live
+    $plModels = Pl-Models
+    $plPages = Pl-Count $plLine 'VideoPlayerPage'
+    $plVms = if ($null -eq $plModels) { $null } else { Pl-Count $plModels 'VideoPlayerViewModel' }
+    $plC1 = Pl-Proc
+    # Drive-in alone has the board: it must have stood every round there, and never in another theme
+    $plBoardOk = if ($plTheme -eq 'DriveIn') { $plBoards -eq $plCount } else { $plBoards -eq 0 }
+    Check "${plId} [$plTheme, player, countdown]: after $plCount plays to the Up next countdown, each left by Back, no player page and no player view model is left" (
+        [bool]($plCdDone -eq $plCount -and $plBoardOk -and $plLine -and $plPages -eq 0 -and $null -ne $plVms -and $plVms -eq 0)) (
+        "{0} of {1} countdowns{2}; the last prompt '{3}'; Drive-in's board stood in {4}; player pages alive {5} (0), player view models {6} (0); private bytes {7} MB before the first, {8} MB after the last; the app's lines: {9} | {10}" -f
+        $plCdDone, $plCount, $plCdWhy, $plSaid, $plBoards, $plPages, $(if ($null -eq $plVms) { 'not counted' } else { $plVms }), $(if ($plC0) { $plC0.Mb }), $(if ($plC1) { $plC1.Mb }), $plLine, $plModels)
     return
 }
 

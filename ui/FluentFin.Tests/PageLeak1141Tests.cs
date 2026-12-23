@@ -232,6 +232,10 @@ public sealed class PageLeak1141Tests
 		Assert.Contains("Themes   = @('Classic', 'DriveIn')", player);
 		var check = File.ReadAllText(AppVersionTests.FindUp(Path.Combine("tools", "gate", "checks", "4-page-leak.ps1")));
 		Assert.Contains("$plPages -le 1 -and $null -ne $plVms -and $plVms -le 1", check);
+		// 1.23.1: and six plays to the Up next countdown (Drive-in: its board standing each time), each left by Back: none left at all
+		Assert.Contains("PL_COUNTDOWN = '6'", player);
+		Assert.Contains("$plCdDone -eq $plCount -and $plBoardOk -and $plLine -and $plPages -eq 0 -and $null -ne $plVms -and $plVms -eq 0", check);
+		Assert.Contains("$plBoardOk = if ($plTheme -eq 'DriveIn') { $plBoards -eq $plCount } else { $plBoards -eq 0 }", check);
 	}
 
 	// a view model shown and let go (never on the caller's stack)

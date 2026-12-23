@@ -26,18 +26,18 @@
         Id       = 'page-leak-player'
         Class    = 4
         Owner    = 'leak1141'
-        What     = 'On a native Silo server: a film played from Home''s Continue watching entry and left by the Back key 6 times (after one play that is not counted), then Settings and Home: the app''s live pages after a full collection hold at most 1 player page and at most 1 player view model (each play no longer keeps its page, its controls and their view models)'
+        What     = 'On a native Silo server: a film played from Home''s Continue watching entry and left by the Back key 6 times (after one play that is not counted), then Settings and Home: the app''s live pages after a full collection hold at most 1 player page and at most 1 player view model (each play no longer keeps its page, its controls and their view models); then (1.23.1) an episode played to its credits 6 times, the Up next prompt counting down (Drive-in: under its marquee board, which must stand each time), each left by the Back key, then Settings and Home: no player page and no player view model is left'
         Kind     = 'then'
         Before   = 'tools\gate\checks\2-silo111-add.ps1'
         Then     = 'tools\gate\checks\4-page-leak.ps1'
         Steps    = 'wait:1'
         SignIn   = 'quickconnect'
         Settings = @()
-        Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO_MODE = 'password'; NIXIE_HARNESS_LEAKS = '1'; PL_ROUNDS = '6'; PL_PARTS = 'player' }
+        Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; GATE_SILO_MODE = 'password'; NIXIE_HARNESS_LEAKS = '1'; PL_ROUNDS = '6'; PL_PARTS = 'player'; PL_COUNTDOWN = '6' }
         Themes   = @('Classic', 'DriveIn')   # one player page in every theme; these two dress it least and most
         Sizes    = 'none'
         Dev      = $true   # a release build never reads NIXIE_HARNESS_LEAKS
-        Minutes  = 8
+        Minutes  = 14
         Fails173 = 'this check on wip/123-social 2649fb94, before the fix (a Debug build of it, the fake Silo, 2026-12-23): player pages alive 7 after 6 plays in Drive-in (private bytes 556 to 846 MB, threads 148 to 241, handles 5595 to 9231) and 7 in Classic (579 to 837 MB)'
     }
 ) }
