@@ -41,8 +41,23 @@ public sealed class SiloLive : IDisposable
 	/// <summary>Catalog changes: gathered this long into one message.</summary>
 	internal TimeSpan CatalogWindow { get; set; } = TimeSpan.FromSeconds(2);
 
-	/// <summary>A quiet reload goes out at most once in this long, per channel.</summary>
+	/// <summary>
+	/// A quiet reload goes out at most once in this long, per channel. One asked for inside that time is not lost (124: it was, so a
+	/// change that came 1.5 s after a reload left Home marked fresh for up to five minutes): one more goes out when the time is up.
+	/// </summary>
 	internal TimeSpan ReloadEvery { get; set; } = TimeSpan.FromSeconds(2);
+
+	/// <summary>The catalog channel's event for titles' details changed (a scan or a metadata refresh on the server sends hundreds an hour).</summary>
+	internal const string MetadataUpdated = "metadata.updated";
+
+	/// <summary>124: <see cref="MetadataUpdated"/> frames are gathered until none came for this long, then one quiet reload of the catalog.</summary>
+	internal TimeSpan MetadataQuiet { get; set; } = TimeSpan.FromSeconds(10);
+
+	/// <summary>124: while <see cref="MetadataUpdated"/> frames keep coming (a long scan), one quiet reload goes out at least this often.</summary>
+	internal TimeSpan MetadataAtLeast { get; set; } = TimeSpan.FromMinutes(1);
+
+	/// <summary>124: <see cref="MetadataUpdated"/> frames are counted in the log this often (one line, not one a frame).</summary>
+	internal TimeSpan MetadataCountEvery { get; set; } = TimeSpan.FromHours(1);
 
 	/// <summary>
 	/// More titles than this waiting for a read or being read, or taken for a read in <see cref="ReadWindow"/>: a quiet reload in place of
@@ -573,6 +588,12 @@ public sealed class SiloLive : IDisposable
 		private void OnCatalog(SiloEventFrame frame)
 		{
 			var data = frame.Data;
+			if (frame.Event == MetadataUpdated)
+			{
+				OnMetadata(frame.Size); // 124: a known kind: gathered, one reload once they go quiet, counted hourly
+				return;
+			}
+
 			if (frame.Event != "catalog.item.changed" || data.ValueKind != JsonValueKind.Object)
 			{
 				if (frame.Event?.Contains("librar", StringComparison.Ordinal) == true)
@@ -808,17 +829,159 @@ public sealed class SiloLive : IDisposable
 		/// </summary>
 		private void Reload(string channel)
 		{
-			var now = DateTimeOffset.UtcNow;
+			TimeSpan? later = null;
 			lock (_lock)
 			{
+				var now = live.Now();
 				if (_reloaded.TryGetValue(channel, out var last) && now - last < live.ReloadEvery)
+				{
+					// 124: inside the window of the reload before: not sent now, and not lost: one more when the window ends (a page
+					// may have read its rows between that reload and this change). One waiting covers every ask until it goes
+					if (!_reloadWaiting.Add(channel))
+					{
+						return;
+					}
+
+					var left = live.ReloadEvery - (now - last);
+					later = left > live.ReloadEvery ? live.ReloadEvery : left; // a clock stepped back never makes the wait longer
+				}
+				else
+				{
+					_reloaded[channel] = now;
+				}
+			}
+
+			if (later is { } wait)
+			{
+				Track(ReloadAfterAsync(channel, wait));
+				return;
+			}
+
+			SendReload(channel);
+		}
+
+		private readonly HashSet<string> _reloadWaiting = new(StringComparer.Ordinal);
+
+		private async Task ReloadAfterAsync(string channel, TimeSpan wait)
+		{
+			try
+			{
+				await live.Delay(wait, _cancel.Token).ConfigureAwait(false);
+			}
+			catch (OperationCanceledException)
+			{
+				return;
+			}
+
+			lock (_lock)
+			{
+				_reloadWaiting.Remove(channel);
+				_reloaded[channel] = live.Now();
+			}
+
+			SendReload(channel);
+		}
+
+		// ---- 124: titles' details changed (catalog / metadata.updated) ----
+
+		private bool _metadataDue;
+		private DateTimeOffset _metadataFirst, _metadataLast, _metadataSaid = DateTimeOffset.MinValue;
+		private int _metadataCount, _metadataLargest;
+
+		/// <summary>
+		/// A <see cref="MetadataUpdated"/> frame: no request and no reload of its own. The frames are gathered: one quiet reload of
+		/// the catalog once none came for <see cref="MetadataQuiet"/>, and at least one every <see cref="MetadataAtLeast"/> while they
+		/// keep coming. The log has one line for the first, then one count every <see cref="MetadataCountEvery"/> (with the largest
+		/// frame's size), never a line a frame: a day of scans wrote 939.
+		/// </summary>
+		private void OnMetadata(int size)
+		{
+			var start = false;
+			(int Count, int Largest, double Minutes)? count = null;
+			var first = false;
+			lock (_lock)
+			{
+				if (_cancel.IsCancellationRequested)
 				{
 					return;
 				}
 
-				_reloaded[channel] = now;
+				var now = live.Now();
+				_metadataCount++;
+				_metadataLargest = Math.Max(_metadataLargest, size);
+				_metadataLast = now;
+				if (!_metadataDue)
+				{
+					_metadataDue = true;
+					_metadataFirst = now;
+					start = true;
+				}
+
+				if (_metadataSaid == DateTimeOffset.MinValue)
+				{
+					first = true;
+				}
+				else if (now - _metadataSaid >= live.MetadataCountEvery)
+				{
+					count = (_metadataCount, _metadataLargest, (now - _metadataSaid).TotalMinutes);
+				}
+
+				if (first || count is not null)
+				{
+					_metadataSaid = now;
+					_metadataCount = 0;
+					_metadataLargest = 0;
+				}
 			}
 
+			if (first)
+			{
+				Log.LogInformation("[silo] live updates: the server says titles' details changed ({Kind}, {Bytes} bytes); Home and the library look again once these go quiet, and they are counted here once an hour",
+					MetadataUpdated, size);
+			}
+			else if (count is { } said)
+			{
+				Log.LogInformation("[silo] live updates: {Count} {Kind} frame(s) in the last {Minutes:0} min (the largest {Bytes} bytes)", said.Count, MetadataUpdated, said.Minutes, said.Largest);
+			}
+
+			if (start)
+			{
+				Track(FlushMetadataAsync());
+			}
+		}
+
+		private async Task FlushMetadataAsync()
+		{
+			try
+			{
+				while (true)
+				{
+					TimeSpan wait;
+					lock (_lock)
+					{
+						var quiet = _metadataLast + live.MetadataQuiet;
+						var most = _metadataFirst + live.MetadataAtLeast;
+						wait = (quiet < most ? quiet : most) - live.Now();
+						if (wait <= TimeSpan.Zero)
+						{
+							_metadataDue = false; // the next frame starts the next gathering
+							break;
+						}
+					}
+
+					await live.Delay(wait, _cancel.Token).ConfigureAwait(false);
+				}
+			}
+			catch (OperationCanceledException)
+			{
+				return;
+			}
+
+			Reload("catalog");
+		}
+
+		private void SendReload(string channel)
+		{
 			live.Publish(this, channel == "catalog"
 				? new LibraryChangedMessage { Data = new LibraryUpdateInfo { ItemsAdded = [], ItemsRemoved = [], ItemsUpdated = [], FoldersAddedTo = [], FoldersRemovedFrom = [], CollectionFolders = [] } }
 				: new UserDataChangedMessage { Data = new UserDataChangeInfo { UserId = Target.UserId, UserDataList = [] } });

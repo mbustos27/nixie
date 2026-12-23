@@ -382,7 +382,16 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 
 	private async Task StartSessionAsync(bool dev, CancellationToken cancellationToken)
 	{
-		var command = launcher.Resolve(dev, out var searched);
+		// play start (124): finding the backend (a folder made, files looked for) and making its process (CreateProcess: slow when
+		// antivirus scans the exe or the disk is cold) run on the thread pool, never on the caller's thread. A cold Play calls this
+		// from the UI thread, and the window did not answer for 1.5 to 2.3 s there. The lifecycle lock is held throughout, as before;
+		// the awaits come back to the caller's context, so the status is still set where it was
+		var stops = Interlocked.Read(ref _stopsAsked);
+		var (command, searched) = await Task.Run(() =>
+		{
+			var found = launcher.Resolve(dev, out var looked);
+			return (found, looked);
+		});
 		if (command is null)
 		{
 			throw Fail($"The mpv backend was not found (looked for {searched}). Set the backend command in Settings.", null);
@@ -395,11 +404,31 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		IMpvBackendProcess process;
 		try
 		{
-			process = launcher.Start(command);
+			process = await Task.Run(() => launcher.Start(command));
 		}
 		catch (Exception ex)
 		{
 			throw Fail($"Could not start the mpv backend {command.FileName}: {ex.Message}", ex);
+		}
+
+		var made = launched.ElapsedMilliseconds;
+		if (Interlocked.Read(ref _stopsAsked) != stops)
+		{
+			// play start (124): a shutdown was asked for while the process was being made (a sign-out, the close, a release): it
+			// found no backend to stop, so this one ends here, before it is anyone's (no hello read, nothing connected)
+			logger.LogInformation("The mpv backend's process (made in {Ms} ms) ends at once: a shutdown was asked for while it started", made);
+			try
+			{
+				process.Kill();
+				process.Dispose();
+			}
+			catch (Exception ex)
+			{
+				logger.LogWarning(ex, "Ending the mpv backend that started during a shutdown failed");
+			}
+
+			SetStatus(new MpvBackendStatus(MpvBackendState.Stopped));
+			throw new BridgeException("Starting the mpv backend was cancelled");
 		}
 
 		var client = new BridgeClient(process.StandardOutput, process.StandardInput, logger) { DefaultTimeout = CommandTimeout };
@@ -463,8 +492,8 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		}
 
 		session.Started = true;
-		logger.LogInformation("The mpv backend is running: pid {Pid}, {Backend} {Version}, bridge {Bridge}; [perf] hello {Ms} ms after the launch",
-			process.Id, session.Hello.Backend, session.Hello.Version, session.Hello.Bridge, launched.ElapsedMilliseconds);
+		logger.LogInformation("The mpv backend is running: pid {Pid}, {Backend} {Version}, bridge {Bridge}; [perf] hello {Ms} ms after the launch (its process made in {Made} ms, off the caller's thread)",
+			process.Id, session.Hello.Backend, session.Hello.Version, session.Hello.Bridge, launched.ElapsedMilliseconds, made);
 		SetStatus(StatusOf(session));
 	}
 
@@ -780,8 +809,15 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		}
 	}
 
+	/// <summary>
+	/// play start (124): <see cref="ShutdownAsync"/> calls so far. A start whose process was being made (off the caller's thread)
+	/// while one was asked ends that process itself: the shutdown saw no backend yet (<see cref="StartSessionAsync"/>).
+	/// </summary>
+	private long _stopsAsked;
+
 	private async Task StopForShutdownAsync()
 	{
+		Interlocked.Increment(ref _stopsAsked);
 		if (!await _lifecycle.WaitAsync(LifecycleTimeout))
 		{
 			if (Volatile.Read(ref _session) is { } busy)

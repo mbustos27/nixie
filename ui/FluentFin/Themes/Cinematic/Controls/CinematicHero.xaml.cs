@@ -43,6 +43,7 @@ public sealed partial class CinematicHero : UserControl
 	{
 		CinematicResources.Ensure();
 		InitializeComponent();
+		FluentFin.Controls.PlayAhead.SetPlays(PlayButton, true); // play start (124): the backend starts ahead when the pointer or the keyboard comes here
 		HeroKeys.Attach(this); // Nixie 1.12.2 (rows, F4): the keyboard on the hero shows it whole; Down to the rows
 		StageKeys.Attach(this, down: false); // Nixie 1.13 (cine, the hunt's Feel #1, F2): Left and Right along its buttons and pager, Up within it
 		Visibility = Visibility.Collapsed;

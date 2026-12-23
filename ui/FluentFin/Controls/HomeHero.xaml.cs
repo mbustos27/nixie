@@ -34,6 +34,7 @@ public sealed partial class HomeHero : UserControl
 	public HomeHero()
 	{
 		InitializeComponent();
+		PlayAhead.SetPlays(PlayButton, true); // play start (124): the backend starts ahead when the pointer or the keyboard comes here
 		HeroKeys.Attach(this); // Nixie 1.12.2 (rows, F4): the keyboard on the hero shows it whole; Down to the rows
 		Visibility = Visibility.Collapsed;
 		_timer.Tick += (_, _) =>

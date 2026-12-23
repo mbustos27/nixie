@@ -49,6 +49,7 @@ public sealed partial class CinematicHomePage : Page
 	{
 		CinematicResources.Ensure();
 		InitializeComponent();
+		PlayAhead.Watch(this); // play start (124): the backend starts ahead when the pointer or the keyboard comes to a Play control
 		// Nixie 1.7.5: kept whole by the frame for Back (its rows, its scroll, the card left from, at once); a new visit makes it anew
 		// (NavigationService.KeptWhole)
 		NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled;

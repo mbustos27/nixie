@@ -19,8 +19,11 @@ using Windows.System;
 
 namespace FluentFin.Controls;
 
-public sealed partial class BaseItemDtoCard : UserControl, ICaptionPrefixed
+public sealed partial class BaseItemDtoCard : UserControl, ICaptionPrefixed, IPlaysOnPress
 {
+	/// <summary>play start (124): a Continue watching card's press plays (<see cref="Open"/>): the backend starts ahead as the pointer or the keyboard comes to it.</summary>
+	public bool PlaysOnPress => CardPresses.Of(Model?.Dto) == CardPress.Play;
+
 	[GeneratedDependencyProperty]
 	public partial ImageSource? ImageSource { get; set; }
 

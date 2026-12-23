@@ -328,6 +328,12 @@ public partial class VideoPlayerViewModel
 			ShowMpvNotice($"Nixie's player controls can't be used here ({whyNot}), so mpv's controls are used.");
 		}
 		logger.LogInformation("Player page opened with the mpv player (generation {Generation}): {Request}", generation, DescribeMpvParameter(parameter));
+		if (parameter is not MpvSelfTestRequest)
+		{
+			// play start (124): a cold Play (no item page before it, nothing started ahead from Home): the backend's start begins
+			// now, while this page reads what it plays, not after that read. Nothing when it is started already
+			FluentFin.Controls.PlayIntent.Say();
+		}
 		SubscribeMpv(generation);
 		var opened = Stopwatch.StartNew();
 		MpvStartStep? step = null;

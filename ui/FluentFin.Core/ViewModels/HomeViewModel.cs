@@ -214,6 +214,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			if (!retry && !behind && cached.Snapshot is { } snapshot)
 			{
 				Show(snapshot);
+				SayRowsIn(); // play start (124): the saved rows are Home's first
 			}
 
 			var failed = false;
@@ -269,6 +270,26 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		finally
 		{
 			IsLoading = false;
+			SayRowsIn();
+		}
+	}
+
+	/// <summary>
+	/// play start (124): Home's first rows are in (the saved page shown, or the first load answered, each time): work that only
+	/// had to follow the first screen starts from here (the app: libmpv's probe off the UI thread, <c>MpvPrewarm.HomeShown</c>).
+	/// Cheap and safe to hear often; never run before the rows.
+	/// </summary>
+	public static Action? RowsIn { get; set; }
+
+	private static void SayRowsIn()
+	{
+		try
+		{
+			RowsIn?.Invoke();
+		}
+		catch (Exception)
+		{
+			// a listener's failure is never Home's
 		}
 	}
 

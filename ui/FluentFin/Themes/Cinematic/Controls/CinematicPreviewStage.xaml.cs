@@ -40,6 +40,7 @@ public sealed partial class CinematicPreviewStage : UserControl
 	{
 		CinematicResources.Ensure();
 		InitializeComponent();
+		FluentFin.Controls.PlayAhead.SetPlays(PlayButton, true); // play start (124): the backend starts ahead when the pointer or the keyboard comes here
 		_settle.Tick += (_, _) =>
 		{
 			if (App.IsClosing)
