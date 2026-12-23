@@ -43,10 +43,10 @@ credits on a test Jellyfin in Cinematic and Editorial, and on a test Silo in Cla
 Drive-in; Watch together in Classic and Drive-in; resuming from Continue watching on a test Silo in Drive-in; memory after six
 plays in Classic and Editorial. Play's start showed one slow answer of the window in both themes while the test suites ran
 beside it, and none when run alone.
-On the build before the last changes (the friend inbox's wake, and how the standby notice is asked for), not repeated: the
-a resume and a move into the credits on a test Jellyfin in Classic and Drive-in; Up next and the countdown in Classic and Drive-in; Back during a start in Drive-in; a
-clicked poster and Back in all four themes (in Editorial: the details that open in place, Full details, and Back to them);
-memory after six visits in Classic and Editorial.
+On the build before the last changes (the friend inbox's wake, and how the standby notice is asked for), not repeated: a
+resume and a move into the credits on a test Jellyfin in Classic and Drive-in; Up next and the countdown in Classic and
+Drive-in; Back during a start in Drive-in; a clicked poster and Back in all four themes (in Editorial: the details that open
+in place, Full details, and Back to them); memory after six visits in Classic and Editorial.
 On earlier builds of this release only: the credits on a test Silo in Cinematic and Editorial; Play's start in Cinematic and
 Editorial; Back during a start in the other three themes; resuming from Continue watching on a test Silo in Classic.
 
