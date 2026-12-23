@@ -93,6 +93,33 @@ public sealed class PageLeak1141Tests
 		}
 	}
 
+	/// <summary>
+	/// 1.22.1: 1.22.0 kept every Settings page left (4 alive after 4 visits, about 37 MB a visit): the constructor gave the Direct
+	/// link view model a PropertyChanged lambda that held the page, and XAML holds that view model too (its commands). The test
+	/// above named the handlers it knew, so a new one passed it. This one knows none by name: whatever the page subscribes to on
+	/// a view model or a list is a named method, never in the constructor, and taken back. The pages themselves are counted on
+	/// screen by the gate's page-leak job (tools\gate\checks\4-page-leak.ps1), which fails on 1.22.0 and has to be run.
+	/// </summary>
+	[Fact]
+	public void TheSettingsPage_TakesBackEveryHandlerItGivesAViewModelOrAList()
+	{
+		var page = Source("Views", "SettingsPage.xaml.cs");
+		var ctor = page[page.IndexOf("public SettingsPage()", StringComparison.Ordinal)..page.IndexOf("private void HookViewModel()", StringComparison.Ordinal)];
+		Assert.DoesNotContain("PropertyChanged +=", ctor);
+		Assert.DoesNotContain("CollectionChanged +=", ctor);
+
+		var added = System.Text.RegularExpressions.Regex.Matches(page, @"([\w.]+)\.(PropertyChanged|CollectionChanged) \+= ([^;\n]*)");
+		Assert.True(added.Count >= 4, $"the page's subscriptions were not read (found {added.Count})");
+		var unhook = page[page.IndexOf("private void UnhookViewModel()", StringComparison.Ordinal)..];
+		unhook = unhook[..unhook.IndexOf("\n\t}", StringComparison.Ordinal)];
+		foreach (System.Text.RegularExpressions.Match m in added)
+		{
+			var (target, change, handler) = (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value);
+			Assert.True(System.Text.RegularExpressions.Regex.IsMatch(handler, @"^\w+$"), $"{target}.{change} gets a handler with no name, which can't be taken back: {handler}");
+			Assert.Contains($"{target}.{change} -= {handler};", unhook);
+		}
+	}
+
 	private static string Source(params string[] parts) => File.ReadAllText(Path.Combine([FlyleafEngineTests.RepoRoot, "FluentFin", .. parts])).Replace("\r\n", "\n");
 
 	[Theory]
