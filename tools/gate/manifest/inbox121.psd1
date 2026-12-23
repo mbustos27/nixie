@@ -7,7 +7,7 @@
             Id       = 'inbox121'
             Class    = 4
             Owner    = 'inbox121'
-            What     = 'The friend inbox is off until turned on; a nixie:// link asks to add the friend, with their key, in the Nixie that runs; a suggestion comes to Home and one goes out; Friends answers who asks; a watch invite has Join and Not now and is not joined'
+            What     = 'The friend inbox is off until turned on; a nixie:// link asks to add the friend, with their key, in the Nixie that runs; a suggestion comes to Home and one goes out; Friends answers who asks; a watch invite that names a typed address gets no Join card, is filled in under Connect another way and is not joined'
             Kind     = 'script'
             Script   = 'tools\ui-harness\inbox\run.ps1'
             Themes   = 'all'
