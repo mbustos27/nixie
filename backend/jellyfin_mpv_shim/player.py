@@ -40,6 +40,7 @@ from .mpv_events import observe as observe_property
 from .mpv_events import wait_property
 from . import playback_stalls  # FluentFin MPV (devlogs): stalls in the log
 from . import cancelled_start  # FluentFin MPV (1.12.3 logs)
+from . import open_name  # FluentFin MPV (1.22.1): no token in a name
 from .player_audio import AudioMixin
 from .player_reporting import ReportingMixin
 from . import player_window
@@ -1443,6 +1444,15 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         # `mpv_scripts`. Nothing is on screen yet, so the gap costs nothing.
         if osc_style == "mpv":
             self._load_classic_osc()
+
+        # FluentFin MPV (1.22.1): the hook that lets a file's name differ
+        # from the address mpv opens (open_name).
+        self._names().attach(self._player, get_resource(open_name.SCRIPT))
+        open_name.quiet(lambda: self._mpv_option("msg-level"),
+                        lambda v: self._mpv_option("msg-level", v))
+        # 1.23: no address goes to yt-dlp. An mpv started here has ytdl=no
+        # (mpv_options); this is for the one that was already running.
+        open_name.no_ytdl(self._player)
 
         # The menu object must survive mpv re-creation (crash recovery,
         # idle-quit): its is_menu_shown state gates idle_quit, and callers
@@ -3518,7 +3528,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 # FluentFin MPV: the title before the file. Without it mpv's
                 # media-title is the url while the file opens (the bar shows
                 # it), and a transcode's url carries ApiKey. Set again below.
-                self._player.force_media_title = video.get_proper_title()
+                # 1.23: never empty (open_name.title): an item with no name
+                # would leave the address as the title.
+                self._player.force_media_title = open_name.title(
+                    video.get_proper_title(), self.url)
                 self._load_url(self.url, self._track_load_options(video))
                 loaded = wait_property(
                     self._player,
@@ -3617,7 +3630,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
                 and not self._current_is_audio()
                 and not window_embed.active()):
             self._player.fs = True
-        self._player.force_media_title = video.get_proper_title()
+        # FluentFin MPV (1.23): open_name.title, as before the load.
+        self._player.force_media_title = open_name.title(
+            video.get_proper_title(), self.url)
         # A new file is actually playing now; any prior end-of-file is stale,
         # and so is the previous file's last known position (it would
         # otherwise satisfy the near-end finish check for a same-length next
@@ -3635,6 +3650,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self.is_in_intro = False
         self.external_subtitles = {}
         self._pending_subs = {}
+        # FluentFin MPV: the previous play's sidecar fetches and files.
+        self._drop_sidecars()
 
         self.upd_player_hide()
         # The remembered track is applied in play(), before the url: doing it
@@ -3765,6 +3782,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         goes through here, so a new one cannot miss the hook. Returns whether
         stop_cmd is owed; the caller runs it where its teardown allows."""
         self._video = None
+        # FluentFin MPV: its sidecar fetches end with it, and their files go.
+        self._drop_sidecars()
         return self._take_stop_owed()
 
     def _release_syncplay(self):
@@ -3836,6 +3855,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         self.set_paused(False)
         owed = self._end_playback()
         self._player.command("stop")
+        # FluentFin MPV: again now that mpv has let go of the file's tracks
+        # (a sidecar mpv still held open could not be deleted before).
+        self._drop_sidecars()
         # After the stop, never before it: see clear_media_title.
         self.clear_media_title()
         # As early as it can be true, and before any of the teardown below:
@@ -5307,11 +5329,37 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             options["sid"] = sub
         return options
 
+    def _names(self):
+        """FluentFin MPV (1.22.1): this player's `open_name.OpenName`."""
+        names = getattr(self, "_open_names", None)
+        if names is None:
+            names = self._open_names = open_name.OpenName()
+        return names
+
+    def _mpv_option(self, name, *value):
+        """Read (or with a value, write) a property as mpv's own type, on
+        either backend."""
+        if is_using_ext_mpv:
+            if value:
+                return self._player.command("set_property", name, value[0])
+            return self._player.command("get_property", name)
+        if value:
+            return self._player._set_property(name, value[0])
+        return self._player._get_property(name)
+
+    def _read_open_ack(self):
+        return self._mpv_option(open_name.ACK)
+
     def _load_url(self, url, options):
         """FluentFin MPV: ``loadfile`` with per-file ``options`` where this
         mpv takes them; a plain load when there are none, when the mpv's
         version is unknown, or when it refuses them (configure_streams
-        selects the tracks either way)."""
+        selects the tracks either way).
+
+        1.22.1: what is loaded is the address's NAME, without its token,
+        once mpv's hook holds the address itself (`open_name`); else the
+        address, as before."""
+        url = self._names().load_name(self._player, url, self._read_open_ack)
         where = getattr(self, "_loadfile_index", None)
         if options and where is not None:
             joined = ",".join("%s=%s" % (k, v) for k, v in options.items())
@@ -5462,6 +5510,12 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         from .fluentfin_osc import sidecar_labels
 
         title, lang = sidecar_labels(video, sub_id)
+        # FluentFin MPV (1.22.1): a sidecar whose address carries the token
+        # is fetched here and mpv gets the file (`open_name`): ``sub-add``
+        # runs no hook, and mpv's own pages print a track's address.
+        if open_name.carries_token(url):
+            self._fetch_sidecar(video, epoch, sub_id, url, title, lang)
+            return
         try:
             self._player.command_async("sub-add", url, "auto", title, lang,
                                        callback=landed)
@@ -5469,6 +5523,92 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             self._pending_subs.pop(sub_id, None)
             log.warning("PlayerManager::could not load external subtitle %s",
                         sub_id, exc_info=True)
+
+    def _fetch_sidecar(self, video, epoch, sub_id, url, title, lang):
+        """FluentFin MPV (1.22.1): fetch a sidecar off the lock and hand mpv
+        the local file. Lands in `_external_sub_added` like mpv's own add,
+        with the file's path where the address was."""
+        names = self._names()
+        if getattr(self, "_sidecar_epoch", None) != epoch:
+            self._sidecar_epoch = epoch
+            try:
+                names.folder(conffile.confdir(APP_NAME))
+            except Exception:
+                log.warning("no folder for subtitle sidecars", exc_info=True)
+        path = names.sidecar_path(url, sub_id, epoch)
+        try:
+            verify = bool(video.client.config.data.get("auth.ssl", True))
+        except Exception:
+            verify = True
+        player = self._player
+
+        def fetched(error):
+            # The fetch's own thread. It never talks to mpv: by now mpv may
+            # have closed, crashed or been re-created, and a command to a
+            # handle that shut down is a read of freed memory (measured: an
+            # access violation every time). It only queues; the add is
+            # `_sidecar_fetched`'s, under `_lock`.
+            self.put_task(self._sidecar_fetched, player, video, epoch, sub_id,
+                          path, title, lang, error)
+
+        if path is None:
+            fetched("NoSidecarFolder")
+            return
+        names.fetch(url, path, fetched, verify=verify, index=sub_id)
+
+    @synchronous("_lock")
+    def _sidecar_fetched(self, player, video, epoch, sub_id, path, title,
+                         lang, error):
+        """A sidecar's fetch is over (the action thread). mpv is given the
+        file only if everything it was fetched for still holds: the same
+        play, the same video still playing, the same mpv, and that mpv
+        alive. Otherwise the file is deleted and nothing is sent."""
+        if epoch != self._play_epoch:
+            # A later play() reset the maps and owns them.
+            open_name.discard(path)
+            return
+        why = None
+        if error is not None:
+            why = error
+        elif (not self._mpv_alive or self._player is not player
+                or _shutdown_seen(player)):
+            why = "mpv is gone"
+        elif self._video is not video:
+            why = "playback ended"
+        if why is not None:
+            open_name.discard(path)
+            self._pending_subs.pop(sub_id, None)
+            # a stop is not a fault: only a fetch that failed is a warning
+            level = (logging.INFO if error in (None, "Canceled")
+                     else logging.WARNING)
+            log.log(level, "PlayerManager::external subtitle %s was not "
+                    "added: %s", sub_id, why)
+            return
+
+        def landed(error, result):
+            # mpv's event thread: player work here races _lock. Queue it.
+            self.put_task(self._external_sub_added, epoch, sub_id, path,
+                          error)
+
+        try:
+            player.command_async("sub-add", path, "auto", title, lang,
+                                 callback=landed)
+        except Exception as failure:
+            self._external_sub_added(epoch, sub_id, path,
+                                     type(failure).__name__)
+
+    def _drop_sidecars(self, wait=0.0):
+        """FluentFin MPV: playback ended, a new play began, or the app is
+        going. The sidecar fetches still running are canceled and their
+        files deleted (`open_name.OpenName.stop`). Any thread; touches
+        neither mpv nor `_lock`."""
+        names = getattr(self, "_open_names", None)
+        if names is None:
+            return
+        try:
+            names.stop(wait)
+        except Exception:
+            log.debug("could not drop the subtitle sidecars", exc_info=True)
 
     @synchronous("_lock")
     def _external_sub_added(self, epoch, sub_id, url, error):
@@ -5507,7 +5647,8 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             return None
         for tr in tracks:
             if (tr.get("type") == "sub"
-                    and tr.get("external-filename") == sub_url):
+                    and open_name.same_file(tr.get("external-filename"),
+                                            sub_url)):
                 return tr.get("id")
         return None
 
@@ -5851,6 +5992,10 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         if self.syncplay.in_group():
             self.syncplay.disable_sync_play(False)
         self.stop()
+        # FluentFin MPV: stop() returns early with nothing playing; the
+        # sidecars' threads and files go on every exit. The wait is for a
+        # canceled fetch to close its file, so that it can be deleted.
+        self._drop_sidecars(wait=1.0)
         # After stop(), which is what queues the final report, and outside
         # _tl_lock (the worker takes it). The worker is a daemon, so without
         # this the last stop would be lost to interpreter exit and the server
