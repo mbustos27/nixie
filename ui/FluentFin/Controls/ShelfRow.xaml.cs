@@ -57,6 +57,12 @@ public sealed partial class ShelfRow : UserControl
 	/// <summary>The rows on screen now.</summary>
 	internal static IEnumerable<ShelfRow> Shown => s_rows.Where(r => r.IsShown);
 
+	/// <summary>
+	/// 1.23.1: whether an Unloaded event is one left behind: the row is loaded now, so the event is of an earlier leaving and the
+	/// row has come back since (WinUI raises Loaded and Unloaded late, and not always in the order things happened).
+	/// </summary>
+	internal static bool LeftBehind(bool loadedNow) => loadedNow;
+
 	/// <summary>The item of the row's remembered card (the last focused or pressed), or null.</summary>
 	internal object? LastItem => ItemAt(_memory.Index);
 
@@ -145,6 +151,14 @@ public sealed partial class ShelfRow : UserControl
 		};
 		Unloaded += (_, _) =>
 		{
+			if (LeftBehind(IsLoaded))
+			{
+				// 1.23.1: a page kept whole that comes back within a moment (Back pressed as a Play opened) has its rows loaded again
+				// before the Unloaded of their leaving arrives. That late Unloaded took every row of Home out of the rows on screen:
+				// Back's card did not get the keyboard (it went to the first See all), and Up and Down found no row
+				return;
+			}
+
 			s_rows.Remove(this);
 			StopTimers(); // Nixie 1.9.1 (fix2): what the row had under way for the keyboard ends with it
 		};

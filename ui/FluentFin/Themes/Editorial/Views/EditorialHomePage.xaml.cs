@@ -671,6 +671,11 @@ public sealed partial class EditorialHomePage : Page
 		FluentFin.Services.NavigationService.PlaceStep(this, PageScroller.ScrollableHeight >= place.Offset - 1 ? "rows tall enough" : "rows short"); // 1.7.5
 		PageScroller.ChangeView(null, Math.Min(place.Offset, PageScroller.ScrollableHeight), null, disableAnimation: true);
 		PageScroller.UpdateLayout();
+		if (FluentFin.Services.ReturnFocus.Owns(this))
+		{
+			place = place with { Row = null }; // 1.23.1: Home was left from its Play, not from the row used last: no card takes the keyboard
+		}
+
 		// Nixie 1.4.0 (review of wip/140-fix2): Back's card takes the keyboard by the app's one arrival rule (not once the user
 		// moved while Home came back, nor out of a text box they went to)
 		if (place.Row is { } header && place.ItemId is { } id && FluentFin.Services.ArrivalFocus.WhyNot(this) is null)

@@ -60,7 +60,7 @@
         Id       = 'play-start-back'
         Class    = 6
         Owner    = 'playstart124'
-        What     = 'The Back key 300 ms after a cold Play from Home (the backend''s start under way): Home again, the window answering, every start Silo heard stopped; then Play plays and Back leaves with one stop'
+        What     = 'The Back key 300 ms after a cold Play from Home (the backend''s start under way): Home again, the window answering, every start Silo heard stopped, and (1.23.1) the keyboard back on the control Play was pressed on, put there by the app; the same with Back 120 ms after a second Play (before the player page has taken the keyboard); then Play plays and Back leaves with one stop'
         Kind     = 'then'
         Before   = 'tools\gate\checks\2-silo111-add.ps1'
         Then     = 'tools\gate\checks\6-play-start.ps1'
@@ -68,11 +68,11 @@
         SignIn   = 'quickconnect'
         Settings = @()
         Env      = @{ NIXIE_FAKE_PROFILE = 'silo-native'; NIXIE_LOG_LEVEL = 'debug'; PS124_CASE = 'back' }
-        Themes   = @('Classic', 'DriveIn')
+        Themes   = 'all'   # 1.23.1: each theme's Home has its own Play control, and the keyboard goes back to it
         Sizes    = 'none'
         Dev      = $true
         Minutes  = 10
-        Fails173 = 'not revert-run: a check of the way out of a start, new with the start moved off the UI thread'
+        Fails173 = 'the keyboard check on the build before the fix (491dcef1, a Debug build, the fake Silo, 2026-12-23): 5 of 5 runs in Drive-in left the keyboard in the top bar''s Search box, not on the screen''s Play; with only the first half of the fix (ReturnFocus, the search box still hidden late) 3 of 8. In Classic and Cinematic, with those two in and the rows'' late Unloaded not yet ignored, the keyboard went to the first See all: 3 of 3 runs in Classic, 1 of 1 in Cinematic. The other checks of the case are not revert-run (the way out of a start, new with the start moved off the UI thread)'
     }
     @{
         Id       = 'trim-window'

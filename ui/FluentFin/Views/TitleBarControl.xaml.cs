@@ -94,6 +94,14 @@ public sealed partial class TitleBarControl : UserControl
 			if (e.PropertyName is nameof(TitleBarViewModel.IsSearchShown))
 			{
 				_searchOpen = false;
+				if (!ViewModel.IsSearchShown)
+				{
+					// 1.23.1: hidden at once, not on the queued pass. For that moment after a player page opened the box was still
+					// there to take the keyboard: the tabs going gave it to the box, and Back pressed then left it in the box on Home
+					// (the window then has a focused element, so XAML gives the page none: ReturnFocus)
+					ShowSearch();
+				}
+
 				QueueRelayout();
 			}
 			else if (e.PropertyName is nameof(TitleBarViewModel.IsAccountShown) or nameof(TitleBarViewModel.IsNavigationShown))

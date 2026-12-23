@@ -135,6 +135,81 @@ public sealed class ArrivalFocusTests
 		}
 	}
 
+	/// <summary>
+	/// Nixie 1.23.1 (the gate's play-start-back in Drive-in): Back pressed in the first third of a second of a Play from Home's
+	/// screen left the keyboard in the top bar's search box (still shown: the bar hides it on a queued pass), and nothing put it
+	/// back on Play: the app relied on XAML giving a page the keyboard when the window has no focused element. Home's control
+	/// (not a row's card: the rows have their place) is noted as Home is left and takes the keyboard back as Home returns, unless
+	/// the user is somewhere by choice.
+	/// </summary>
+	[Fact]
+	public void BackToHome_PutsTheKeyboardBackOnThePlayItWasLeftFrom_WhereverTheNavigationLeftIt()
+	{
+		// what is noted as Home is left
+		Assert.True(ReturnFocus.Remembers(homeKeptWhole: true, focusInPage: true, inARowOrList: false));
+		Assert.False(ReturnFocus.Remembers(homeKeptWhole: true, focusInPage: true, inARowOrList: true));   // a card: its row puts it back
+		Assert.False(ReturnFocus.Remembers(homeKeptWhole: true, focusInPage: false, inARowOrList: false)); // left from the top bar
+		Assert.False(ReturnFocus.Remembers(homeKeptWhole: false, focusInPage: true, inARowOrList: false));
+
+		// the fault's own case: the keyboard in the search box the navigation left it in (not in the page, nobody typing)
+		Assert.True(ReturnFocus.Takes(remembered: true, stillInPage: true, focusInPageNow: false, typingBeforeBack: false, userMoved: null, openPopups: 0, pageShown: true));
+		// and every way it stays where it is
+		Assert.False(ReturnFocus.Takes(remembered: false, stillInPage: true, focusInPageNow: false, typingBeforeBack: false, userMoved: null, openPopups: 0, pageShown: true));
+		Assert.False(ReturnFocus.Takes(remembered: true, stillInPage: false, focusInPageNow: false, typingBeforeBack: false, userMoved: null, openPopups: 0, pageShown: true));
+		Assert.False(ReturnFocus.Takes(remembered: true, stillInPage: true, focusInPageNow: true, typingBeforeBack: false, userMoved: null, openPopups: 0, pageShown: true));
+		Assert.False(ReturnFocus.Takes(remembered: true, stillInPage: true, focusInPageNow: false, typingBeforeBack: true, userMoved: null, openPopups: 0, pageShown: true)); // a search being typed
+		Assert.False(ReturnFocus.Takes(remembered: true, stillInPage: true, focusInPageNow: false, typingBeforeBack: false, userMoved: "a key, a click or the wheel", openPopups: 0, pageShown: true));
+		Assert.False(ReturnFocus.Takes(remembered: true, stillInPage: true, focusInPageNow: false, typingBeforeBack: false, userMoved: null, openPopups: 1, pageShown: true));
+		Assert.False(ReturnFocus.Takes(remembered: true, stillInPage: true, focusInPageNow: false, typingBeforeBack: false, userMoved: null, openPopups: 0, pageShown: false));
+
+		// the navigation notes it before the frame moves (the keyboard is still on Play then), and gives it back to the page kept whole
+		var nav = Source("Services", "NavigationService.cs").Replace("\r\n", "\n");
+		var leaving = nav[nav.IndexOf("private void NoteLeaving(Frame frame)", StringComparison.Ordinal)..];
+		leaving = leaving[..leaving.IndexOf("private bool IsHome(", StringComparison.Ordinal)];
+		Assert.Contains("ReturnFocus.Left(page);", leaving);
+		Assert.Contains("ReturnFocus.Returned(whole, _typingBeforeReturn);", nav);
+		var back = nav[nav.IndexOf("public bool GoBack()", StringComparison.Ordinal)..];
+		Assert.True(back.IndexOf("_typingBeforeReturn = Typing();", StringComparison.Ordinal) < back.IndexOf("_frame.GoBack();", StringComparison.Ordinal));
+		var rule = Source("Services", "ReturnFocus.cs");
+		Assert.Contains("if (!Takes(true, IsInside(control, page), focused is DependencyObject at && IsInside(at, page), typingBeforeBack, moved, ArrivalFocus.OpenPopups(root), ArrivalFocus.Shown(page)))", rule);
+
+		// and the box that took the keyboard is gone the moment a player page shows, not on the bar's queued pass: for that moment the
+		// tabs going gave it the keyboard, and Back pressed then (before the player page took it) found the keyboard "in a text box"
+		var bar = Source("Views", "TitleBarControl.xaml.cs").Replace("\r\n", "\n");
+		var searchShown = bar[bar.IndexOf("if (e.PropertyName is nameof(TitleBarViewModel.IsSearchShown))", StringComparison.Ordinal)..];
+		searchShown = searchShown[..searchShown.IndexOf("else if (e.PropertyName is", StringComparison.Ordinal)];
+		var hidden = searchShown.IndexOf("if (!ViewModel.IsSearchShown)", StringComparison.Ordinal);
+		var atOnce = searchShown.IndexOf("ShowSearch();", StringComparison.Ordinal);
+		Assert.True(hidden > 0 && atOnce > hidden && atOnce < searchShown.IndexOf("QueueRelayout();", StringComparison.Ordinal), "the search box is hidden at once when the player page shows");
+
+		// a row used earlier is not where Home was left from: its card leaves the keyboard on Play
+		foreach (var home in new[] { Source("Views", "HomePage.xaml.cs"), Source("Themes", "DriveIn", "Views", "DriveInHomePage.xaml.cs"), Source("Themes", "Cinematic", "Views", "CinematicHomePage.xaml.cs"), Source("Themes", "Editorial", "Views", "EditorialHomePage.xaml.cs") })
+		{
+			var text = home.Replace("\r\n", "\n");
+			var owns = text.IndexOf("if (FluentFin.Services.ReturnFocus.Owns(this))\n\t\t{\n\t\t\tplace = place with { Row = null };", StringComparison.Ordinal);
+			Assert.True(owns > 0 && owns < text.IndexOf("if (place.Row is { } header && place.ItemId is { } id", StringComparison.Ordinal));
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.23.1 (the same case in Classic and Cinematic, where Home's Play is a card): Home, kept whole, came back within a
+	/// moment, and the Unloaded of its rows' leaving arrived after the Loaded of their return. Every row went out of the rows on
+	/// screen while it was on it: Back's card was not found (the keyboard went to the first See all), and Up and Down found no row.
+	/// An Unloaded that finds the row loaded is one left behind, and changes nothing.
+	/// </summary>
+	[Fact]
+	public void ARowThatCameBackBeforeItsUnloadedArrived_StaysAmongTheRowsOnScreen()
+	{
+		Assert.True(FluentFin.Controls.ShelfRow.LeftBehind(loadedNow: true));
+		Assert.False(FluentFin.Controls.ShelfRow.LeftBehind(loadedNow: false));
+		var row = Source("Controls", "ShelfRow.xaml.cs").Replace("\r\n", "\n");
+		var unloaded = row[row.IndexOf("\t\tUnloaded += (_, _) =>", StringComparison.Ordinal)..];
+		var guard = unloaded.IndexOf("if (LeftBehind(IsLoaded))", StringComparison.Ordinal);
+		var leaves = unloaded.IndexOf("return;", StringComparison.Ordinal);
+		var removed = unloaded.IndexOf("s_rows.Remove(this);", StringComparison.Ordinal);
+		Assert.True(guard > 0 && guard < leaves && leaves < removed && removed < unloaded.IndexOf("};", StringComparison.Ordinal), "a late Unloaded leaves the row listed, and its timers running");
+	}
+
 	/// <summary>Review of wip/140-fix2, 4: the 10 s undo notice is not a menu; a page opened while it shows still takes the keyboard.</summary>
 	[Fact]
 	public void TheUndoNotice_IsNotAMenu()

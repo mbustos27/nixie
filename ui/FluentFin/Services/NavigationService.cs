@@ -386,8 +386,30 @@ public class NavigationService : INavigationService
 		{
 			_keptWholeOf[page.GetType()] = new WeakReference<object>(viewModel);
 			_keptWholePage[page.GetType()] = new WeakReference<Page>(page);
+			// 1.23.1: Home's control the keyboard is on (its Play), for Back (ReturnFocus)
+			if (IsHome(page.GetType()))
+			{
+				ReturnFocus.Left(page);
+			}
 		}
 	}
+
+	private bool IsHome(Type pageType)
+	{
+		try
+		{
+			return _pageService.SharedPageType(pageType) == typeof(Views.HomePage);
+		}
+		catch (Exception)
+		{
+			return false;
+		}
+	}
+
+	// 1.23.1: the keyboard was in a text box when Back or Forward was pressed (ReturnFocus leaves it there)
+	private bool _typingBeforeReturn;
+
+	private bool Typing() => _frame?.XamlRoot is { } root && TextInput.IsTextInput(Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(root));
 
 	/// <summary>
 	/// Nixie 1.7.5 (re-review Blocker): the frame's kept page of <paramref name="pageType"/> goes, and only it: the one left last
@@ -472,6 +494,7 @@ public class NavigationService : INavigationService
 		{
 			var vmBeforeNavigation = _frame.GetPageViewModel();
 			var left = Leaving();
+			_typingBeforeReturn = Typing(); // 1.23.1 (ReturnFocus)
 			// Nixie 1.7.4: the page Back shows gets its kept view model, as it was (OnNavigated: Returned, not OnNavigatedTo)
 			using (OfferKept(_frame.BackStack[^1]))
 			{
@@ -514,6 +537,7 @@ public class NavigationService : INavigationService
 		{
 			var vmBeforeNavigation = _frame.GetPageViewModel();
 			var left = Leaving();
+			_typingBeforeReturn = Typing(); // 1.23.1 (ReturnFocus)
 			// Nixie 1.7.4: the page Forward shows gets its kept view model (only once the frame's forward order is known)
 			var forward = _frame.ForwardStack;
 			var target = forward[_nextForwardAtEnd == true ? forward.Count - 1 : 0];
@@ -1099,6 +1123,9 @@ public class NavigationService : INavigationService
 					if (frame.Content is Page whole && _keptWholePage.TryGetValue(whole.GetType(), out var left) && left.TryGetTarget(out var leftPage) && ReferenceEquals(leftPage, whole))
 					{
 						PlaceStep(whole, "page kept whole"); // (the frame gave the page left, not a new one)
+						// 1.23.1: Home's Play (the control Home was left from) takes the keyboard back; it was left in the top bar's
+						// search box when Back came while the player page was still opening
+						ReturnFocus.Returned(whole, _typingBeforeReturn);
 					}
 					if (frame.Content is Page arriving && !arriving.IsLoaded)
 					{

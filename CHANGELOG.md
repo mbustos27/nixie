@@ -46,10 +46,13 @@ really next, and the player no longer passes your sign-in on when a server redir
   - Watch together: the PC going to sleep at the instant an invite was being made could, by our reading of the code, leave Nixie
     stuck. Not seen happening; the order is fixed.
   - A switch our tests use to count pages in memory is ignored by a release build.
+  - Back pressed in the first moment of a Play puts the keyboard back on Play, or on the card that was played. It could be left
+    in the Search box, where letters started a search, or on a row's See all. By our reading of the code, Up and Down could
+    then pass over Home's rows too.
 
 **Checked:** 11,584 Core tests and 2,888 app tests passed, 0 failed. 961 of the player's bridge, window, token and sign-in tests passed.
 Off-screen against test servers and a copy of the relay on the build PC: Up next in Classic and Drive-in, on a test Jellyfin and a
-test Silo; Play's start in all four themes (Back during a start failed in Drive-in, see below);
+test Silo; Play's start, and Back during a start, in all four themes;
 the player's controls and the countdown in Classic and Drive-in; R on Home in all four
 themes; memory after six visits, six plays and six countdowns (Classic, Editorial, Drive-in) and six library rounds (all four
 themes); seek-bar previews; Friends, Watch together, the friend inbox and Settings.
@@ -61,8 +64,7 @@ and 150% scaling, as in 1.23.0. The full basics gate was not run.
 
 **Known, not fixed:** memory still rises a little with every Settings visit (about 2 to 3 MB after the first few) and every play
 (about 8 to 10 MB). Both are outside the .NET heap, and the cause is not found. The first Play after starting Nixie still holds the
-window for about a quarter of a second. In Drive-in, Back pressed in the first moment of a Play can leave the keyboard in the
-Search box instead of on Play: our test of it failed in 3 of 4 runs there.
+window for about a quarter of a second.
 An episode resumed more than ten seconds into its marked credits moves on to the next
 episode at once; found in this release's tests, and there before it. On Silo, a subtitle's signed address can still show on mpv's
 own stats page. The known issues of 1.22.0 still stand, except the token on mpv's pages and the sign-in sent along with a

@@ -62,14 +62,16 @@ function Ps-Since([int]$From) { $psAll = @(Ps-Lines); if ($psAll.Count -gt $From
 
 function Ps-Count { @(Ps-Lines).Count }
 
-function Ps-HomePlay([int]$Seconds = 30) {
+function Ps-HomePlay([int]$Seconds = 30, [double]$CardAfter = 0) {
     # Home's Play control in the job's theme, in view: the hero's or screen's Play button; where Home has none (Classic with no
-    # hero), the first Continue watching card, whose press plays
+    # hero), the first Continue watching card, whose press plays (-CardAfter: only once no Play button has shown for that long)
+    $psSince = [Diagnostics.Stopwatch]::StartNew()
     Wait-Until {
         foreach ($psId in 'PlayButton', 'HeroPlayButton') {
             $psE = Find-Ui -Id $psId
             if ($psE) { try { if (-not $psE.Current.IsOffscreen -and $psE.Current.IsEnabled) { return $psE } } catch { } }
         }
+        if ($psSince.Elapsed.TotalSeconds -lt $CardAfter) { return }
         foreach ($psRow in 'Continue watching', 'Continue Watching', 'Up next') {   # Cinematic's row of stills is "Up next"
             $psList = Find-Ui -Name $psRow -Type 'List'
             if (-not $psList) { continue }
@@ -268,23 +270,40 @@ elseif ($psCase -eq 'cold') {
     S111-Check $psCase 'Back leaves the player: one start, one stop, Home again' ($psL.Starts -eq 1 -and $psL.Stops -eq 1 -and $psL.Home) "$($psL.Starts) start(s), $($psL.Stops) stop(s)"
 }
 elseif ($psCase -eq 'back') {
-    # Back while the start is under way
-    [void][OffscreenUi]::SetFocus($psPlay)
-    Start-Sleep -Milliseconds 400
-    $psFrom = Ps-Count
-    $psAt = Get-Epoch
-    Key 0x0D   # posted: the Back key goes in while the start is under way
-    Start-Sleep -Milliseconds 300
-    Key 0xA6
-    $psAgain = Ps-HomePlay 30   # never "psHome": that is PowerShell's own read-only $PSHOME
-    $psAnswer = [PsProbe]::Ask($script:hwnd, 10000)
-    Start-Sleep -Seconds 6
-    $psStarts = @(S111-Reports 'NativeStart' $psAt).Count
-    $psStops = @(S111-Reports 'NativeStop' $psAt).Count
-    $psFreezes = @(Ps-Since $psFrom | Where-Object { $_ -match "\[freeze\] the window (didn't answer|hasn't answered)" })
-    S111-Check $psCase 'Back 300 ms after a cold Play: Home again, the window answering, every start Silo heard stopped' `
-        ([bool]$psAgain -and $psAnswer -ge 0 -and $psAnswer -le 1000 -and $psStarts -eq $psStops -and $psFreezes.Count -eq 0 -and @(Ps-Backends).Count -le 1) `
-        ("Home's Play in view {0}; the window answered in {1} ms; {2} start(s), {3} stop(s); {4} freeze line(s); {5} backend process(es)" -f [bool]$psAgain, [int]$psAnswer, $psStarts, $psStops, $psFreezes.Count, @(Ps-Backends).Count)
+    # Back while the start is under way. Twice: 300 ms after a cold Play (the player page is up, the backend's start under way), and
+    # (1.23.1) 120 ms after a second Play, before the player page has taken the keyboard
+    $psAgain = $psPlay
+    foreach ($psDelay in 300, 120) {
+        if (-not $psAgain) { break }
+        $psWhich = if ($psDelay -eq 300) { 'Back 300 ms after a cold Play' } else { "Back $psDelay ms after a second Play" }
+        [void][OffscreenUi]::SetFocus($psAgain)
+        Start-Sleep -Milliseconds 400
+        $psWas = Ps-Focused
+        $psFrom = Ps-Count
+        $psAt = Get-Epoch
+        Key 0x0D   # posted: the Back key goes in while the start is under way
+        Start-Sleep -Milliseconds $psDelay
+        Key 0xA6
+        # (a card only once no Play button has shown for 2 s: as Home comes back its rows can be read a moment before its screen's
+        # Play, and the card found then is not the control this case presses: its press opens the episode's page in Drive-in)
+        $psAgain = Ps-HomePlay 30 -CardAfter 2   # never "psHome": that is PowerShell's own read-only $PSHOME
+        $psAnswer = [PsProbe]::Ask($script:hwnd, 10000)
+        # 1.23.1: and the keyboard is back on the control Play was pressed on, by the app itself (nothing here gives it the focus):
+        # it was left in the top bar's Search box, in Drive-in, when Back came before the player page had taken the keyboard
+        $psFocusSw = [Diagnostics.Stopwatch]::StartNew()
+        $psFocusBack = Wait-Until { if ((Ps-Focused) -eq $psWas) { $true } } -Seconds 6 -PollMs 250
+        $psFocusMs = [int]$psFocusSw.Elapsed.TotalMilliseconds
+        $psFocusNow = Ps-Focused
+        Start-Sleep -Milliseconds ([Math]::Max(0, 6000 - $psFocusMs))
+        $psStarts = @(S111-Reports 'NativeStart' $psAt).Count
+        $psStops = @(S111-Reports 'NativeStop' $psAt).Count
+        $psFreezes = @(Ps-Since $psFrom | Where-Object { $_ -match "\[freeze\] the window (didn't answer|hasn't answered)" })
+        S111-Check $psCase "${psWhich}: Home again, the window answering, every start Silo heard stopped" `
+            ([bool]$psAgain -and $psAnswer -ge 0 -and $psAnswer -le 1000 -and $psStarts -eq $psStops -and $psFreezes.Count -eq 0 -and @(Ps-Backends).Count -le 1) `
+            ("Home's Play in view {0}; the window answered in {1} ms; {2} start(s), {3} stop(s); {4} freeze line(s); {5} backend process(es)" -f [bool]$psAgain, [int]$psAnswer, $psStarts, $psStops, $psFreezes.Count, @(Ps-Backends).Count)
+        S111-Check $psCase "${psWhich}: the keyboard is back where Play was pressed (the app put it there, within 6 s)" ([bool]$psFocusBack -and $psWas -ne 'nothing') `
+            ("it was on {0}; after Back it is on {1}{2}" -f $psWas, $psFocusNow, $(if ($psFocusBack) { " (seen $psFocusMs ms after Home's Play was in view)" } else { '' }))
+    }
     Shot "ps124-$psCase-home-again"
     if ($psAgain) {
         $psP = Ps-Play $psAgain
