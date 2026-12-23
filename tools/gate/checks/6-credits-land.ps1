@@ -45,7 +45,8 @@ function Cl-Landed([string]$Case, [double]$WaitSeconds) {
     # (the other button and the board come with the prompt, a moment after its name counts)
     $keep = Wait-Until { Cl-Shown 'CancelNextButton' } -Seconds 2 -PollMs 100
     if ($clDriveIn) { [void](Wait-Until { if ($null -ne (Cl-Tubes)) { $true } } -Seconds 2 -PollMs 100) }
-    $board = Cl-Board; $tubes = Cl-Tubes
+    $board = if ($clDriveIn) { [bool](Wait-Until { if (Cl-Board) { $true } } -Seconds 2 -PollMs 100) } else { Cl-Board }
+    $tubes = Cl-Tubes
     $now = Cl-Count
     $at = Cl-Elapsed
     Shot "$(G4-Id)-$Case"

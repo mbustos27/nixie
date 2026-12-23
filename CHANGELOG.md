@@ -22,12 +22,21 @@ PC goes to sleep, and Nixie's log no longer holds the ids of your plays.
   - A page you came back to within a moment of leaving keeps reacting to changes (a row whose card is added or removed, a setting
     that changes). Read in the code in 1.23.1, not seen happening; the same fix Home's rows had there.
 
+**Checked:** 2,905 app tests passed, 0 failed. Of 11,617 Core tests, 11,616 passed in each full run: one timed row of the friend tests
+failed each time (not the same one), in code this release does not change, and those rows passed when their classes were run
+alone. 961 of the player's bridge, window, token and sign-in tests passed.
+Off-screen against test servers and a copy of the relay on the build PC: a resume and a move into the credits, on a test Jellyfin
+and a test Silo, in all four themes; Up next and the countdown in Classic and Drive-in; Play's start, and Back during a start, in
+all four themes; a clicked poster and Back in Classic, Drive-in and Cinematic; Watch together in Classic and Drive-in; resuming from
+Continue watching on a test Silo; memory after six visits and after six plays, in Classic and Editorial.
+
 **Not checked:** real servers, a real gamepad, a real touch screen or pen (the touch and pen fix is tested on its rule, not with a
 finger), a PC really going to sleep (the handler is tested, with a stand-in for the relay), and two real PCs. The redirect change of
-1.23.1 was still not run against a real Silo server. The full basics gate was not run.
+1.23.1 was still not run against a real Silo server. A clicked poster and Back is not checked in
+Editorial: our test's click opens nothing on an Editorial row's poster. The full basics gate was not run.
 
 **Known, not fixed:** memory still rises a little with every Settings visit (about 2 to 3 MB after the first few) and every play
-(about 8 to 10 MB). Both are outside the .NET heap, and the cause is not found. The first Play after starting Nixie still holds the
+(about 8 to 13 MB). Both are outside the .NET heap, and the cause is not found. The first Play after starting Nixie still holds the
 window for about a quarter of a second. On Silo, a subtitle's signed address can still show on mpv's own stats page. The known
 issues of 1.22.0 still stand, except the token on mpv's pages and the sign-in sent along with a redirect. There is no matching TV
 release yet.
