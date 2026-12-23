@@ -44,15 +44,16 @@ Friends you can see online, Watch together in one click, a tidier Settings, and 
   - Friends: holding Enter on Add a friend no longer goes on to press Copy.
   - Settings: the credits card says Nixie, not the app's old name.
 
-**Checked:** <core> Core tests and <app> app tests passed, 0 failed. Off-screen against test servers and a copy of the relay on the build PC:
+**Checked:** 11,493 Core tests and 2,844 app tests passed, 0 failed. Off-screen against test servers and a copy of the relay on the build PC:
 Friends in Classic, Watch together in Classic and Drive-in and with Direct link on, the friend inbox, Settings in all four themes, and
-memory after six visits and six plays.
+memory after six visits (Classic, Editorial) and six plays (Classic, Drive-in). The player's 819 bridge and token tests passed.
 
 **Not checked:** two real PCs, the live relay, real routers, a real gamepad, Narrator by ear, 150% scaling, canceling a subtitle download
 over HTTPS. The full basics gate was stopped at 4 of 436 jobs; those 4 passed.
 
-**Known, not fixed:** memory still rises a little with every Settings visit, though only one page stays alive. About 10 MB still stays
-after each play. Nixie can freeze for a long moment while it tidies up memory. After pressing R on Home, the Continue watching row can be
+**Known, not fixed:** memory still rises with every Settings visit (about 14 MB in our test), though only one page stays alive. About
+10 MB still stays after each play. In the Editorial theme, a library page you opened a title from stays in memory (about 45 MB each
+time in our test); the other themes let it go. Nixie can freeze for a long moment while it tidies up memory. After pressing R on Home, the Continue watching row can be
 drawn scrolled several cards along, as in 1.22.0. On Silo, a subtitle's signed address can still show on mpv's own stats page. The known
 issues of 1.22.0 still stand, except the token on mpv's pages. There is no matching TV release yet.
 
