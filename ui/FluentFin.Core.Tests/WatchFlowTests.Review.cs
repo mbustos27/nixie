@@ -243,14 +243,23 @@ public sealed partial class WatchFlowTests
 	[Fact]
 	public async Task Closing_offline_waits_no_longer_than_it_is_given()
 	{
-		var (sam, _) = await Friends(Make("Sam"), Make("Bob"));
+		var (sam, bob) = await Friends(Make("Sam"), Make("Bob"));
 		Assert.Null(await sam.Flow!.InviteAsync(sam.Friend));
-		await Until(() => _relay.Taken.Count > 0 && sam.Inbox.State == InboxLiveState.Live);
-		_relay.TurnsDown = true; // nothing more is taken
-		var watch = System.Diagnostics.Stopwatch.StartNew();
-		await sam.Flow.CloseAsync(TimeSpan.FromMilliseconds(300));
-		Assert.InRange(watch.ElapsedMilliseconds, 0, 2500);
-		Assert.False(sam.Session.IsActive);
+		await Until(() => bob.Flow!.Pending is not null && sam.Inbox.State == InboxLiveState.Live && !sam.Inbox.HasOutgoing(sam.Friend));
+		_relay.Down = true; // the relay can't be reached: the word that the invite is off stays queued (a relay that answers "no" would empty the queue, and nothing would wait)
+		try
+		{
+			var watch = System.Diagnostics.Stopwatch.StartNew();
+			await sam.Flow.CloseAsync(TimeSpan.FromMilliseconds(400));
+			Assert.InRange(watch.ElapsedMilliseconds, 350, 2500); // it waited its time out, and no longer
+			Assert.True(sam.Inbox.HasOutgoing(sam.Friend)); // the word is still unsent: the limit ended the wait, not an empty queue
+			Assert.False(sam.Session.IsActive);
+			Assert.NotNull(bob.Flow!.Pending);
+		}
+		finally
+		{
+			_relay.Down = false;
+		}
 	}
 
 	// ---- M4: with Direct link off (the default) the invite has no address in it, and a Nixie 1.22 can't use one
