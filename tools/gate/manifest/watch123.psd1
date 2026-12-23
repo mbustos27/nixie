@@ -17,5 +17,19 @@
             Minutes  = 5
             Fails173 = 'new in 1.23 (one-click invites): no build before it has Invite, the card or the chip'
         }
+        @{
+            Id       = 'watch123-direct'
+            Class    = 4
+            Owner    = 'watch123'
+            What     = 'The same with this Nixie''s Direct link on: a direct link between the two PCs says so; a friend whose Direct link is off is followed into the relay''s room with nothing pressed'
+            Kind     = 'script'
+            Script   = 'tools\ui-harness\watchflow\run.ps1'
+            Env      = @{ NIXIE_WATCH_DIRECT = '1' }
+            Themes   = @('Classic')
+            Sizes    = 'none'
+            Dev      = $true
+            Minutes  = 6
+            Fails173 = 'new in 1.23 (one-click invites)'
+        }
     )
 }

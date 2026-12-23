@@ -174,6 +174,24 @@ before 1.23 could use it. A hidden setting, `WatchRelay` (default true), turns t
   is told at once: "The watch party ended: Sam left." A Nixie without it ignores the frame and waits out the silence, as before.
 - No change to the relay (`tools/friend-inbox`): the room, its limits and its two words are 1.21's.
 
+## After the review (1.23)
+
+- **A one-click direct invite carries a mark** (`"m":"one"`, unsigned, written for no other invite). Only an invite with the mark is joined through
+  the room when the friend's Direct link is off, and only such an invite falls back to the room after a failed punch (both ends check it). A direct
+  invite made by hand, or by Nixie 1.22, behaves as in 1.22: "Turn on Direct link…" at once, and 1.22's line after a failed punch.
+- **A card is for a friend on both sides.** Somebody added here who hasn't added this PC back can still send an invite; theirs is said and filled
+  in under "Connect another way", as 1.22 did. One invite waits per friend, the oldest first.
+- **The title is looked up as the user who is signed in.** After a switch of user or server the lookup is made again; nothing found as somebody
+  else is shown or opened. Join doesn't wait for the lookup; the title opens when it is found (8 s at most).
+- **A guest who pressed Join is told when the host is gone:** the host's "off" ends the wait in words. When both invite each other, one invite
+  goes on (the keys' order decides, the same on both PCs); the other host's Nixie takes its own back and keeps the card.
+- **Closing Nixie** leaves the party and takes an invite back before the inbox is closed (2 s at most).
+- **An invite with no address** (Direct link off) says on its waiting and ran-out lines that it needs Nixie 1.23 or newer on the friend's PC, and
+  names "Connect another way".
+- **An invite the relay hasn't taken yet** says so after 2 s instead of "Waiting for … to join". The inbox tries again about a minute after a failure.
+- **The relay's paragraph** has two forms, one per Direct link setting.
+- **Leave** never waits for the room's socket: the goodbye is sent behind it.
+
 ## What the relay sees of a relayed party
 
 From the code (`RelayRoom`, `RelaySocket`, `RelayCipher`):

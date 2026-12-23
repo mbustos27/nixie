@@ -80,6 +80,8 @@ public sealed class WatchHarnessPeer
 				"join" => await Join(flow),
 				"notnow" => NotNow(flow),
 				"leave" => Leave(session),
+				"direct-on" => Direct(session, true),
+				"direct-off" => Direct(session, false),
 				_ => "not done",
 			};
 			await File.WriteAllTextAsync(Path.Combine(folder, $"done-{next}.txt"), result);
@@ -100,6 +102,13 @@ public sealed class WatchHarnessPeer
 	private static string NotNow(WatchFlow flow)
 	{
 		flow.NotNow();
+		return "ok";
+	}
+
+	/// <summary>Sam's Direct link, on or off. On: real sockets on this PC, and a STUN list nobody answers (TEST-NET), so the candidates are this PC's own addresses.</summary>
+	private static string Direct(WatchTogetherSession session, bool on)
+	{
+		session.Punch = on ? new FluentFin.Core.Social.Punch.PunchService(() => true, () => "192.0.2.1:3478") { StunWithin = TimeSpan.FromSeconds(2) } : null;
 		return "ok";
 	}
 

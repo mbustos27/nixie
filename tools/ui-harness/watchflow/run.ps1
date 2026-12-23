@@ -46,8 +46,12 @@ try {
     $more = @{}
     if ($Cache) { $more.Cache = $Cache }
     if ($Backend) { $more.Backend = $Backend }
+    # the direct pass (the gate's watch123-direct: NIXIE_WATCH_DIRECT=1): this Nixie's Direct link on, and a STUN list nobody answers (TEST-NET), so no
+    # STUN server is asked anything real and the invite names this PC's own addresses
+    $settings = @("FriendInboxRelay=http://127.0.0.1:$port")
+    if ($env:NIXIE_WATCH_DIRECT -eq '1') { $settings += 'DirectLink=true', 'StunServers=192.0.2.1:3478' }
     & (Join-Path $PSScriptRoot '..\run-offscreen.ps1') @more -Exe $Exe -DataDir (Join-Path $Out 'data') -Out (Join-Path $Out 'run') -Python $Python -Script 'wait:1', 'close' -NoA11y `
-        -Setting "FriendInboxRelay=http://127.0.0.1:$port" -Then (Join-Path $PSScriptRoot '..\offscreen\then-123-watchflow.ps1')
+        -Setting $settings -Then (Join-Path $PSScriptRoot '..\offscreen\then-123-watchflow.ps1')
     $code = $LASTEXITCODE
     Copy-Item -LiteralPath (Join-Path $Out 'run\result.json') -Destination $Out -ErrorAction SilentlyContinue
 }

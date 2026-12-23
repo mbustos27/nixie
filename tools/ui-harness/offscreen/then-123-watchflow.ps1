@@ -166,3 +166,31 @@ Check "watch123 [$wfTag]: Leave on the chip: the chip goes, Sam is told, and the
 Start-Sleep -Milliseconds 600
 Shot 'watch-player-left'
 Step-Leave
+
+# ---- 7. the direct pass (NIXIE_WATCH_DIRECT=1: run.ps1 turned this Nixie's Direct link on, with a STUN list nobody answers, so the invite names this
+# PC's own addresses only): a direct link between this Nixie and Sam's, then Sam with Direct link off, whom this Nixie follows into the relay's room
+if ($env:NIXIE_WATCH_DIRECT -eq '1') {
+    $wfOn = Wf-Sam 'direct-on'
+    Wf-Screen
+    Check "watch123 [$wfTag] direct: with Direct link on, the paragraph says when the relay is used" (Wf-Has "If your two PCs can't connect directly, or your friend has Direct link off, the party goes through Nixie's relay" 8) ''
+    [void](Wf-Press 'Invite Sam to watch together' 10)
+    Check "watch123 [$wfTag] direct: Invite: 'Waiting for Sam to join' (the address lookup first)" (Wf-Has 'Waiting for Sam to join' 30) "Sam's Direct link: $wfOn"
+    $wfDid = Wf-Sam 'join'
+    Check "watch123 [$wfTag] direct: Sam pressed Join: 'Watching with Sam.', directly between the two" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40) -and (Wf-Has 'Connected directly between your two PCs.' 5)) "Sam's join: $wfDid; Sam's state: $(Wf-SamState)"
+    Check "watch123 [$wfTag] direct: and Sam's side is connected, not through the relay" ([bool](Wait-Until { (Wf-SamState) -like 'True|True|False|*' } -Seconds 10 -PollMs 300)) "Sam's state: $(Wf-SamState)"
+    Start-Sleep -Milliseconds 400
+    Shot 'watch-direct'
+    [void](Wf-Press 'Leave the watch party')
+    Check "watch123 [$wfTag] direct: Leave ends it on both sides" ((Wf-Has 'You left the watch party.' 10) -and [bool](Wait-Until { (Wf-SamState) -like 'False|*' } -Seconds 40 -PollMs 300)) "Sam's state: $(Wf-SamState)"
+
+    $wfOff = Wf-Sam 'direct-off'
+    [void](Wf-Press 'Invite Sam to watch together' 10)
+    [void](Wf-Has 'Waiting for Sam to join' 30)
+    $wfDid = Wf-Sam 'join'
+    Check "watch123 [$wfTag] direct: Sam's Direct link is off: this Nixie follows into the room, with nothing pressed here" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40) -and (Wf-Has "Connected through Nixie's relay. It can't read or change what is sent." 5)) "Sam's join: $wfDid; Sam's Direct link: $wfOff; Sam's state: $(Wf-SamState)"
+    Start-Sleep -Milliseconds 400
+    Shot 'watch-direct-then-room'
+    [void](Wf-Press 'Leave the watch party')
+    [void](Wf-Has 'You left the watch party.' 10)
+    Wf-Close
+}
