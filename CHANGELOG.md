@@ -2,38 +2,45 @@
 
 ## 1.23.2 - 2026-12-23
 
-Fixes for 1.23.1: an episode resumed or moved into its credits no longer jumps to the next one, a watch party ends properly when the
-PC goes to sleep, and Nixie's log no longer holds the ids of your plays.
+Fixes for 1.23.1: an episode resumed or moved into its credits no longer jumps to the next one, Nixie now hears the PC going to
+sleep and waking (it never did), and Nixie's log no longer holds the ids of your plays.
 
 - **Up next**
   - An episode resumed, or moved, more than ten seconds into its marked credits no longer moves on to the next episode at once.
     The prompt (in Drive-in, the Up next board too) appears with a full ten-second countdown from where you landed, in all four
     themes, on Jellyfin and on Silo. Moving again while it counts starts the count again; moving back out of the credits ends it.
   - Playing into the credits counts from their start, as before. With auto-play off nothing is counted and nothing advances, as before.
-- **Watch together**
-  - When the PC goes to sleep, the party is ended and your friend is told before Windows is given the go-ahead (Nixie waits one
-    second at most). Since 1.23.1 a PC that suspended at once could leave a friend with an invite that could not be joined.
+  - A countdown no longer starts again at ten when playback stalls and the position is corrected backward by a few seconds.
+- **Sleep and waking**
+  - Nixie's two steps for a PC going to sleep were never run: Windows' notice was asked for in a way that never delivered it,
+    in 1.23.1 and in the releases before it. It is delivered now. Going to sleep, a watch party is ended and your friend is told
+    before Windows is given the go-ahead (Nixie waits one second at most), an invite that is out is taken back, the friend
+    inbox's connection is let go, and the player lets go of the frames it holds. Waking, the friend inbox connects again.
+  - This is proven by sending this PC's Nixie the notice Windows sends, in tests. It was not tried with a real sleep.
 - **Privacy**
-  - Nixie's log names a play by a short name made from its id (p- and eight characters), not by the id itself, in its own lines and
-    in any address or player message it writes down. What Nixie tells the server is unchanged.
+  - Nixie's log names a play by a short name made from its id (p- and eight characters), not by the id itself: in its own lines,
+    in the player's error lines, in the addresses of a Silo server (where the id is part of the address), and in the log of the
+    player's own process. What Nixie tells the server is unchanged.
+  - A log line of many backslashes inside an unclosed quote could hold up logging for a minute or more. It costs nothing now.
 - **Fixes**
   - Back from the player puts the keyboard on Play when Play was what you pressed, also after a touch or a pen moved a row by one
     of its posters first, and when the mouse wheel was turned after a poster was pressed. The poster could get the keyboard instead.
   - A page you came back to within a moment of leaving keeps reacting to changes (a row whose card is added or removed, a setting
     that changes). Read in the code in 1.23.1, not seen happening; the same fix Home's rows had there.
 
-**Checked:** 2,905 app tests passed, 0 failed. Of 11,617 Core tests, 11,616 passed in each full run: one timed row of the friend tests
-failed each time (not the same one), in code this release does not change, and those rows passed when their classes were run
-alone. 961 of the player's bridge, window, token and sign-in tests passed.
+**Checked:** 2,917 app tests passed, 0 failed. 11,633 Core tests passed, 0 failed, in each of three full runs (the friend-test
+row that failed in full runs of 1.23.0 and of this branch was the tests' own fault: they read a result before the step that
+sets it had finished; they wait for that step now). 962 of the player's bridge, window, token and sign-in tests passed. The
+end-to-end run of crashes, closes and sign-outs against the real player process and a test server passed, every scenario.
 Off-screen against test servers and a copy of the relay on the build PC: a resume and a move into the credits, on a test Jellyfin
 and a test Silo, in all four themes; Up next and the countdown in Classic and Drive-in; Play's start, and Back during a start, in
-all four themes; a clicked poster and Back in Classic, Drive-in and Cinematic; Watch together in Classic and Drive-in; resuming from
-Continue watching on a test Silo; memory after six visits and after six plays, in Classic and Editorial.
+all four themes; a clicked poster and Back in all four themes (in Editorial: the details that open in place, Full details, and
+Back to them); Watch together in Classic and Drive-in; resuming from Continue watching on a test Silo; memory after six visits
+and after six plays, in Classic and Editorial.
 
-**Not checked:** real servers, a real gamepad, a real touch screen or pen (the touch and pen fix is tested on its rule, not with a
-finger), a PC really going to sleep (the handler is tested, with a stand-in for the relay), and two real PCs. The redirect change of
-1.23.1 was still not run against a real Silo server. A clicked poster and Back is not checked in
-Editorial: our test's click opens nothing on an Editorial row's poster. The full basics gate was not run.
+**Not checked:** a PC really going to sleep or waking: the steps above run for the first time on real PCs with this release.
+Real servers, a real gamepad, a real touch screen or pen (the touch and pen fix is tested on its rule, not with a finger), and
+two real PCs. The redirect change of 1.23.1 was still not run against a real Silo server. The full basics gate was not run.
 
 **Known, not fixed:** memory still rises a little with every Settings visit (about 2 to 3 MB after the first few) and every play
 (about 8 to 13 MB). Both are outside the .NET heap, and the cause is not found. The first Play after starting Nixie still holds the
