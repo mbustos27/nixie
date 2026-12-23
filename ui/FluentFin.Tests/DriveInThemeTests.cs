@@ -71,7 +71,9 @@ public sealed class DriveInThemeTests
 			// Nixie 1.4.0: the shared pages' ground and the page grid (ThemeContract, Styles/PageGrid.xaml)
 			"PageGroundBrush", "PageGutterNarrow", "PageGutterWide", "PageTitleY", "PageTitleUppercase",
 			// 1.6 player: the Playback stats panel's look (ThemeContract.OptionalKeys)
-			"PlayerStatsPanelStyle", "PlayerPreviewStyle" };
+			"PlayerStatsPanelStyle", "PlayerPreviewStyle",
+			// Nixie 1.24: the player's prompt row (Drive-in's Up next board)
+			"PlayerPromptRowStyle" };
 		// 1.6 colpage: the shared pages' optional dress (Core.Theming.SharedPageKeys)
 		Assert.All(keys.Except(shared).Except(FluentFin.Core.Theming.SharedPageKeys.All), key => Assert.StartsWith("DriveIn", key));
 	}
@@ -249,6 +251,46 @@ public sealed class DriveInThemeTests
 		Assert.Equal(330, lot.Board.Height); // three entries and the link
 		Assert.True(lot.Screen.Right < lot.Board.Left);
 		Assert.True(lot.Board.Right <= 1100);
+	}
+
+	// Nixie 1.24 (a long episode name on Home's UP NEXT board): the name sat in a horizontal StackPanel, which gives a text all the
+	// width it asks for, so its ellipsis never came: the name ran under the entry's chevron and was cut mid-letter
+	[Fact]
+	public void ALongEpisodeNameOnTheSign_GetsItsEllipsis_InTheRoomBesideTheTubes()
+	{
+		var code = File.ReadAllText(FindUp(Path.Combine("ui", "FluentFin", "Themes", "DriveIn", "Controls", "ComingUpSign.xaml.cs")));
+		var fill = code[code.IndexOf("private static void Fill(", StringComparison.Ordinal)..];
+		fill = fill[..fill.IndexOf("button.Content = grid;", StringComparison.Ordinal)];
+		Assert.DoesNotContain("Orientation.Horizontal", fill);
+		Assert.Contains("var second = new Grid { ColumnSpacing = 8 };", fill);
+		Assert.Contains("Grid.SetColumn(detail, code.Length > 0 ? 1 : 0);", fill);
+		Assert.Equal(2, fill.Split("TextTrimming = TextTrimming.CharacterEllipsis").Length - 1); // the series' name and the episode's
+	}
+
+	// Nixie 1.24 (the owner: "scale the board on large screens"): the sign stayed 444 wide with 17 px titles at any window size
+	[Theory]
+	[InlineData(1280, 1.0, 352)]
+	[InlineData(1600, 1.0, 444)]
+	[InlineData(1920, 1.0, 444)]
+	[InlineData(2560, 1.33, 591)]
+	[InlineData(3440, 1.35, 599)]
+	[InlineData(3840, 1.35, 599)]
+	public void InALargeWindow_TheSignShowsLarger_AndStillEndsAboveTheGround(double width, double zoom, double boardWidth)
+	{
+		var lot = DriveInLayout.Home(width, compact: false);
+
+		Assert.Equal(zoom, lot.SignZoom);
+		Assert.Equal(zoom, DriveInLayout.SignZoomFor(width));
+		Assert.Equal(boardWidth, lot.Board.Width);
+		Assert.True(lot.Board.Right <= width - 24, $"{width}: the sign fits ({lot.Board.Right})");
+		Assert.True(lot.Screen.Right <= lot.Board.Left - 30, $"{width}: the screen clears the sign");
+		Assert.True(zoom == 1 || lot.Board.Bottom <= lot.Ground, $"{width}: grown, the board still ends above the ground ({lot.Board.Bottom} over {lot.Ground})");
+		Assert.True(lot.Arrow.Bottom < lot.Board.Top && lot.Arrow.Right == lot.Board.Right, $"{width}: the arrow over the board");
+		Assert.InRange(lot.Sun.X, lot.Screen.Right, lot.Board.Left);
+		// the sign's own code shows the arrow and the board at their drawn size times the zoom, in the layout's places
+		var code = File.ReadAllText(FindUp(Path.Combine("ui", "FluentFin", "Themes", "DriveIn", "Controls", "ComingUpSign.xaml.cs")));
+		Assert.Contains("Board.Width = board.Width / zoom;", code);
+		Assert.Contains("Board.RenderTransform = zoom == 1 ? null : new ScaleTransform { ScaleX = zoom, ScaleY = zoom };", code);
 	}
 
 	[Fact]

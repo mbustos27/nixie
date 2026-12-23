@@ -27,8 +27,7 @@ public sealed partial class DriveInSeasonPage : Page
 		FluentFin.Services.StillsAhead.Follow(this, episode => FluentFin.Core.ItemArtwork.ThumbPath(episode, Showtime.ThumbWidth));
 	}
 
-	/// <summary>The episode Play starts in this season (NEXT on the board, its time left beside Play).</summary>
-	public static BaseItemDto? NextOf(List<BaseItemDto>? episodes) => DriveInItems.NextEpisode(episodes ?? [], null);
+	// Nixie 1.24: the board's UP NEXT row and the time left beside Play are the episode Play names (ViewModel.PlayTarget.Episode)
 
 	protected override void OnNavigatedTo(Microsoft.UI.Xaml.Navigation.NavigationEventArgs e)
 	{

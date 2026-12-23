@@ -71,7 +71,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 			"episode mid-series" => (show.Episodes[12], null, 12, 13_000L),
 			"season" => (show.Seasons[2], null, 7, 8_000L),
 			"series: first unplayed" => (show.Series, null, 7, 8_000L),
-			"series: all played" => (show.Series, null, 0, 1_000L),
+			"series: all played" => (show.Series, null, 0, 0L), // Nixie 1.24: "Play from the start" starts at 0
 			"episode with picked streams" => (show.Episodes[12], new PlaybackSelection(2, PlaybackSelection.NoSubtitles), 12, 13_000L),
 			_ => throw new ArgumentOutOfRangeException(nameof(startCase)),
 		};
@@ -83,7 +83,10 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		await vm.OnNavigatedTo(selection is null ? page : new PlaybackRequest(page, selection));
 
 		var play = _backend.Args("play");
-		if (item.Type == BaseItemDto_Type.Episode)
+		// Nixie 1.24 (Play on a long series): a queue read whole that starts at its first item goes out the same way (its first item,
+		// the rest right behind), so the backend reads no episodes to look for earlier ones
+		var first = item.Type != BaseItemDto_Type.Episode && startIndex == 0 && startCase != "movie";
+		if (item.Type == BaseItemDto_Type.Episode || first)
 		{
 			// 1.13 start: the episode alone first, then the rest of the queue; together, the old path's queue
 			await vm.RestOfQueueHandedOver;
@@ -94,7 +97,7 @@ public sealed partial class VideoPlayerViewModelMpvTests
 			Assert.Equal([(string?)queue["itemIds"]![startIndex]], play["itemIds"]!.AsArray().Select(x => (string?)x));
 			Assert.True(JsonNode.DeepEquals(BridgeCommands.Play(expected!), BridgeCommands.Play(whole)), $"old: {BridgeCommands.Play(expected!).ToJsonString()}\nnew: {play.ToJsonString()} + {queue.ToJsonString()}");
 			Assert.Equal(startIndex, (int?)queue["index"]);
-			Assert.Equal(2, library.Requests.Length); // the item and the list, side by side
+			Assert.Equal(first ? 1 : 2, library.Requests.Length); // the item and the list, side by side (a series: the list alone)
 		}
 		else
 		{

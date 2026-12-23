@@ -271,6 +271,29 @@ public sealed class SiloClientCatalogTests : IDisposable
 		Assert.DoesNotContain(_fake.Asked, x => x.StartsWith("/api/v2/catalog/items/series-tvdb-73587/episodes", StringComparison.Ordinal)); // 404 on Silo
 	}
 
+	// Nixie 1.24: Silo's episode rows carry no dates, so of two episodes under way only Silo knows which was played last: the
+	// series' own play_content_id, read beside its seasons, is what a show's Play starts
+	[Theory]
+	[InlineData("episode-tvdb-73587-1-2", true)]
+	[InlineData("series-tvdb-73587", false)]   // it names the series itself: no answer, the rows decide
+	[InlineData(null, false)]                  // the read fails: the same
+	public async Task AShowsEpisodes_CarryTheEpisodeSiloPlaysNext_AndThatIsWhereItsPlayStarts(string? named, bool followed)
+	{
+		var detail = JsonNode.Parse(SiloFixtures.Text("item-series"))!.AsObject();
+		detail["play_content_id"] = named;
+		_fake.Route("/api/v2/catalog/items/series-tvdb-73587", (_, _) => named is null ? throw new SiloException(SiloFailure.Unreachable) : JsonDocument.Parse(detail.ToJsonString()));
+
+		var all = (await _client.GetSeriesEpisodes(Zone))!.Items!;
+
+		// the fixture's rows: episode 1 of each season under way, the others not started, none dated
+		var second = all.FindIndex(x => x.Id == SiloIds.Compat(SiloIdKind.Item, "episode-tvdb-73587-1-2"));
+		var lastUnderWay = all.FindLastIndex(x => x.UserData?.PlaybackPositionTicks > 0);
+		Assert.True(second >= 0 && lastUnderWay > second);
+		Assert.All(all, x => Assert.Null(x.UserData?.LastPlayedDate));
+		Assert.Equal(followed ? second : lastUnderWay, ItemPlay.StartIndex(all));
+		Assert.Equal(1, AskedFor("/api/v2/catalog/items/series-tvdb-73587?"));
+	}
+
 	[Theory]
 	[InlineData(-1, 0)]
 	[InlineData(4, 1)]

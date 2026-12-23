@@ -25,10 +25,10 @@ namespace FluentFin.Themes.DriveIn.Controls;
 /// </list>
 /// A part that is not found is left as it is (<see cref="Parts"/>; DriveInThemeTests fails if they are renamed).
 /// </summary>
-public static class DriveInPlayer
+public static partial class DriveInPlayer
 {
-	/// <summary>The shared player's parts this dresses (MpvPlayerControls.xaml).</summary>
-	public static readonly string[] Parts = ["ElapsedText", "RemainingText", "ElapsedGlow", "RemainingGlow", "SeekBar", "VolumeButton", "TopBar", "BottomBar"];
+	/// <summary>The shared player's parts this dresses (MpvPlayerControls.xaml); PillRow: the Up next board's row (DriveInPlayer.UpNext.cs).</summary>
+	public static readonly string[] Parts = ["ElapsedText", "RemainingText", "ElapsedGlow", "RemainingGlow", "SeekBar", "VolumeButton", "TopBar", "BottomBar", "PillRow"];
 
 	public static readonly DependencyProperty ConsoleProperty =
 		DependencyProperty.RegisterAttached("Console", typeof(bool), typeof(DriveInPlayer), new PropertyMetadata(false, (d, e) => Toggle(d, (bool)e.NewValue, console: true)));

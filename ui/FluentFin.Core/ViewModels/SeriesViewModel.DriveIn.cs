@@ -5,40 +5,13 @@ namespace FluentFin.Core.ViewModels;
 
 // Nixie 1.3.0, the Drive-in layout theme: what its series, season, movie and episode pages show, over the shared view
 // models. Additive only.
-public partial class SeriesViewModel
-{
-	/// <summary>Drive-in: the episode of the shown season Play would start (in progress, else the series' Next Up), for the board's NEXT and the time left.</summary>
-	public BaseItemDto? DriveInNextEpisode() => DriveInItems.NextEpisode(Episodes, NextUp?.Dto);
-}
-
-public partial class SeasonViewModel
-{
-	/// <summary>Drive-in: the episode of this season Play would start (in progress, else the first not watched).</summary>
-	public BaseItemDto? DriveInNextEpisode() => DriveInItems.NextEpisode(Episodes ?? [], null);
-}
+// Nixie 1.24: Drive-in's own "next episode" (DriveInNextEpisode, DriveInItems.NextEpisode: one in progress among the shown season's,
+// else the server's Next Up) is gone: it disagreed with Play's label and with what Play started. The board reads
+// PlayTarget.Episode (FluentFin.Core.ItemPlay.StartIndex, the one rule for every theme).
 
 /// <summary>Nixie 1.3.0, Drive-in: the item pages' marquee board and the SHOWTIMES board of a season.</summary>
 public static class DriveInItems
 {
-	/// <summary>
-	/// The episode Play starts among <paramref name="episodes"/>: one in progress first, else <paramref name="nextUp"/> when it
-	/// is one of them, else the first not watched (null when all are, or there are none).
-	/// </summary>
-	public static BaseItemDto? NextEpisode(IReadOnlyList<BaseItemDto> episodes, BaseItemDto? nextUp)
-	{
-		if (episodes.FirstOrDefault(e => e.UserData is { Played: not true, PlaybackPositionTicks: > 0 }) is { } resume)
-		{
-			return resume;
-		}
-
-		if (nextUp?.Id is { } id && episodes.FirstOrDefault(e => e.Id == id) is { } next)
-		{
-			return next;
-		}
-
-		return episodes.FirstOrDefault(e => e.UserData?.Played != true);
-	}
-
 	/// <summary>
 	/// The board's line beside the season tubes: "8 episodes · 6 h 12 m · 2 watched" (parts left out when unknown). Nixie 1.4.0:
 	/// empty for no list too: Back to the season page from the player bound it before the episodes came (an unhandled

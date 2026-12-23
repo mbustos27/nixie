@@ -75,6 +75,31 @@ public sealed class PlayerNextPromptTests
 		}
 	}
 
+	// Nixie 1.24 (the Up next pass): a film in a queue (a collection or a playlist played through) counted down to "Next
+	// episode in 10" before another film, and its stop button said "the next episode won't start by itself"
+	[Fact]
+	public void A_film_in_a_queue_counts_down_to_up_next_and_only_an_episode_to_the_next_episode()
+	{
+		PlayingEpisode(1229, type: "Movie");
+		Credits(1230, 1320);
+		Wait(1);
+		Assert.True(_vm.IsCountingDown);
+		Assert.False(_vm.PlaysEpisode);
+		Assert.Equal("Up next in 10", _vm.NextPromptText);
+		Assert.Equal("Up next in 10", _vm.NextPromptName);
+		Assert.Equal("Watch credits: what is up next won't start by itself", _vm.CancelNextName);
+		_ = _vm.CancelNextCountdown();
+		Assert.Equal("Up next", _vm.NextPromptText);
+
+		// an episode after it in the same queue: the prompt's words follow what plays
+		var said = new List<string?>();
+		_vm.PropertyChanged += (_, e) => said.Add(e.PropertyName);
+		PlayingEpisode(1229);
+		Assert.Contains(nameof(MpvControlsViewModel.NextPromptText), said);
+		Assert.True(_vm.PlaysEpisode);
+		Assert.Equal("Next episode", _vm.NextPromptWords);
+	}
+
 	// -- the countdown (1.2.0, the interaction audit, item 7) -------------------------------------------------------------
 
 	[Fact]

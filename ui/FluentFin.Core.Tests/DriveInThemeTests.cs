@@ -168,17 +168,35 @@ public sealed class DriveInThemeTests
 	};
 
 	[Fact]
-	public void TheNextShowtime_IsTheOneInProgress_ThenNextUp_ThenTheFirstNotWatched()
+	public void TheNextShowtime_IsTheEpisodePlayNames_NotARuleOfTheBoardsOwn()
 	{
-		var e1 = Ep(1, played: true);
-		var e2 = Ep(2);
+		// Nixie 1.24: the board's UP NEXT row and the time left beside Play are Play's own episode (PlayTarget.Episode): with
+		// episode 3 in progress and 1 and 2 never marked, Play said "Play S1 E1" beside "9 min left" and an UP NEXT on episode 3
+		var series = new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Series };
 		var e3 = Ep(3, position: 5 * TimeSpan.TicksPerMinute);
-		Assert.Same(e3, DriveInItems.NextEpisode([e1, e2, e3], null));
-		Assert.Same(e2, DriveInItems.NextEpisode([e1, e2, Ep(3)], null));
-		var e4 = Ep(4);
-		Assert.Same(e4, DriveInItems.NextEpisode([e1, e2, e4], e4));
-		Assert.Null(DriveInItems.NextEpisode([e1], null));
-		Assert.Null(DriveInItems.NextEpisode([], null));
+		var play = FluentFin.Core.ItemPlay.For(series, [Ep(1), Ep(2), e3]);
+		Assert.Equal("Resume S1 E3", play.Label);
+		Assert.Same(e3, play.Episode);
+		Assert.Equal(e3.Id, play.EpisodeId);
+
+		var root = new DirectoryInfo(AppContext.BaseDirectory);
+		while (root is not null && !File.Exists(Path.Combine(root.FullName, "FluentFin.sln")))
+		{
+			root = root.Parent;
+		}
+
+		Assert.NotNull(root);
+		var ui = Path.Combine(root.FullName, "FluentFin", "Themes", "DriveIn", "Views");
+		foreach (var page in new[] { "DriveInSeriesPage.xaml", "DriveInSeasonPage.xaml" })
+		{
+			var xaml = File.ReadAllText(Path.Combine(ui, page));
+			Assert.Contains("LeftOf=\"{x:Bind ViewModel.PlayTarget.Episode, Mode=OneWay}\"", xaml);
+			Assert.Contains("Next=\"{x:Bind ViewModel.PlayTarget.Episode, Mode=OneWay}\"", xaml);
+			Assert.Contains("<TextBlock Text=\"{x:Bind ViewModel.PlayTarget.Label, Mode=OneWay}\" />", xaml);
+			Assert.DoesNotContain("NextOf(", xaml);
+		}
+
+		Assert.Null(typeof(DriveInItems).GetMethod("NextEpisode"));
 	}
 
 	[Fact]

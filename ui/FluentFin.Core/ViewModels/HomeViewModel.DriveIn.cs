@@ -255,3 +255,59 @@ public static class DriveInText
 		return string.Join(" ", parts);
 	}
 }
+
+/// <summary>
+/// Nixie 1.24, Drive-in: the player's Up next board, a small marquee over the shared Next prompt near an item's end: UP NEXT,
+/// what plays next in letters read from the couch, and the seconds before it starts in nixie tubes. The prompt's two buttons
+/// and all their logic stay the shared player's (MpvControlsViewModel); this is what the board says, and when it stands.
+/// </summary>
+public static class DriveInNext
+{
+	/// <summary>The board's heading; Narrator and the harness find it as "Up next".</summary>
+	public const string Heading = "UP NEXT";
+
+	/// <summary>Under these the player has no room for a board over its prompt (a small window): the prompt alone, as before.</summary>
+	public const double MinWidth = 640, MinHeight = 420;
+
+	/// <summary>
+	/// The board stands while the Next prompt's pill does (<paramref name="showsPill"/>: there is a next item and the end is
+	/// near; never over "Still watching?"), not in the mini player (which hides the prompt), not while "Skip this every
+	/// episode?" asks in its place over the prompt, and only in a player with room for it.
+	/// </summary>
+	public static bool Stands(bool showsPill, bool mini, bool asking, double width, double height) =>
+		showsPill && !mini && !asking && width >= MinWidth && height >= MinHeight;
+
+	/// <summary>
+	/// Nixie 1.24 (the owner: "scale the board on large screens"): how much larger than its drawn size the board shows in a player
+	/// of this size: as drawn up to 1920 x 1080 (and in anything smaller, 1280 x 800 too), then with the player, by the tighter of
+	/// its width and height, up to twice (a 3840 x 2160 player). It stayed 410 wide with 23 px words at any size: small from a couch.
+	/// </summary>
+	public static double Zoom(double width, double height) =>
+		double.IsFinite(width) && double.IsFinite(height) ? Math.Round(Math.Clamp(Math.Min(width / 1920, height / 1080), 1, MaxZoom), 2) : 1;
+
+	/// <summary>The most the board grows (<see cref="Zoom"/>).</summary>
+	public const double MaxZoom = 2;
+
+	/// <summary>What plays next: the next item's name ("S2 E1 · The Return") once it is known, until then the prompt's own words ("Next episode").</summary>
+	public static string Title(string? nextTitle, string promptWords) =>
+		string.IsNullOrWhiteSpace(nextTitle) ? promptWords : nextTitle.Trim();
+
+	/// <summary>The seconds before the next item starts, as the tubes show them: two tubes ("10", "08"), so they don't jump as it counts; none with no countdown.</summary>
+	public static string Count(int? seconds) =>
+		seconds is int s ? Math.Max(0, s).ToString("00", CultureInfo.InvariantCulture) : "";
+
+	/// <summary>The words over the tubes: the count holds while the video is paused, and the board says so.</summary>
+	public static string CountCaption(bool paused) => paused ? "PAUSED" : "STARTS IN";
+
+	/// <summary>The tubes for Narrator: "Starts in 8 seconds", "Paused, 8 seconds before it starts"; empty with no countdown.</summary>
+	public static string CountSpoken(int? seconds, bool paused)
+	{
+		if (seconds is not int s)
+		{
+			return "";
+		}
+
+		var left = Math.Max(0, s) == 1 ? "1 second" : string.Create(CultureInfo.InvariantCulture, $"{Math.Max(0, s)} seconds");
+		return paused ? $"Paused, {left} before it starts" : $"Starts in {left}";
+	}
+}

@@ -129,6 +129,38 @@ public sealed class ItemPlayTests
 		Assert.Equal("Play Behind the Scenes", ItemPlay.For(Series, [special]).Label);
 	}
 
+	// ---- Nixie 1.24: the one rule for what is up next in a series (ItemPlay.StartIndex) --------------------------------------------
+	// It was "the first not played": with episode 3 half watched and 1 and 2 never marked, Play said "Play S1 E1" and started
+	// episode 1 at its beginning, while Drive-in's board marked episode 3 "Up next" and showed its "9 min left" beside the button.
+
+	// Every shape, on both servers, with the position the player gets: ItemPlayRuleTests.WhatAShowsPlayStarts_OnBothServers.
+
+	/// <summary>Nixie 1.24: the mpv queue and FluentFin's own playlist start a series where the label says (the same function).</summary>
+	[Fact]
+	public async Task ThePlayers_StartTheEpisodeInProgress_AtItsPoint_NotTheFirstNeverMarked()
+	{
+		List<BaseItemDto> episodes = [Episode(1, 1), Episode(1, 2), Episode(1, 3, position: 31 * Minute), Episode(1, 4)];
+		var client = new Mock<IJellyfinClient>(MockBehavior.Strict);
+		client.Setup(x => x.GetSeriesEpisodes(SeriesId)).ReturnsAsync(new BaseItemDtoQueryResult { Items = episodes });
+
+		foreach (var item in new[] { Series, Season(1) })
+		{
+			var queue = await MpvQueue.BuildAsync(client.Object, item, null);
+			Assert.Equal(2, queue!.StartIndex);
+			Assert.Equal(31 * Minute, queue.StartPositionTicks);
+			Assert.Equal(4, queue.ItemIds.Count);
+		}
+
+		var playlist = new FluentFin.ViewModels.PlaylistViewModel();
+		foreach (var episode in episodes)
+		{
+			playlist.Items.Add(new FluentFin.ViewModels.PlaylistItem { Title = episode.Name ?? "", Dto = episode });
+		}
+
+		playlist.AutoSelect();
+		Assert.Same(episodes[2], playlist.SelectedItem!.Dto);
+	}
+
 	public static TheoryData<string> Shapes => ["resume", "next", "all", "none", "gap", "unknown"];
 
 	[Theory]
@@ -141,7 +173,7 @@ public sealed class ItemPlayTests
 			"next" => [Episode(1, 1, played: true), Episode(2, 1), Episode(2, 2)],
 			"all" => [Episode(1, 1, played: true), Episode(1, 2, played: true)],
 			"none" => [Episode(1, 1), Episode(1, 2)],
-			"gap" => [Episode(1, 1), Episode(1, 2, played: true), Episode(1, 3)],   // the first not played, not the one after the last played
+			"gap" => [Episode(1, 1), Episode(1, 2, played: true), Episode(1, 3)],   // Nixie 1.24: the one after the last watched (it was the first not played)
 			_ => [Episode(1, 1, played: true), Episode(1, 2), Episode(1, 3)],
 		};
 		if (shape == "unknown")

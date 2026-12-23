@@ -1119,6 +1119,35 @@ class BigSeriesTests(unittest.TestCase):
         self.assertTrue(all(p.get("PrimaryImageTag") for p in big.items[fx["id"]]["people"]))
 
 
+class LongEpisodeTests(unittest.TestCase):
+    """Nixie 1.24 (the Up next pass): FAKESERVER_LONG_EPISODE=1 renames the showcase series' S1 E6 and nothing else."""
+
+    @staticmethod
+    def _lib(on):
+        old = os.environ.pop("FAKESERVER_LONG_EPISODE", None)
+        try:
+            if on:
+                os.environ["FAKESERVER_LONG_EPISODE"] = "1"
+            return library.Library("server", "user", 600)
+        finally:
+            os.environ.pop("FAKESERVER_LONG_EPISODE", None)
+            if old is not None:
+                os.environ["FAKESERVER_LONG_EPISODE"] = old
+
+    def test_one_episode_gets_the_long_name_and_the_fixture_says_which(self):
+        plain, long = self._lib(False), self._lib(True)
+        self.assertIsNone(plain.showcase()["long_episode"])
+        entry = long.showcase()["long_episode"]
+        self.assertEqual((entry["season"], entry["index"]), (1, 6))
+        self.assertEqual(entry["name"], library.Library.LONG_EPISODE_NAME)
+        self.assertGreater(len(entry["name"]), 150)
+        changed = [iid for iid, item in plain.items.items() if item["Name"] != long.items[iid]["Name"]]
+        self.assertEqual(changed, [entry["id"]])
+        # an episode of the showcase series (the one the harness plays)
+        self.assertIn(entry["id"], [e["Id"] for e in long.episodes_of(long.showcase()["series"]["id"])])
+        self.assertEqual(plain.user, long.user)
+
+
 class RealShapeTests(unittest.TestCase):
     """Nixie 1.7.5 (the basics gate): FAKESERVER_REAL_SHAPE=1 adds real-shaped titles and changes nothing else."""
 

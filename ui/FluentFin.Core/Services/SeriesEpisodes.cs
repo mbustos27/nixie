@@ -6,7 +6,7 @@ namespace FluentFin.Core.Services;
 /// <summary>
 /// 1.2.0 (items review, item 6): the episodes of a series as Play reads them (<see cref="IJellyfinClient.GetSeriesEpisodes"/>,
 /// in <see cref="Mpv.MpvQueue"/>'s order), for the series and season pages' Play label (<see cref="ItemPlay"/>). The label must
-/// name what Play starts, the series' first episode not played, which only this list says (the server's Next Up is the
+/// name what Play starts, the episode up next in the series (ItemPlay.StartIndex), which only this list says (the server's Next Up is the
 /// episode after the last one watched, not the same thing). It was asked for again on every page open and after every
 /// toggle; now it is kept per series and asked for again only when something may have changed it on the server: a
 /// watch-state or library change the server reported, a sign-in, a player page opened or left (the change count of
@@ -416,8 +416,16 @@ public sealed class SeriesEpisodes : IDisposable
 				user.Played = data.Played == true;
 				user.PlaybackPositionTicks = 0;
 				user.PlayedPercentage = null;
+				// Nixie 1.24: and when, as the server dates it (Jellyfin dates a mark; Silo sends none): ItemPlay.StartIndex reads the dates, and
+				// without this one the label here and a fresh read of the episodes could name different episodes
+				user.LastPlayedDate = data.Played == true ? data.LastPlayedDate : null;
 				changed = true;
 			}
+		}
+
+		if (changed)
+		{
+			ItemPlay.Forget(episodes); // what the server said plays next was said before this change
 		}
 
 		return changed;

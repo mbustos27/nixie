@@ -417,8 +417,10 @@
             Tapped="OnStillShieldTapped"
             Visibility="Collapsed" />
 
+        <!--  Nixie 1.24: a theme may dress the row in place (PlayerPromptRowStyle: Drive-in's Up next board stands over it)  -->
         <StackPanel
             x:Name="PillRow"
+            themes:ThemeStyle.Key="PlayerPromptRowStyle"
             Canvas.ZIndex="1"
             Margin="0,0,32,24"
             HorizontalAlignment="Right"

@@ -20,7 +20,8 @@ public sealed class MpvQueueTests
 			Id = Guid.NewGuid(),
 			Type = BaseItemDto_Type.Episode,
 			SeriesId = _seriesId,
-			UserData = new UserItemDataDto { Played = n < 2, PlaybackPositionTicks = (n + 1) * 1000 },
+			// Nixie 1.24: each has a resume point (an episode's own start reads it), and the third was played last, so a series starts there
+			UserData = new UserItemDataDto { Played = n < 2, PlaybackPositionTicks = (n + 1) * 1000, LastPlayedDate = new DateTimeOffset(2026, 1, n == 2 ? 9 : n + 1, 0, 0, 0, TimeSpan.Zero) },
 		})];
 	}
 
@@ -64,7 +65,8 @@ public sealed class MpvQueueTests
 	[Fact]
 	public async Task AnEpisodeWithoutUserData_CountsAsNotPlayed()
 	{
-		_episodes[0].UserData = null;
+		// (Nixie 1.24: none of the others in progress or watched, or Play would go to those, ItemPlay.StartIndex)
+		_episodes.ForEach(e => e.UserData = e == _episodes[0] ? null : new UserItemDataDto { Played = false });
 		ServeEpisodes();
 
 		var request = await MpvQueue.BuildAsync(_client.Object, new BaseItemDto { Id = _seriesId, Type = BaseItemDto_Type.Series }, null);
@@ -440,6 +442,37 @@ public sealed class MpvQueueTests
 		Assert.Equal(await MpvQueue.BuildAsync(_client.Object, item, null) is { } built ? built.ItemIds : null, start.First.ItemIds);
 		Assert.Equal(2, start.First.StartIndex);
 		Assert.False(start.First.QueueFollows);
+	}
+
+	// Nixie 1.24 (Play on a long series): a queue that starts at its first item went out whole, and the backend, finding nothing
+	// behind the item, read the series' episodes again to put the earlier ones in (there are none): 400 episodes twice
+	[Theory]
+	[InlineData(BaseItemDto_Type.Season)]
+	[InlineData(BaseItemDto_Type.Series)]
+	public async Task ASeriesFromItsFirstEpisode_GoesOutAsThatEpisode_TheRestBehindIt_SoTheBackendReadsNothing(BaseItemDto_Type type)
+	{
+		List<BaseItemDto> episodes = [.. Enumerable.Range(1, 400).Select(n => new BaseItemDto
+		{
+			Id = Guid.NewGuid(), Type = BaseItemDto_Type.Episode, SeriesId = _seriesId, ParentIndexNumber = 1 + (n - 1) / 20, IndexNumber = 1 + (n - 1) % 20,
+			UserData = new UserItemDataDto { Played = false },
+		})];
+		_client.Setup(x => x.GetSeriesEpisodes(_seriesId)).ReturnsAsync(new BaseItemDtoQueryResult { Items = episodes });
+		var item = type == BaseItemDto_Type.Series
+			? new BaseItemDto { Id = _seriesId, Type = type }
+			: new BaseItemDto { Id = Guid.NewGuid(), Type = type, SeriesId = _seriesId };
+
+		var start = await MpvQueue.StartAsync(_client.Object, item, null);
+
+		Assert.Equal([BridgePlayRequest.ToBridgeId(episodes[0].Id!.Value)], start!.First.ItemIds);
+		Assert.Equal(0, start.First.StartIndex);
+		Assert.True(start.First.QueueFollows, "the queue is the UI's: the backend asks the server for no episodes");
+		Assert.NotNull(start.Rest);
+		Assert.True(start.Rest!.IsCompleted, "nothing more is read for it");
+		var rest = await start.Rest;
+		Assert.Equal(Ids(episodes), rest.ItemIds);
+		Assert.Equal(0, rest.Index);
+		Assert.Null(rest.Problem);
+		_client.Verify(x => x.GetSeriesEpisodes(_seriesId), Times.Once);
 	}
 
 	[Fact]

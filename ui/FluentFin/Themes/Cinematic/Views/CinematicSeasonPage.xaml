@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8" ?>
+﻿<?xml version="1.0" encoding="utf-8" ?>
 <Page
     x:Class="FluentFin.Themes.Cinematic.Views.CinematicSeasonPage"
     lc:TopBar.ExtendsUnder="True"
@@ -74,7 +74,7 @@
                                     FontSize="14"
                                     FontWeight="SemiBold"
                                     Foreground="{ThemeResource CinematicNumberBrush}"
-                                    Text="{x:Bind local:CinematicSeriesPage.LeftFor(ViewModel.Episodes), Mode=OneWay}" />
+                                    Text="{x:Bind local:CinematicSeriesPage.LeftFor(ViewModel.PlayTarget), Mode=OneWay}" />
                                 <ProgressBar
                                     Width="110"
                                     Height="4"

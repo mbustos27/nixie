@@ -108,7 +108,9 @@ internal sealed class FakeLibrary
 					SeasonId = season.Id,
 					ParentIndexNumber = s,
 					IndexNumber = e,
-					UserData = new UserItemDataDto { Played = n < played, PlaybackPositionTicks = (n + 1) * 1000 },
+					// Nixie 1.24: every episode has a resume point (an episode's own start reads it), none in a show watched to its end; the first
+					// one not played was played last
+					UserData = new UserItemDataDto { Played = n < played, PlaybackPositionTicks = played >= seasons * episodesPerSeason ? 0 : (n + 1) * 1000, LastPlayedDate = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).AddDays(n == played ? 400 : n) },
 				};
 				_items[episode.Id!.Value] = episode;
 				inSeason.Add(episode);
