@@ -96,13 +96,19 @@ internal sealed unsafe partial class MpvFrameReader(ILogger logger, Func<FrameSo
 		return list;
 	}
 
-	/// <summary>The main core's playing address (<c>path</c>), null when none or the core is gone. Never logged.</summary>
+	/// <summary>
+	/// The address the main core plays from, null when none or the core is gone. Never logged, never shown: it may hold the
+	/// access token. 1.22.1: <c>path</c> is the file's name, without the token, and the main core is handed no header, so the
+	/// address it opens (<c>stream-open-filename</c>) is read too (<see cref="FrameStreamRules.OpenedAddress"/>).
+	/// </summary>
 	public static string? PathOf(MpvInProcessCore core)
 	{
 		try
 		{
 			// UseCtx: the core cannot be destroyed under the read (a use after free is not a thing a catch can catch)
-			return core.UseCtx(ctx => mpv_get_property_string(ctx, "path") is var p && p != 0 ? TakeString(p) : null, null);
+			return core.UseCtx(ctx => FrameStreamRules.OpenedAddress(
+				mpv_get_property_string(ctx, "path") is var p && p != 0 ? TakeString(p) : null,
+				mpv_get_property_string(ctx, "stream-open-filename") is var o && o != 0 ? TakeString(o) : null), null);
 		}
 		catch
 		{

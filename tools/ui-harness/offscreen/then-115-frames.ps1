@@ -67,6 +67,12 @@ if ($frSeek -and $frMessage) {
     $frPic = Fr-Do 1 0.55
     Check "115 frames | the real frame arrives on a rested hover (the picture shows, the time too)" ($frPic -and $frPic.Picture -and $frPic.Time -match '^\d+:\d\d') ($frPic | ConvertTo-Json -Compress)
     Shot "115-frames-real"
+    # 1.22.1 (the mpv redirect/token fix): mpv's `path` is the file's name, without the token, and mpv is handed no header. The
+    # reader must open the address mpv opens, or it asks as nobody. The fake answers a static stream either way (as Jellyfin
+    # 10.11 and 12 do), so the picture alone would not show it: the fake's own "auth" for each read does.
+    $frReads = @(Fr-Streams | Select-Object -Skip $frBase)
+    $frAnon = @($frReads | Where-Object { $_ -match '"auth": false' }).Count
+    Check "115 frames | every read of the stream is signed in, the reader's too (none anonymous)" ($frReads.Count -gt 0 -and $frAnon -eq 0) "$frAnon of $($frReads.Count) anonymous"
 
     # 3. the same place again: from the cache, no new read
     $frBase = (Fr-Streams).Count
