@@ -17,7 +17,8 @@ public sealed class BridgeRedactionTests
 		Assert.DoesNotContain("key-in-url", text);
 		Assert.DoesNotContain("alice:", text);
 		Assert.Contains("https://jf.example:8920", text);
-		Assert.Contains("ps-1", text);
+		Assert.DoesNotContain("ps-1", text); // 1.23.2: the play by its short name, as every other log line names it
+		Assert.Contains(FluentFin.Core.Mpv.BridgeRedaction.PlayForLog("ps-1"), text);
 		Assert.Contains("5000000", text);
 		Assert.Contains("a11ce000000000000000000000000001", text);
 		Assert.Contains("exit code 3", text);
