@@ -4,7 +4,7 @@
         Id = 'settings123'; Class = 7; Owner = 'settings123'
         What = 'Settings as a person goes through it: every group has its title; Find a setting finds a switch that is a row of a list (Spotlight) and opens that list, and Esc shuts it and shows everything again; "credits" shows only the skip settings that say it; "friend inbox", "direct link" and "friend status" each bring their card on screen (Friend status''s switch is on the Friends page: the words open the Friend inbox card, which says so); a list the find opened and the person shut stays shut at the next key, and one they opened again stays open after Esc; a seeded skip rule''s show and a seeded sign-in''s name each bring their own row''s button on screen, and nothing typed starts the mpv backend (the person opening Skip rules does, once); "sign-ins" and "remove server" open the saved server''s card; with the window sized to 1280x800 (the walk fails at any other size), Tab goes from the Find box to the page''s end with a name at every stop, Home''s switches after Appearance, Playback as quality, the volume step, Skipping, In the player, and Advanced just above About, every stop in view and whole; the same at 900x600, also with every list open; SyncPlay''s button works on a Jellyfin sign-in'
         Kind = 'then'; Then = 'tools\ui-harness\offscreen\then-123-settings.ps1'; Steps = 'wait:1'; Settings = @()
-        Themes = @('Classic', 'Editorial'); Sizes = 'none'; Dev = $false; Minutes = 10
+        Themes = @('Classic', 'Editorial', 'Cinematic', 'DriveIn'); Sizes = 'none'; Dev = $false; Minutes = 10
         Fails173 = 'new in 1.23: the base build has no Home group, and "spotlight" in Find a setting says No settings match'
     }
     @{

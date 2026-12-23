@@ -151,6 +151,9 @@ public sealed partial class SettingsPage : Page
 	public SettingsPage()
 	{
 		InitializeComponent();
+		// Nixie 1.23: a text box the keyboard has left never moves the page (Controls\CaretScroll). Tab from the Volume step box to the switch
+		// under it scrolled the switch into view, and then the box pulled the page back to itself, with the keyboard under the window's edge
+		Controls.CaretScroll.Attach(SettingsColumn);
 		// Nixie 1.13 (qol #14): Find a setting, over the groups as the page shows them now (and as a later stream adds them)
 		_find = new Controls.SettingsFindFilter(SettingsGroups);
 		_find.PageChanged += Find_PageChanged;
