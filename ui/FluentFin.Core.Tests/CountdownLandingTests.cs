@@ -239,7 +239,10 @@ public sealed class CountdownLandingTests
 	[InlineData(1230.0, 1233.0, 1233.25, 1230.0)] // playing on
 	[InlineData(1230.0, 1233.0, 1231.5, 1230.0)] // a report a little behind the guess
 	[InlineData(1230.0, 1233.0, 1260.0, 1260.0)] // a jump forward
-	[InlineData(1230.0, 1238.0, 1233.0, 1233.0)] // a jump back, still inside
+	[InlineData(1230.0, 1238.0, 1233.0, 1230.0)] // back inside it with no move of the user's (a stall corrected): it goes on
+	[InlineData(1230.0, 1249.0, 1240.2, 1230.0)] // by however much
+	[InlineData(1230.0, -1.0, 1233.0, 1233.0)] // the user's move back, still inside: a full one there
+	[InlineData(1260.0, 1262.0, 1245.0, 1245.0)] // back to before where it began
 	[InlineData(1260.0, 1262.0, 1262.25, 1260.0)] // a landed countdown playing on
 	public void Where_a_countdown_counts_from(double? running, double seen, double position, double expected) =>
 		Assert.Equal(Ticks(expected), MpvControlsViewModel.CountdownFrom(

@@ -211,17 +211,17 @@ public sealed class PlayerNextPromptTests
 		PlayingEpisode(1229);
 		Credits(1230, 1320);
 		// the time moves on between reports, but no report comes: no next on a guess
-		for (var i = 0; i < 48; i++)
+		for (var i = 0; i < 80; i++)
 		{
 			Wait(0.25);
 		}
 
 		Assert.Equal(0, _vm.NextCountdown);
 		Assert.DoesNotContain(Bridge.Commands.Next, Commands());
-		// the report, a little behind the guess (1.23.2: a correction this small is playing on, not a jump)
-		_vm.OnPosition(new BridgePosition(Ticks(1239.8), Ticks(1320)));
-		Assert.DoesNotContain(Bridge.Commands.Next, Commands());
-		Wait(0.25);
+		// the report, nine seconds behind the guess (1.23.2: a stall corrected is not a move: the countdown is not started again)
+		_vm.OnPosition(new BridgePosition(Ticks(1240.2), Ticks(1320)));
+		_vm.Tick();
+		Assert.Equal(0, _vm.NextCountdown);
 		Assert.Contains(Bridge.Commands.Next, Commands());
 	}
 

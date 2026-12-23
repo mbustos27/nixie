@@ -1814,20 +1814,22 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// or moved more than ten seconds into its marked credits had a countdown that was already over, and the next episode
 	/// started at once. Now only playing across the start counts from the start: landing inside (the first position of a
 	/// resume, a seek, credits that are marked when playback is already in them) starts a full countdown where it landed,
-	/// and so does a jump while one runs. <paramref name="running"/> is the countdown that runs (null: none),
-	/// <paramref name="seen"/> the position of the last look (-1: none), <paramref name="position"/> at or after
-	/// <paramref name="start"/>.
+	/// and so does a move by the user or a jump forward while one runs. A countdown that runs is not started again by the
+	/// position going back inside it with no move of the user's (a stall the backend's report corrects, by however much):
+	/// it goes on from where it began. <paramref name="running"/> is the countdown that runs (null: none),
+	/// <paramref name="seen"/> the position of the last look (-1: none, or the user moved it), <paramref name="position"/>
+	/// at or after <paramref name="start"/>.
 	/// </summary>
 	public static long CountdownFrom(long? running, long seen, long position, long start, double speed)
 	{
-		var played = seen >= 0
-			&& position - seen <= (long)(PlayedStep.Ticks * Math.Max(1, speed))
-			&& seen - position <= PlayedStepBack.Ticks;
+		var forward = position - seen > (long)(PlayedStep.Ticks * Math.Max(1, speed));
 		if (running is long from)
 		{
-			return played ? Math.Max(from, start) : position;
+			// the user's move, a jump forward, or back to before where this countdown began: a full one from here
+			return seen < 0 || forward || position < from ? position : Math.Max(from, start);
 		}
 
+		var played = seen >= 0 && !forward && seen - position <= PlayedStepBack.Ticks;
 		return played && seen < start ? start : position;
 	}
 
