@@ -71,7 +71,9 @@ public sealed class DriveInThemeTests
 			// Nixie 1.4.0: the shared pages' ground and the page grid (ThemeContract, Styles/PageGrid.xaml)
 			"PageGroundBrush", "PageGutterNarrow", "PageGutterWide", "PageTitleY", "PageTitleUppercase",
 			// 1.6 player: the Playback stats panel's look (ThemeContract.OptionalKeys)
-			"PlayerStatsPanelStyle", "PlayerPreviewStyle" };
+			"PlayerStatsPanelStyle", "PlayerPreviewStyle",
+			// Nixie 1.24: the player's prompt row (Drive-in's Up next board)
+			"PlayerPromptRowStyle" };
 		// 1.6 colpage: the shared pages' optional dress (Core.Theming.SharedPageKeys)
 		Assert.All(keys.Except(shared).Except(FluentFin.Core.Theming.SharedPageKeys.All), key => Assert.StartsWith("DriveIn", key));
 	}

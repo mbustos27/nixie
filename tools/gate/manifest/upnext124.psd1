@@ -1,0 +1,21 @@
+# The basics gate (Nixie 1.24, the owner: "really work on the up next on drive in"): Up next in the player. In Drive-in a marquee stands
+# over the shared Next prompt near an episode's end (UP NEXT, what plays next, the seconds in nixie tubes); the prompt, its buttons and
+# its keys stay the shared player's, and no other theme has a board. Against the fake server only (its Jellyfin profile and its Silo
+# profile); never a real server nor the local Silo QA server. Its own file, so no other stream writes it.
+@{ Checks = @(
+    @{
+        Id = 'upnext124'; Class = 6; Owner = 'upnext124'
+        What = 'Near the end of an episode, the keyboard first (no pointer yet): the Next prompt counts down, named with the next episode; in Drive-in the Up next board stands over it with the same episode and the same seconds in tubes, inside the window, over the buttons and clear of them and of the seek bar; paused, its count holds and says so; in Classic there is no board and the prompt is as it was. Esc stops the countdown and the board stays without tubes; a second Esc leaves the player where it is. Then a gamepad''s B, a click on Watch credits (12 s on the same episode still plays), the mini player (neither prompt nor board; back in full both again) and a click on the prompt (the next episode plays, nothing left over it). The season''s last episode names S2 E1; at 1280 x 800 and 2560 x 1392 the board is inside the window; through the four layout themes and back the board stands in Drive-in only; the show''s last episode shows no prompt and no board through its credits'
+        Kind = 'then'; Then = 'tools\gate\checks\6-upnext124.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Themes = @('DriveIn', 'Classic'); Sizes = 'none'; Dev = $true; Minutes = 14
+        Fails173 = 'new in 1.24: on the base build (2649fb94) Drive-in has no Up next board: the prompt is two small buttons with the next episode named only in a tooltip'
+    }
+    @{
+        Id = 'upnext124-silo'; Class = 6; Owner = 'upnext124'
+        What = 'As upnext124, on a Silo server (the fake''s Silo profile), in Drive-in'
+        Kind = 'then'; Then = 'tools\gate\checks\6-upnext124.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
+        Env = @{ NIXIE_FAKE_PROFILE = 'silo' }
+        Themes = @('DriveIn'); Sizes = 'none'; Dev = $true; Minutes = 14
+        Fails173 = 'new in 1.24: as upnext124'
+    }
+) }

@@ -165,12 +165,12 @@ public sealed partial class MpvPlayerControls : UserControl
 		{
 			// 1.2.0: once, as the countdown starts (not every second)
 			// Nixie 1.3.1 (the UX review's DI-m2): the control that stops it is named as it is ("Keep watching", "Watch credits"); no control is called Cancel
-			Announce(CountdownAnnouncement(seconds, counting.NextItemTitle, counting.CancelNextText, counting.IsMini), "NextPrompt");
+			Announce(CountdownAnnouncement(seconds, counting.NextItemTitle, counting.CancelNextText, counting.IsMini, counting.NextPromptWords), "NextPrompt");
 		}
-		else if (e.PropertyName is nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: false, IsNextPromptVisible: true, CountdownStopped: true })
+		else if (e.PropertyName is nameof(MpvControlsViewModel.IsCountingDown) && Controls is { IsCountingDown: false, IsNextPromptVisible: true, CountdownStopped: true } stopped)
 		{
 			// Nixie 1.13 (qol #2): Keep watching, Esc or B stopped it; the prompt stays, without the count
-			Announce(CountdownStoppedAnnouncement, "NextPrompt");
+			Announce(stopped.PlaysEpisode ? CountdownStoppedAnnouncement : CountdownStoppedAnnouncementOther, "NextPrompt");
 		}
 
 		if (e.PropertyName == nameof(MpvControlsViewModel.ControlsVisible))
@@ -895,12 +895,16 @@ public sealed partial class MpvPlayerControls : UserControl
 	/// <summary>What Narrator hears as the countdown to the next episode starts.</summary>
 	/// <remarks>Nixie 1.13 (qol #2): Esc (and a gamepad's B) stops it too, as its stop button does.</remarks>
 	/// <remarks>1.21: in the mini player Esc is the way out, and the button is in the full window.</remarks>
-	internal static string CountdownAnnouncement(int seconds, string? nextTitle, string stopButton, bool mini = false) =>
-		$"Next episode in {seconds} seconds{(nextTitle is { } title ? $": {title}" : "")}. Shift+N plays it now; "
+	/// <remarks>Nixie 1.24: <paramref name="words"/> are the prompt's own ("Next episode"; "Up next" when what plays is not an episode).</remarks>
+	internal static string CountdownAnnouncement(int seconds, string? nextTitle, string stopButton, bool mini = false, string words = "Next episode") =>
+		$"{words} in {seconds} seconds{(nextTitle is { } title ? $": {title}" : "")}. Shift+N plays it now; "
 			+ (mini ? $"Esc goes back to full, where {stopButton} keeps this one playing." : $"{stopButton} or Esc keeps this one playing.");
 
 	/// <summary>Nixie 1.13 (qol #2): what Narrator hears once the countdown is stopped (Keep watching, Esc or B).</summary>
 	internal const string CountdownStoppedAnnouncement = "Countdown stopped: this episode keeps playing. Shift+N plays the next one.";
+
+	/// <summary>Nixie 1.24: the same when what plays is not an episode (a film in a queue).</summary>
+	internal const string CountdownStoppedAnnouncementOther = "Countdown stopped: this one keeps playing. Shift+N plays what is up next.";
 
 	/// <summary>The controls go or change: a double click after this puts nothing back.</summary>
 	private static void DropWaitingClick(MpvControlsViewModel? controls) => controls?.CancelClick();

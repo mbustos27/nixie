@@ -603,6 +603,12 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		UpdateSkip();
 		_isEpisode = item.Type == "Episode";
+		// Nixie 1.24: the Next prompt's words follow what plays ("Next episode", or "Up next" for a film in a queue)
+		OnPropertyChanged(nameof(PlaysEpisode));
+		OnPropertyChanged(nameof(NextPromptWords));
+		OnPropertyChanged(nameof(NextPromptText));
+		OnPropertyChanged(nameof(NextPromptName));
+		OnPropertyChanged(nameof(CancelNextName));
 		StillItemStarted(another); // Nixie 1.15 (still): counted; a prompt for the last item goes
 		// 1.6 skip: the sheet is for episodes; another item's toast and last seek go
 		OnPropertyChanged(nameof(CanMarkSkipPart));
@@ -1672,10 +1678,19 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// </summary>
 	public bool IsCountdownShown => IsCountingDown && !IsMini;
 
-	/// <summary>The prompt's first line: "Next episode in 8", or "Next episode".</summary>
+	/// <summary>
+	/// Nixie 1.24: what plays is an episode. The Next prompt says "Next episode" only then: a film in a queue (a collection or
+	/// a playlist played through) said "Next episode in 8" before another film.
+	/// </summary>
+	public bool PlaysEpisode => _isEpisode;
+
+	/// <summary>The prompt's words without a count: "Next episode" in a run of episodes, else "Up next".</summary>
+	public string NextPromptWords => _isEpisode ? NextEpisode : "Up next";
+
+	/// <summary>The prompt's first line: "Next episode in 8", or "Next episode" ("Up next in 8", "Up next" when what plays is not an episode).</summary>
 	public string NextPromptText => NextCountdown is int seconds
-		? string.Create(CultureInfo.InvariantCulture, $"Next episode in {seconds}")
-		: NextEpisode;
+		? string.Create(CultureInfo.InvariantCulture, $"{NextPromptWords} in {seconds}")
+		: NextPromptWords;
 
 	/// <summary>
 	/// The prompt's accessible name (button review P21): its visible text first, as WCAG 2.5.3 asks, so voice control finds
@@ -1692,7 +1707,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		: "Keep watching";
 
 	/// <summary>Its name and tooltip: the label, then what it does.</summary>
-	public string CancelNextName => $"{CancelNextText}: the next episode won't start by itself";
+	public string CancelNextName => $"{CancelNextText}: {(_isEpisode ? "the next episode" : "what is up next")} won't start by itself";
 
 	partial void OnNextCountdownChanged(int? value)
 	{

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Nixie 1.24, Drive-in: the player's Up next board. A small marquee (the theme's letter board, bulbs along its top and
+    bottom) that stands over the shared Next prompt near an item's end: UP NEXT, what plays next in letters read from the
+    couch (two lines at most), and the seconds before it starts in nixie tubes. It is a sign, never a control: the prompt's
+    two buttons under it (Keep watching, Next episode) and their keys are the shared player's, and a press on the board goes
+    to the video as a press beside the buttons does. Always dark (a lit sign). Placed and filled by DriveInPlayer.UpNext.
+-->
+<UserControl
+    x:Class="FluentFin.Themes.DriveIn.Controls.UpNextMarquee"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:dc="using:FluentFin.Themes.DriveIn.Controls"
+    HorizontalAlignment="Right"
+    VerticalAlignment="Bottom"
+    IsHitTestVisible="False"
+    IsTabStop="False"
+    RequestedTheme="Dark">
+
+    <dc:LetterBoard
+        x:Name="Board"
+        MinWidth="386"
+        MaxWidth="480"
+        Padding="26,28,26,26"
+        HasSideBulbs="False">
+        <Grid ColumnSpacing="22" RowSpacing="6">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock
+                x:Name="Heading"
+                AutomationProperties.AutomationId="UpNextHeading"
+                AutomationProperties.Name="Up next"
+                CharacterSpacing="220"
+                FontFamily="{StaticResource DriveInDisplayFontFamily}"
+                FontSize="17"
+                FontStretch="Condensed"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource DriveInNeonTextBrush}"
+                Text="UP NEXT" />
+            <TextBlock
+                x:Name="TitleText"
+                Grid.Row="1"
+                VerticalAlignment="Top"
+                AutomationProperties.AutomationId="UpNextTitle"
+                FontSize="23"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource DriveInBoardTextBrush}"
+                LineHeight="29"
+                MaxLines="2"
+                TextTrimming="CharacterEllipsis"
+                TextWrapping="Wrap" />
+            <StackPanel
+                x:Name="CountPanel"
+                Grid.RowSpan="2"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Spacing="8">
+                <TextBlock
+                    x:Name="CountCaption"
+                    HorizontalAlignment="Right"
+                    AutomationProperties.AccessibilityView="Raw"
+                    CharacterSpacing="140"
+                    FontSize="12"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource DriveInBoardTextSecondaryBrush}"
+                    Text="STARTS IN" />
+                <dc:NixieReadout
+                    x:Name="Tubes"
+                    HorizontalAlignment="Right"
+                    AutomationProperties.AutomationId="UpNextCount"
+                    DigitHeight="44" />
+            </StackPanel>
+        </Grid>
+    </dc:LetterBoard>
+</UserControl>
