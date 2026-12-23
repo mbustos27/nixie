@@ -30,6 +30,14 @@ public static class SettingsFind
 		_ => null,
 	};
 
+	/// <summary>
+	/// Nixie 1.23 (settings pass): whether a list is found by what is inside it (a row, "What is sent") and not by its own title and
+	/// sentence (<paramref name="own"/>; <paramref name="all"/>: those and its rows). Such a list opens, so the setting typed is on
+	/// screen. Not for a letter or two, which are inside every list: the page would open and shut its lists at each key.
+	/// </summary>
+	public static bool FoundInside(IReadOnlyList<string> words, string? own, string? all) =>
+		words.Sum(w => w.Length) >= 3 && Matches(words, all) && !Matches(words, own);
+
 	/// <summary>What the page says when nothing matches.</summary>
 	public static string NothingFound(string query) => $"No settings match “{query.Trim()}”.";
 

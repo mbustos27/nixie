@@ -188,13 +188,8 @@ public sealed class SettingsPass123Tests
 		Assert.Null(SettingsFind.RowWords(new object()));
 		Assert.Null(SettingsFind.RowWords(null));
 
-		// the page's filter asks for them: every expander filled from a list (Collections' three, Skip rules, each server's sign-ins)
-		var filter = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin/Controls/SettingsFindFilter.cs"));
-		Assert.Contains("foreach (var row in expander.ItemsSource as System.Collections.IEnumerable ?? Array.Empty<object>())", filter, StringComparison.Ordinal);
-		Assert.Contains("Add(SettingsFind.RowWords(row));", filter, StringComparison.Ordinal);
-		// found by a row inside it, the expander opens; the find shuts only what it opened, when the words go
-		Assert.Contains("Open(expander, shows && !inherited && words.Sum(w => w.Length) >= 3 && !SettingsFind.Matches(words,", filter, StringComparison.Ordinal);
-		Assert.Contains("if (words.Count == 0)", filter, StringComparison.Ordinal);
+		// (that the page's filter asks for them, and opens the list, is driven on screen: then-123-settings.ps1's find, hand and rows
+		// parts; which lists open and shut is SettingsFindListsTests)
 		Assert.True(Load(Pages[0]).Descendants(Toolkit + "SettingsExpander").Count(e => e.Attribute("ItemsSource") is not null) >= 5);
 	}
 

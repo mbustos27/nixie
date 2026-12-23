@@ -91,13 +91,13 @@ public sealed class SettingsFindFilter(Panel groups)
 		var children = Children(element);
 		if (element is SettingsCard or SettingsExpander || !children.Any(HasSetting))
 		{
-			var shows = inherited || SettingsFind.Matches(words, TextOf(element));
+			var says = TextOf(element);
+			var shows = inherited || SettingsFind.Matches(words, says);
 			if (element is SettingsExpander expander)
 			{
 				// Nixie 1.23 (settings pass): found by what is inside it (a row, "What is sent"), not by its own title: it opens, so the
-				// setting typed is on screen, and shuts again when the words go (only one the find opened: Opened). Not for a letter
-				// or two, which are inside every list: the page would open and shut its lists at each key
-				Open(expander, shows && !inherited && words.Sum(w => w.Length) >= 3 && !SettingsFind.Matches(words, $"{expander.Header as string} · {expander.Description as string}"));
+				// setting typed is on screen, and shuts again when the words go (SettingsFind.FoundInside, SettingsFindLists)
+				Open(expander, !inherited && SettingsFind.FoundInside(words, $"{expander.Header as string} · {expander.Description as string}", says));
 			}
 
 			return Hide(element, shows, hide) ? 1 : 0;
