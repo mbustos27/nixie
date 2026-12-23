@@ -108,6 +108,17 @@ public sealed class FriendSync
 	private readonly Dictionary<(string Box, string Tag), SentSlot> _sent;
 	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _refused = [];
 	private readonly Dictionary<(string Box, string Tag), int> _refusals = [];
+	// 1.23: a box that answered "slow down" (429), until when. Apart from _refused: nothing on this PC shortens what the relay asked for, not
+	// the person choosing again (TryAgain), not the friend's status arriving
+	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _slowed = [];
+
+	/// <summary>Under <see cref="_lock"/>: until when <paramref name="key"/> isn't written to, the later of a turned-away write's wait and what the relay asked for; null: no wait.</summary>
+	private DateTimeOffset? WaitOf((string Box, string Tag) key)
+	{
+		var refused = _refused.TryGetValue(key, out var a) ? a : (DateTimeOffset?)null;
+		var slowed = _slowed.TryGetValue(key, out var b) ? b : (DateTimeOffset?)null;
+		return refused is null || slowed > refused ? slowed ?? refused : refused;
+	}
 	private DateTimeOffset? _nextDue;
 	private readonly Dictionary<string, InboxAddress> _known = []; // by box: who was a contact in this run, to say "offline" to after they were removed
 	private WatchHistory _history;
@@ -400,6 +411,7 @@ public sealed class FriendSync
 					_granted.Clear();
 					_sent.Clear();
 					_refused.Clear();
+					_slowed.Clear();
 					_refusals.Clear();
 					_histories.Clear();
 					_presences.Clear();
@@ -552,7 +564,7 @@ public sealed class FriendSync
 		foreach (var old in _sent.Values.Where(s => !keys.Contains((s.Box, s.Tag))).ToList())
 		{
 			var oldKey = (old.Box, old.Tag);
-			if (old.Until > now && _refused.TryGetValue(oldKey, out var notYet) && now < notYet)
+			if (old.Until > now && WaitOf(oldKey) is { } notYet && now < notYet)
 			{
 				continue; // this box asked for time
 			}
@@ -617,6 +629,7 @@ public sealed class FriendSync
 				{
 					_sent.Remove(oldKey);
 					_refused.Remove(oldKey);
+					_slowed.Remove(oldKey);
 				}
 			}
 		}
@@ -629,7 +642,7 @@ public sealed class FriendSync
 			// with the short time. Going behind writes nothing (a write for every change of focus): NextDue renews it at half its time.
 			var due = sent is null || sent.Print != w.Print || now - sent.At >= (sent.Until - sent.At) / 2
 				|| (w.Kind == ValueKind.Presence && w.Keep < sent.Until - sent.At && sent.Until - now > w.Keep);
-			if (!due || (w.Kind == ValueKind.Presence && sent is null && _presence.State == PresenceState.Offline) || (_refused.TryGetValue(key, out var wait) && now < wait))
+			if (!due || (w.Kind == ValueKind.Presence && sent is null && _presence.State == PresenceState.Offline) || (WaitOf(key) is { } wait && now < wait))
 			{
 				continue;
 			}
@@ -660,6 +673,7 @@ public sealed class FriendSync
 					run.Changed |= w.Kind == ValueKind.Presence && (sent is not { Print.Length: > 0 } || _refusals.ContainsKey(key)); // it reaches them from here on: a page says so
 					_sent[key] = new SentSlot(w.To.BoxHash, w.Tag, w.Print, now, now + w.Keep);
 					_refused.Remove(key);
+					_slowed.Remove(key);
 					_refusals.Remove(key);
 					run.Written++;
 				}
@@ -675,8 +689,8 @@ public sealed class FriendSync
 		lock (_lock)
 		{
 			// a value is due again at half its time; one a box turned away, when that box may be tried again
-			_nextDue = wanted.Select(w => (w.To.BoxHash, w.Tag)).Concat(_sent.Keys.Where(k => !keys.Contains(k) && _refused.ContainsKey(k)))
-				.Select(k => _refused.TryGetValue(k, out var wait) && wait > now ? wait
+			_nextDue = wanted.Select(w => (w.To.BoxHash, w.Tag)).Concat(_sent.Keys.Where(k => !keys.Contains(k) && WaitOf(k) is not null))
+				.Select(k => WaitOf(k) is { } wait && wait > now ? wait
 					: _sent.TryGetValue(k, out var s) && keys.Contains(k) ? s.At + ((s.Until - s.At) / 2) : (DateTimeOffset?)null)
 				.Min();
 		}
@@ -699,7 +713,7 @@ public sealed class FriendSync
 		var wait = call.RetryAfter is { } asked ? (asked > SyncPace.LongestAsked ? SyncPace.LongestAsked : asked < RefusedSooner[0] ? RefusedSooner[0] : asked) : RefusedWait;
 		lock (_lock)
 		{
-			_refused[key] = now + wait;
+			_slowed[key] = now + wait;
 		}
 
 		return true;

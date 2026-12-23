@@ -592,6 +592,36 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => bobs.Friends.Single().Line == "Watching Heat");
 	}
 
+	/// <summary>
+	/// Two waits were kept in one place: the one after a friend's box turned a write away, and the one a box asked for (429, Retry-After).
+	/// Choosing for that friend again clears the first, and cleared the second with it: a write at once, inside the hour the relay asked for.
+	/// </summary>
+	[Fact]
+	public async Task Choosing_again_and_a_friend_showing_up_do_not_shorten_the_time_their_box_asked_for()
+	{
+		var (sam, bob) = await _w.Friends();
+		var bobs = $"/slot/{bob.Me.BoxHash}/";
+		bool ToBob(HttpRequestMessage r) => r.Method == HttpMethod.Put && r.RequestUri!.AbsolutePath.StartsWith(bobs, StringComparison.Ordinal);
+		_w.Relay.Hook = r => ToBob(r) ? new HttpResponseMessage(HttpStatusCode.Forbidden) : null;
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		await Until(() => _w.Relay.Count("PUT slot", sam.Me, bob.Me) == 1); // turned away
+		_w.Relay.Hook = r => ToBob(r) ? Busy(3600) : null;
+		_w.Skew += TimeSpan.FromMinutes(1); // the next try, which is told to wait an hour
+		await Until(() => _w.Relay.Count("PUT slot", sam.Me, bob.Me) == 2);
+		await Task.Delay(300);
+
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Watching)); // chosen again
+		await Task.Delay(400);
+		Assert.Equal(2, _w.Relay.Count("PUT slot", sam.Me, bob.Me));
+		Assert.Null(await bob.Status.ShareAsync(sam.Me, ShareLevel.Online)); // Bob's status arrives for the first time
+		await Until(() => sam.Status.Of(bob.Me).Presence.State == PresenceState.Online);
+		await Task.Delay(400);
+		Assert.Equal(2, _w.Relay.Count("PUT slot", sam.Me, bob.Me));
+
+		_w.Skew += TimeSpan.FromMinutes(61); // the hour is over
+		await Until(() => _w.Relay.Count("PUT slot", sam.Me, bob.Me) == 3);
+	}
+
 	/// <summary>The check on the limit was on its way when another profile signed in (or the limits changed): its answer, "no limit", named the new profile's title.</summary>
 	[Fact]
 	public async Task An_answer_on_the_limit_that_was_asked_for_another_profile_sends_no_title()
