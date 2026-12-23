@@ -44,6 +44,9 @@ public static class PartyText
 	/// <summary>Both invited each other: one invite goes on, by a rule both PCs know (the keys' order), and this PC's was the other.</summary>
 	public static string Crossed(string who) => $"{who} invited you at the same time. Join their invite.";
 
+	/// <summary>This PC's own line when the friend was removed on the Friends page with an invite out or the party on. The friend reads that this PC left.</summary>
+	public static string Removed(string who) => $"The watch party ended: you removed {who} from your friends.";
+
 	public static string Left(string who) => $"The watch party ended: {who} left.";
 
 	public static string Gone(string who) => $"The watch party ended: {who} left or lost the connection.";

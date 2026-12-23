@@ -457,6 +457,7 @@ public sealed class WatchFlow : IDisposable
 			_session.RelayTurnedOff(); // the inbox's switch is the relay's too: a party in the room ends, one standing by there leaves
 		}
 
+		EndWithRemoved();
 		TakeAnswers();
 		var arrival = _inbox.WaitingInvites.FirstOrDefault(a => HasCard(a.From)); // a friend's on both sides, not run out; the oldest
 		var invite = arrival?.WatchCode is { } text ? WatchInvite.TryParse(text) : null;
@@ -541,6 +542,33 @@ public sealed class WatchFlow : IDisposable
 		if (changed)
 		{
 			Raise();
+		}
+	}
+
+	/// <summary>
+	/// The friend of the invite that is out, or of the one-click party that is on, was removed on the Friends page: the invite is taken back (their card
+	/// goes) and the party ends, on this PC's word. Removing somebody and going on watching with them is nobody's wish, and an invite to a stranger
+	/// can't be answered. While the inbox is off or another window has it, who is a friend isn't known here, and nothing is ended on that.
+	/// The friend's Nixie is told what it is told when anyone leaves: never that they were removed.
+	/// </summary>
+	private void EndWithRemoved()
+	{
+		if (_inbox.Book is null)
+		{
+			return;
+		}
+
+		InboxAddress? with;
+		lock (_lock)
+		{
+			with = _out is { } sent ? sent.To
+				: _session.Role == WatchRole.Guest ? (_partyOf ?? _joined)?.From
+				: null;
+		}
+
+		if (with is not null && _session.IsActive && !_inbox.IsFriend(with))
+		{
+			_session.Leave(PartyText.Removed(with.Name)); // OnSession sends the "off" for an invite nobody joined: the word still reaches their box
 		}
 	}
 

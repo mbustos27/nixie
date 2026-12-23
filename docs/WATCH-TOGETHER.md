@@ -135,6 +135,12 @@ For two people who have added each other with the friend inbox on. Nothing is co
    Nixie looks it up in its own library under that profile's own limits: found, Join opens its page; not found, the card says "The title they picked
    wasn't found on the server you use. You can still join." The title is not named to a profile that may not see it.
 
+5. **Remove** on the Friends page, for the friend an invite is out to or a party is on with (from either side): the invite is taken back, so their
+   card goes, and the party ends. This PC reads "The watch party ended: you removed Sam from your friends."; the friend reads that the other left,
+   never that they were removed. An Undo of the Remove brings the friend back, not the party.
+6. With friend status on (FRIEND-INBOX.md), the party's film is a film like any other: a friend set to "What I'm watching" reads "Watching" and
+   the title, one set to "Online status" reads Online, and nobody but the invited friend learns of the party.
+
 Everything the screen had before 1.23 (an address and a port, a direct invite, pasted codes, Send through the inbox) is under **Connect another way**,
 closed, and works as it did. During a party started with a friend's name the section is not shown (that party has no code for a person to handle);
 it is back after Leave.
