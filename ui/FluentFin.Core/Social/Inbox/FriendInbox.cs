@@ -72,6 +72,12 @@ public sealed class FriendInbox : IAsyncDisposable
 	/// </summary>
 	public Func<bool, Task>? Leaving { get; set; }
 
+	/// <summary>
+	/// Awaited first of all before the inbox closes, while a word can still be queued and sent (one-click watch invites): true when the switch was
+	/// turned off, false when Nixie closes. Whoever sets it bounds its own time.
+	/// </summary>
+	public Func<bool, Task>? LeavingWatch { get; set; }
+
 	// ---- end 1.23
 
 	/// <summary>Tests: the client and the socket for a relay; the app's follow no redirect.</summary>
@@ -280,6 +286,18 @@ public sealed class FriendInbox : IAsyncDisposable
 		if (_running is not { } running)
 		{
 			return;
+		}
+
+		if (LeavingWatch is { } watch)
+		{
+			try
+			{
+				await watch(!_closed).ConfigureAwait(false); // 1.23: an invite that is out is taken back while its word can still go
+			}
+			catch (Exception ex)
+			{
+				_log?.LogWarning("[inbox] watch together could not leave: {Error}", ex.GetType().Name);
+			}
 		}
 
 		if (Leaving is { } leaving)

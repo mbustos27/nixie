@@ -94,7 +94,7 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     party can use the server's SyncPlay groups instead. With mpv's own controls, a party's commands aren't applied.
   - **One-click invites** (1.23), with the friend inbox on: pick a friend and press **Invite**; each friend's card on the
     Friends page has **Watch together** too, in front of its **...** menu. Removing a friend takes back an invite that is out
-    to them and ends a party with them. Your friend gets a card with **Join** and **Not now**, and nothing is joined before
+    to them and ends a party with them, and so does turning the friend inbox off. Your friend gets a card with **Join** and **Not now**, and nothing is joined before
     Join. Nothing is copied or pasted, and Nixie picks the connection: directly between the two PCs when Direct link is on
     and works, else through Nixie's relay, which can't read what is sent. An invite made from a title or the player opens
     that title for your friend when their library has it. The player shows who you watch with, and **Leave**. The

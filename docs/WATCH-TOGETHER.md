@@ -138,6 +138,11 @@ For two people who have added each other with the friend inbox on. Nothing is co
 5. **Remove** on the Friends page, for the friend an invite is out to or a party is on with (from either side): the invite is taken back, so their
    card goes, and the party ends. This PC reads "The watch party ended: you removed Sam from your friends."; the friend reads that the other left,
    never that they were removed. An Undo of the Remove brings the friend back, not the party.
+   **The friend inbox turned off** (Settings, or the Friends page) does the same before it closes: an invite that is out is taken back ("The
+   invite to Sam was taken back: you turned the friend inbox off."), and a party started with a friend's name ends ("The watch party ended:
+   you turned the friend inbox off."; the friend reads that the other left). The switch waits two seconds at most for that word to go. A party
+   made under Connect another way that doesn't use the relay goes on.
+   **Standby** ends the party first and lets the inbox's connection go after, so the word that an invite is off is sent before the PC sleeps.
 6. With friend status on (FRIEND-INBOX.md), the party's film is a film like any other: a friend set to "What I'm watching" reads "Watching" and
    the title, one set to "Online status" reads Online, and nobody but the invited friend learns of the party.
 

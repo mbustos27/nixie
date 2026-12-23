@@ -115,14 +115,7 @@ public partial class App : Application
 			party.Leave(null); // 1.20: a punched link sends its goodbye (twice) so the friend's player is told at once, not after 45 s of silence
 			opening.Close();
 		};
-		Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
-		{
-			if (e.Mode == Microsoft.Win32.PowerModes.Suspend)
-			{
-				party.Leave("The watch party ended because the PC went to sleep.");
-			}
-		};
-		return commands;
+		return commands; // standby: WireWatchFlow's one handler (the party, then the inbox)
 	}
 
 
@@ -146,6 +139,15 @@ public partial class App : Application
 				Core.ItemUserData.Say(line); // "Bob can't join right now.", "Watching with Bob.": the player and the screen say their own
 			}
 		});
+		// standby, in one handler so the order is one thing: the party ends and the word that its invite is off goes out, and only then is the
+		// inbox's connection let go (two handlers ran the inbox's first, and a friend's card stayed up while this PC slept); back, it connects again
+		Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+		{
+			if (e.Mode is Microsoft.Win32.PowerModes.Suspend or Microsoft.Win32.PowerModes.Resume)
+			{
+				_ = flow.PowerAsync(e.Mode == Microsoft.Win32.PowerModes.Suspend);
+			}
+		};
 	}
 
 	/// <summary>Nixie 1.21 (friend inbox): its questions and lines in this window, and the connection let go for sleep. It starts in <see cref="OnLaunched"/>, if it is on.</summary>
@@ -176,13 +178,6 @@ public partial class App : Application
 			if (urgent || !GetService<PlayerChrome>().IsPlayerOpen) // a suggestion doesn't talk over a film: Home's row and Friends have it
 			{
 				Core.ItemUserData.Say(text);
-			}
-		};
-		Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
-		{
-			if (e.Mode is Microsoft.Win32.PowerModes.Suspend or Microsoft.Win32.PowerModes.Resume)
-			{
-				_ = inbox.Hold(Core.Social.Inbox.FriendInbox.Sleep, e.Mode == Microsoft.Win32.PowerModes.Suspend);
 			}
 		};
 	}

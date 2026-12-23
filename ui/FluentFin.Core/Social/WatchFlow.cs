@@ -77,6 +77,7 @@ public sealed class WatchFlow : IDisposable
 		inbox.TakesWatch = Takes;
 		inbox.Changed += Look;
 		inbox.Noted += OnNote;
+		inbox.LeavingWatch = OnInboxLeaving;
 		session.Changed += OnSession;
 	}
 
@@ -572,6 +573,85 @@ public sealed class WatchFlow : IDisposable
 		}
 	}
 
+	public const string SleepText = "The watch party ended because the PC went to sleep.";
+
+	private Task _power = Task.CompletedTask;
+
+	/// <summary>How long standby waits for the word to reach the relay: Windows gives a program about two seconds in all.</summary>
+	internal TimeSpan SleepWithin { get; set; } = TimeSpan.FromSeconds(1);
+
+	/// <summary>
+	/// Windows says the PC goes to sleep, or is back. Going: the party ends first, so the word that an invite is off is queued and gets its moment to
+	/// reach the relay (<see cref="SleepWithin"/> at most), and only then is the inbox's connection let go. The other way round the connection was
+	/// already closing when the word was queued, and the friend's card stayed up for as long as this PC slept. Back: the inbox connects again. The
+	/// calls run one after another in the order they came, so a wake during the wait never leaves the inbox held.
+	/// </summary>
+	public Task PowerAsync(bool sleeps)
+	{
+		lock (_lock)
+		{
+			return _power = After(_power);
+		}
+
+		async Task After(Task before)
+		{
+			await before.ConfigureAwait(false);
+			try
+			{
+				if (sleeps)
+				{
+					_session.Leave(SleepText);
+					InboxAddress[] told;
+					lock (_lock)
+					{
+						told = [.. _told.Values];
+					}
+
+					await _inbox.FlushAsync(SleepWithin, told).ConfigureAwait(false);
+				}
+
+				await _inbox.Hold(FriendInbox.Sleep, sleeps).ConfigureAwait(false);
+			}
+			catch (Exception ex) when (ex is not OutOfMemoryException)
+			{
+				// sleep goes on
+			}
+		}
+	}
+
+	/// <summary>How long the inbox's switch waits for the word that an invite is off to reach the relay, before it closes anyway.</summary>
+	internal TimeSpan OffWithin { get; set; } = TimeSpan.FromSeconds(2);
+
+	/// <summary>
+	/// The friend inbox's switch was turned off (<see cref="FriendInbox.LeavingWatch"/>), and the inbox still runs for this moment: an invite of this PC's
+	/// that is out is taken back, so the friend's card goes instead of staying until the invite runs out with a Join that can't work, and a one-click
+	/// party that is on ends with a word to the friend. Then the inbox closes. A party made by hand ("Connect another way") needs no inbox and stays.
+	/// Closing Nixie is <see cref="CloseAsync"/>'s, before this.
+	/// </summary>
+	private async Task OnInboxLeaving(bool switchedOff)
+	{
+		if (!switchedOff || _disposed)
+		{
+			return;
+		}
+
+		InboxAddress? with;
+		lock (_lock)
+		{
+			with = _out is { } sent ? sent.To
+				: _session.Role == WatchRole.Guest ? (_partyOf ?? _joined)?.From
+				: null;
+		}
+
+		if (with is null || !_session.IsActive)
+		{
+			return;
+		}
+
+		_session.Leave(_session.IsConnected ? PartyText.InboxOffParty : PartyText.InboxOffInvite(with.Name)); // OnSession queues the "off" for an invite nobody joined
+		await _inbox.FlushAsync(OffWithin, [with]).ConfigureAwait(false);
+	}
+
 	/// <summary>When to look again for an invite that runs out in <paramref name="left"/>: just after, and never further off than an hour (the date in an invite is its maker's word, and a timer takes no more than 49 days).</summary>
 	internal static TimeSpan Due(TimeSpan left) =>
 		left < TimeSpan.Zero ? TimeSpan.FromMilliseconds(500) : left > TimeSpan.FromHours(1) ? TimeSpan.FromHours(1) : left + TimeSpan.FromMilliseconds(500);
@@ -879,6 +959,11 @@ public sealed class WatchFlow : IDisposable
 		if (ReferenceEquals(_inbox.TakesWatch?.Target, this))
 		{
 			_inbox.TakesWatch = null;
+		}
+
+		if (ReferenceEquals(_inbox.LeavingWatch?.Target, this))
+		{
+			_inbox.LeavingWatch = null;
 		}
 
 		lock (_lock)

@@ -47,6 +47,12 @@ public static class PartyText
 	/// <summary>This PC's own line when the friend was removed on the Friends page with an invite out or the party on. The friend reads that this PC left.</summary>
 	public static string Removed(string who) => $"The watch party ended: you removed {who} from your friends.";
 
+	/// <summary>This PC's own line when the friend inbox was turned off with an invite out that nobody joined yet. The friend reads that it was taken back.</summary>
+	public static string InboxOffInvite(string who) => $"The invite to {who} was taken back: you turned the friend inbox off.";
+
+	/// <summary>This PC's own line when the friend inbox was turned off during a one-click party. The friend reads that this PC left.</summary>
+	public const string InboxOffParty = "The watch party ended: you turned the friend inbox off.";
+
 	public static string Left(string who) => $"The watch party ended: {who} left.";
 
 	public static string Gone(string who) => $"The watch party ended: {who} left or lost the connection.";

@@ -19,6 +19,7 @@ public sealed class SocialMergeTests : IDisposable
 	private readonly StatusWorld _w = new();
 	private readonly WatchRelayTests.Room _room = new();
 	private readonly List<Party> _parties = [];
+	private readonly ConcurrentDictionary<string, int> _limitAsked = new(); // by PC: how often friend status asked for the profile's limit
 
 	public void Dispose()
 	{
@@ -49,7 +50,20 @@ public sealed class SocialMergeTests : IDisposable
 			Timing = new RelayTiming { Idle = TimeSpan.FromSeconds(3), Retry = TimeSpan.FromMilliseconds(20), LongestRetry = TimeSpan.FromMilliseconds(100) },
 			WaitOverride = TimeSpan.FromSeconds(10),
 		};
-		var session = new WatchTogetherSession(null, timer: false) { Relay = relay, RelayStandBy = TimeSpan.FromMilliseconds(50), Player = new WatchRelayTests.FakePlayer() };
+		var session = new WatchTogetherSession(null, timer: false)
+		{
+			Relay = relay,
+			RelayStandBy = TimeSpan.FromMilliseconds(50),
+			Player = new WatchRelayTests.FakePlayer(),
+			Identity = () => "server-1|user-1", // as the app: the server and the user signed in (a switch ends the party; a title is looked up as them)
+		};
+		// as the app: friend status asks whether this profile may send titles, for each title (here: no limit)
+		pc.Status.MayNameTitles = _ =>
+		{
+			_limitAsked.AddOrUpdate(pc.Folder, 1, (_, n) => n + 1);
+			return Task.FromResult<bool?>(true);
+		};
+		pc.Status.ProfileChanged();
 		var party = new Party(session, new WatchFlow(session, pc.Social, pc.Inbox));
 		party.Flow.Said += party.Said.Enqueue;
 		_parties.Add(party);
@@ -96,9 +110,12 @@ public sealed class SocialMergeTests : IDisposable
 		var (bobsPage, caseysPage) = (bob.Page(), casey.Page());
 
 		await Together(sam, sams, bob, bobs);
+		var askedBefore = _limitAsked.GetValueOrDefault(sam.Folder);
 		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat))); // what the player reports for the party's film
 		await Until(() => bobsPage.Friends.Single().Line == "Watching Heat");
 		Assert.Equal(("Watching Heat", FriendStatusKind.Watching), (bobsPage.Friends.Single().Line, bobsPage.Friends.Single().Kind));
+		Assert.True(_limitAsked.GetValueOrDefault(sam.Folder) > askedBefore); // the title went out through the profile's limit check, as in the app
+		Assert.Equal("server-1|user-1", sams.Session.Identity?.Invoke());
 
 		await Task.Delay(500); // many steps of all three
 		Assert.Equal((PresenceState.Online, (WatchedTitle?)null), (casey.Status.Of(sam.Me).Presence.State, casey.Status.Of(sam.Me).Presence.What));
@@ -204,6 +221,114 @@ public sealed class SocialMergeTests : IDisposable
 		Assert.Equal((calls, rooms), (_w.Relay.CallsBy(address), _room.Opened)); // and nothing more is asked of the relay, by either part
 		Assert.NotNull(await sams.Flow.InviteAsync(bobsAddress, Film)); // nor can a new party start
 		Assert.False(sams.Session.IsActive);
+	}
+
+	/// <summary>
+	/// The inbox's switch turned off with an invite still out: the invite is taken back before the inbox closes, so the friend's card goes at once
+	/// instead of staying until the invite runs out with a Join that can't work.
+	/// </summary>
+	[Fact]
+	public async Task Turning_the_inbox_off_takes_back_the_invite_that_is_out_before_it_closes()
+	{
+		var (sam, bob) = await _w.Friends();
+		var (sams, bobs) = (Watch(sam), Watch(bob));
+		Assert.Null(await sams.Flow.InviteAsync(Friend(sam, bob), Film));
+		await Until(() => bobs.Flow.Pending is not null);
+		var card = bobs.Flow.Pending;
+
+		await sam.Inbox.SetEnabledAsync(false);
+		Assert.Equal((false, false, "The invite to Bob was taken back: you turned the friend inbox off."), (sams.Session.IsActive, sams.Flow.HostsOneClick, sams.Session.Status)); // as the switch's own call returns
+		Assert.Null(sam.Inbox.Book); // and the inbox did close
+
+		await Until(() => bobs.Flow.Pending is null); // Bob's card goes with it
+		await Until(() => bobs.Said.Contains("Sam took the invite back."));
+		Assert.Equal(WatchFlow.GoneText, await bobs.Flow.JoinAsync(card)); // a press that was already on its way joins nothing
+		Assert.False(bobs.Session.IsActive);
+
+		// on again: nothing of the old invite comes back, and a new one works
+		await sam.Inbox.SetEnabledAsync(true);
+		await Until(() => sam.Inbox.Recipients().Count == 1);
+		await AWhile(sams, bobs);
+		Assert.Equal((false, (PendingWatch?)null), (sams.Session.IsActive, bobs.Flow.Pending));
+		await Together(sam, sams, bob, bobs);
+	}
+
+	/// <summary>The switch turned off during a one-click party, by either of the two: it ends on both PCs before the inbox closes, each with its own line.</summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task Turning_the_inbox_off_ends_the_party_with_a_line_for_each(bool hostTurnsOff)
+	{
+		var (sam, bob) = await _w.Friends();
+		var (sams, bobs) = (Watch(sam), Watch(bob));
+		await Together(sam, sams, bob, bobs);
+		var (pc, mine, others) = hostTurnsOff ? (sam, sams, bobs) : (bob, bobs, sams);
+
+		await pc.Inbox.SetEnabledAsync(false);
+		Assert.Equal((false, "The watch party ended: you turned the friend inbox off."), (mine.Session.IsActive, mine.Session.Status)); // as the switch's own call returns
+		await Ticking(() => !others.Session.IsActive, sams, bobs);
+		Assert.False(others.Session.IsActive);
+		Assert.Contains("left", others.Session.Status, StringComparison.Ordinal);
+		Assert.DoesNotContain("inbox", others.Session.Status, StringComparison.OrdinalIgnoreCase); // the friend is told what anyone is told
+		Assert.False(sams.Flow.HostsOneClick);
+	}
+
+	/// <summary>
+	/// Standby with an invite out, as the app's one handler runs it (<see cref="WatchFlow.PowerAsync"/>): the party ends and the word that its
+	/// invite is off reaches the relay before the inbox's connection is let go, so the friend's card goes while this PC sleeps. Two handlers ran
+	/// the inbox's first: the word was queued behind a closed connection until the PC woke.
+	/// </summary>
+	[Fact]
+	public async Task Standby_with_an_invite_out_sends_the_word_that_it_is_off_before_the_inbox_is_let_go()
+	{
+		var (sam, bob) = await _w.Friends();
+		var (sams, bobs) = (Watch(sam), Watch(bob));
+		var bobsAddress = Friend(sam, bob);
+		Assert.Null(await sams.Flow.InviteAsync(bobsAddress, Film));
+		await Until(() => bobs.Flow.Pending is not null);
+
+		await sams.Flow.PowerAsync(sleeps: true);
+		Assert.Equal((false, WatchFlow.SleepText, false), (sams.Session.IsActive, sams.Session.Status, sam.Inbox.HasOutgoing(bobsAddress))); // nothing is left queued
+		Assert.NotEqual(InboxLiveState.Live, sam.Inbox.State); // and the connection is let go
+		await Until(() => bobs.Flow.Pending is null); // Bob's card goes now, not when Sam's PC wakes
+		Assert.Contains("Sam took the invite back.", bobs.Said);
+
+		// a wake that comes while standby is still on its way never leaves the inbox held
+		var again = sams.Flow.PowerAsync(sleeps: true);
+		await sams.Flow.PowerAsync(sleeps: false);
+		await again;
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+		await Together(sam, sams, bob, bobs);
+	}
+
+	/// <summary>
+	/// Closing Nixie, the three steps run one after another as the app runs them (Watch together, friend status, the inbox): the invite that is
+	/// out is taken back, friends read Offline, and nothing of this PC's asks the relay or a room for anything afterwards.
+	/// </summary>
+	[Fact]
+	public async Task Closing_nixie_runs_watch_together_then_friend_status_then_the_inbox_and_each_leaves_cleanly()
+	{
+		var (sam, bob) = await _w.Friends();
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+		var (sams, bobs) = (Watch(sam), Watch(bob));
+		Assert.Null(await sams.Flow.InviteAsync(Friend(sam, bob), Film));
+		await Until(() => bobs.Flow.Pending is not null);
+		var address = sam.Me; // a closed inbox has none
+
+		await sams.Flow.CloseAsync();
+		Assert.Equal((false, false), (sams.Session.IsActive, sams.Flow.HostsOneClick));
+		Assert.NotNull(sam.Inbox.Book); // the inbox is still there for the step after it
+		await sam.Status.DisposeAsync();
+		await sam.Inbox.DisposeAsync();
+		Assert.Equal(((FriendRequests?)null, false), (sam.Inbox.Book, sam.Status.IsOn));
+
+		await Until(() => bobs.Flow.Pending is null);
+		Assert.Contains("Sam took the invite back.", bobs.Said);
+		await Until(() => bob.Status.Of(address) is { Known: true, Presence.State: PresenceState.Offline }); // the goodbye, not a 15-minute wait
+		var (calls, rooms) = (_w.Relay.CallsBy(address), _room.Opened);
+		await AWhile(sams, bobs);
+		Assert.Equal((calls, rooms), (_w.Relay.CallsBy(address), _room.Opened));
 	}
 
 	/// <summary>A second window of the same data folder has no inbox: its friend status shares nothing and its Watch together starts nothing, in the room or anywhere.</summary>
