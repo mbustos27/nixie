@@ -30,6 +30,8 @@ internal static class WatchInviteCard
 	private static PendingWatch? s_shown;
 	private static TextBlock? s_detail;
 	private static Action? s_place;
+	private static Control? s_from; // what had the keyboard before it went onto the card, by any way in (Tab, a screen reader, the D-pad)
+	private static bool s_pressedByKey; // Join or Not now was pressed with the keyboard on the card: disabling the button moves the focus before the card goes
 
 	public static void Listen(WatchFlow flow, DialogCommands dialogs)
 	{
@@ -124,6 +126,7 @@ internal static class WatchInviteCard
 
 		join.Click += async (_, _) =>
 		{
+			s_pressedByKey = HasKeyboard(card);
 			join.IsEnabled = notNow.IsEnabled = false; // a double click joins once
 			if (await flow.JoinAsync(pending) is { Length: > 0 } error) // this card's invite, whatever is in front by now
 			{
@@ -135,6 +138,7 @@ internal static class WatchInviteCard
 		};
 		notNow.Click += (_, _) =>
 		{
+			s_pressedByKey = HasKeyboard(card);
 			join.IsEnabled = notNow.IsEnabled = false;
 			flow.NotNow(pending);
 			Sync();
@@ -159,6 +163,16 @@ internal static class WatchInviteCard
 		};
 		root.SizeChanged += OnRootSizeChanged;
 		card.KeyDown += (_, e) => NoticeFocus.OnKeyDown(e, ownKeys: true, join, notNow);
+		// the way back for every way in: on a page without shelf rows (Friends, Settings) NoticeFocus has nowhere to send the keyboard, and it
+		// fell to the page's first control when the card went
+		(s_from, s_pressedByKey) = (null, false);
+		card.GettingFocus += (_, e) =>
+		{
+			if (e.OldFocusedElement is Control from && !NoticeFocus.IsWithin(from, card))
+			{
+				s_from = from;
+			}
+		};
 		popup.IsOpen = true;
 		(s_popup, s_shown, s_detail, s_place) = (popup, pending, detail, Place);
 		UndoNotices.Shared.Show(s_owner, card, null, () => join.Focus(FocusState.Keyboard), reachable: true);
@@ -185,8 +199,9 @@ internal static class WatchInviteCard
 		}
 
 		// the keyboard on it (Join or Not now pressed by a key or the gamepad) goes back where it came from, not nowhere
-		var focusWithin = popup.XamlRoot is { } xamlRoot && popup.Child is { } child
-			&& FocusManager.GetFocusedElement(xamlRoot) is DependencyObject focused && NoticeFocus.IsWithin(focused, child);
+		var focusWithin = s_pressedByKey || (popup.Child is { } child && HasKeyboard(child));
+		var from = s_from;
+		(s_from, s_pressedByKey) = (null, false);
 		if (App.MainWindow.Content is FrameworkElement root)
 		{
 			root.SizeChanged -= OnRootSizeChanged;
@@ -195,9 +210,12 @@ internal static class WatchInviteCard
 		popup.IsOpen = false;
 		s_popup = null;
 		UndoNotices.Shared.Gone(s_owner);
-		if (focusWithin)
+		if (focusWithin && !NoticeFocus.Back() && from is { XamlRoot: not null, IsLoaded: true, Visibility: Visibility.Visible })
 		{
-			NoticeFocus.Back();
+			from.Focus(FocusState.Programmatic); // where it was before the card (a friend's card on the Friends page, not the top of the page); a mouse click gets no focus ring from it
 		}
 	}
+
+	private static bool HasKeyboard(UIElement card) =>
+		card.XamlRoot is { } root && FocusManager.GetFocusedElement(root) is DependencyObject focused && NoticeFocus.IsWithin(focused, card);
 }

@@ -138,6 +138,20 @@ public sealed class WatchOneClickWiringTests
 		Assert.Matches(@"join\.Click \+= async \(_, _\) =>\s*\{[^}]*flow\.JoinAsync\(pending\)", card);
 	}
 
+	/// <summary>
+	/// The merge with the friend cards: Not now pressed by keyboard with the Friends page open left the keyboard at the top of the page (the notices' own
+	/// way back knows only Home's rows). The card notes what had the keyboard before it, by any way in, and gives it back when it goes.
+	/// </summary>
+	[Fact]
+	public void TheCard_GivesTheKeyboardBack_ToWhereItCameFrom_OnAnyPage()
+	{
+		var card = Read("FluentFin", "Controls", "WatchInviteCard.cs");
+		Assert.Matches(@"card\.GettingFocus \+= \(_, e\) =>\s*\{\s*if \(e\.OldFocusedElement is Control from && !NoticeFocus\.IsWithin\(from, card\)\)\s*\{\s*s_from = from;", card);
+		Assert.Matches(@"if \(focusWithin && !NoticeFocus\.Back\(\) && from is \{ XamlRoot: not null, IsLoaded: true, Visibility: Visibility\.Visible \}\)\s*\{\s*from\.Focus\(FocusState\.Programmatic\);", card);
+		// a press disables both buttons, which moves the focus off the card before it closes: whether the keyboard was on it is read first
+		Assert.Equal(2, Regex.Matches(card, @"s_pressedByKey = HasKeyboard\(card\);\s*join\.IsEnabled = notNow\.IsEnabled = false;").Count);
+	}
+
 	/// <summary>The second review's N5: a card's buttons answer the invite the card showed, never the one that is in front by the time of the press.</summary>
 	[Fact]
 	public void ACardsButtons_AnswerItsOwnInvite()
