@@ -26,11 +26,12 @@ public static partial class BridgeRedaction
 			+ "]");
 
 		// 1.11 (silo): "headers": {"X-Stream": "x", ...} / 'headers': {...}: every value, the names kept
+		// 1.23.4: also an object or a value that is never closed on its line (a line cut short): to the line's end, never past it
 		text = HeadersObject().Replace(text, m => m.Groups["pre"].Value
-			+ HeaderObjectValue().Replace(m.Groups["body"].Value, v => v.Groups["pre"].Value + v.Groups["q"].Value + Mask + v.Groups["q"].Value) + "}");
+			+ HeaderObjectValue().Replace(m.Groups["body"].Value, v => v.Groups["pre"].Value + v.Groups["quote"].Value + Mask + Closing(v)) + m.Groups["close"].Value);
 
 		// "accessToken": "x" / 'AccessToken': 'x' / "X-Emby-Token": "x" / "Authorization": "MediaBrowser ... Token=\"x\""
-		text = QuotedKeyValue().Replace(text, m => m.Groups["pre"].Value + Mask + m.Groups["quote"].Value);
+		text = QuotedKeyValue().Replace(text, m => m.Groups["pre"].Value + Mask + Closing(m));
 
 		// Authorization: MediaBrowser Client="FluentFin", ..., Token="x"  (header text, also inside other quotes)
 		text = TokenAttribute().Replace(text, m => m.Groups["pre"].Value + Mask);
@@ -42,7 +43,7 @@ public static partial class BridgeRedaction
 		text = QueryValue().Replace(text, Mask);
 
 		// 1.23.2: a play's own id, in a state event ("playSessionId": "x") or an address (PlaySessionId=x): its short name for a log
-		text = PlayIdValue().Replace(text, m => m.Groups["pre"].Value + PlayForLog(m.Groups["id"].Value) + m.Groups["quote"].Value);
+		text = PlayIdValue().Replace(text, m => m.Groups["pre"].Value + PlayForLog(m.Groups["id"].Value) + Closing(m));
 		text = PlayIdQuery().Replace(text, m => PlayForLog(m.Value));
 
 		// and where Silo carries it in the path: /api/v2/stream/x, /api/v2/playback/transcode/x/..., /api/v2/playback/x/progress
@@ -89,7 +90,20 @@ public static partial class BridgeRedaction
 		: Uri.TryCreate(url, UriKind.Absolute, out var uri) && !string.IsNullOrEmpty(uri.Host) ? $"{uri.Scheme}://{uri.Authority}"
 		: "(unreadable)";
 
-	[GeneratedRegex("""(?<pre>(?<kq>["'])(?:access_?token|api_?key|x-emby-token|x-mediabrowser-token|x-profile-token|profile_?token|refresh_?token|authorization|token|st|sig|signature)\k<kq>\s*:\s*(?<quote>["']))(?:\\.|(?!\k<quote>)[^\\])*\k<quote>""", RegexOptions.IgnoreCase)]
+	/// <summary>
+	/// Nixie 1.23.4: a quoted value after its opening quote (the group <c>quote</c>), in the patterns below: to its closing quote, or, where
+	/// its line has none (a line cut short, a text that ends inside the value), to the end of that line. A quote that was never closed
+	/// used to match nothing, and the value stayed in the log. The value never runs past its line, and a backslash that ends the line or
+	/// the text (nothing after it to escape) ends the value too. The backend's masking has the same rule (<c>_QUOTED_VALUE</c>).
+	/// </summary>
+	private const string QuotedValue = """(?:\\[^\r\n]|(?!\k<quote>)[^\\\r\n])*""";
+
+	private const string QuotedEnd = """(?<end>\k<quote>|\\?(?=[\r\n]|\z))""";
+
+	/// <summary>The closing quote of a value that had one; nothing for a value that ran to its line's end.</summary>
+	private static string Closing(Match match) => match.Groups["end"].Value == match.Groups["quote"].Value ? match.Groups["quote"].Value : "";
+
+	[GeneratedRegex("""(?<pre>(?<kq>["'])(?:access_?token|api_?key|x-emby-token|x-mediabrowser-token|x-profile-token|profile_?token|refresh_?token|authorization|token|st|sig|signature)\k<kq>\s*:\s*(?<quote>["']))""" + QuotedValue + QuotedEnd, RegexOptions.IgnoreCase)]
 	private static partial Regex QuotedKeyValue();
 
 	[GeneratedRegex("""(?<pre>\bToken=\\?["']?)[^"'\\,\s]+""", RegexOptions.IgnoreCase)]
@@ -104,7 +118,7 @@ public static partial class BridgeRedaction
 	private static partial Regex QueryValue();
 
 	// 1.23.2: "playSessionId": "x" / 'PlaySessionId': 'x' / "play_session_id": "x"
-	[GeneratedRegex("""(?<pre>(?<kq>["'])play_?session_?id\k<kq>\s*:\s*(?<quote>["']))(?<id>(?:\\.|(?!\k<quote>)[^\\])*)\k<quote>""", RegexOptions.IgnoreCase)]
+	[GeneratedRegex("""(?<pre>(?<kq>["'])play_?session_?id\k<kq>\s*:\s*(?<quote>["']))(?<id>""" + QuotedValue + ")" + QuotedEnd, RegexOptions.IgnoreCase)]
 	private static partial Regex PlayIdValue();
 
 	// 1.23.2: ?PlaySessionId=x / &playSessionId=x
@@ -137,10 +151,11 @@ public static partial class BridgeRedaction
 	private static partial Regex UrlQuery();
 
 	// 1.11 (silo): a "headers" object with no object inside it (a plan's stream headers), its body apart
-	[GeneratedRegex("""(?<pre>(?<hq>["'])headers\k<hq>\s*:\s*\{)(?<body>[^{}]*)\}""", RegexOptions.IgnoreCase)]
+	// 1.23.4: or, with no closing brace (a line cut short), its body to the end of its line
+	[GeneratedRegex("""(?<pre>(?<hq>["'])headers\k<hq>\s*:\s*\{)(?:(?<body>[^{}]*)(?<close>\})|(?<body>[^{}\r\n]*))""", RegexOptions.IgnoreCase)]
 	private static partial Regex HeadersObject();
 
 	// one value in such an object: "name": "value" (the value masked)
-	[GeneratedRegex("""(?<pre>:\s*)(?<q>["'])(?:\\.|(?!\k<q>)[^\\])*\k<q>""")]
+	[GeneratedRegex("""(?<pre>:\s*)(?<quote>["'])""" + QuotedValue + QuotedEnd)]
 	private static partial Regex HeaderObjectValue();
 }

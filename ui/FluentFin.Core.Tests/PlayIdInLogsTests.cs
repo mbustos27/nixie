@@ -91,7 +91,7 @@ public sealed class PlayIdInLogsTests
 		foreach (var key in new[] { "playSessionId", "accessToken" })
 		{
 			var line = "{\"" + key + "\": \"" + tail;
-			Assert.Equal(line, BridgeRedaction.Redact(line));
+			Assert.DoesNotContain(tail, BridgeRedaction.Redact(line), StringComparison.Ordinal); // 1.23.4: and the unclosed value goes, as a closed one does
 		}
 
 		var headers = "http-header-fields: {\"a\": \"" + tail + "}";
