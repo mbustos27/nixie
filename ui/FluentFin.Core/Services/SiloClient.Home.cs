@@ -1212,7 +1212,9 @@ public sealed partial class SiloClient : IHomeDismissals
 	{
 		try
 		{
-			return await request;
+			var answer = await request;
+			AnswerTrace.Current?.AnswerRead(); // 1.23.4: Silo answered this work (Home's banner: a part unread is not "Can't reach the server")
+			return answer;
 		}
 		catch (SiloException ex)
 		{

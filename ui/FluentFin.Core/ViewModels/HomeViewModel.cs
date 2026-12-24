@@ -234,7 +234,10 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				await Task.WhenAll(continueLoaded, nextUpLoaded, UpdateRecentItems(newest), UpdateNixieRows(), UpdateWatchlistRow(newest), UpdateSiloRows(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist; 1.13 (silo2): Silo's rows
 				await NewInShownAgain(newest); // 1.13 (silo2, #18)
 				failed = !continueLoaded.Result || !nextUpLoaded.Result;
-				unreachable = !continueLoaded.Result && !nextUpLoaded.Result && AnswerTrace.Current is { SawNoAnswer: true, Withheld: null };
+				// 1.23.4 (the 1.23.3 review's m3): on a native Silo profile with no Next Up row of Silo's own, one read gives both rows
+				// (1.23.3), so both are unread when only that read got no answer while Silo answered the rest of Home: that is "Some of Home
+				// couldn't be loaded", as 1.23.2 said, not "Can't reach the server" (SawAnswerRead: Silo answered a read of this load)
+				unreachable = !continueLoaded.Result && !nextUpLoaded.Result && AnswerTrace.Current is { SawNoAnswer: true, Withheld: null, SawAnswerRead: false };
 
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{

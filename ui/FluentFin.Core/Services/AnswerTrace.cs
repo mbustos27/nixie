@@ -91,6 +91,18 @@ public sealed class AnswerTrace
 
 	internal void NoAnswer() => Interlocked.Increment(ref _noAnswers);
 
+	// 1.23.4 (the 1.23.3 review's m3)
+	private int _read;
+
+	/// <summary>
+	/// Nixie 1.23.4: a request of this work was answered and its answer read (Silo's Home reads note it): the server can be reached, so words
+	/// for a read that got no answer beside it are a part's ("Some of Home couldn't be loaded"), never "Can't reach the server".
+	/// </summary>
+	public bool SawAnswerRead => Volatile.Read(ref _read) > 0;
+
+	internal void AnswerRead() => Interlocked.Increment(ref _read);
+	// end 1.23.4
+
 	// 1.11 (silo, S4: the review's Minor 2)
 	private int _withheld; // an AnswerWithheld + 1; 0: none
 
