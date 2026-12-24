@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.23.5 - 2026-12-24
+
+One change for 1.23.4: Nixie's memory no longer grows with each page you open.
+
+- **Memory**
+  - Nixie now uses Windows' newer memory heap (Windows 10 version 2004 and later; older Windows ignores the setting). Nixie's
+    memory no longer grows with each page you open, and it holds about 100 to 200 MB less after an evening of plays.
+  - Cause found by measurement: the old heap kept memory Nixie had already freed; nothing was leaking.
+
+**Not checked:** hardware-decoded video, 4K or HDR, and plays longer than a few seconds on this heap; measured with short
+software-decoded plays on a simulated server. If Nixie closes by itself during playback after this update, 1.23.4 stays on the
+releases page: uninstall, install 1.23.4, settings and data are kept.
+
 ## 1.23.4 - 2026-12-24
 
 Small fixes for 1.23.3: the friend inbox comes back after sleep in more cases, Home on Silo says the right thing when one row
