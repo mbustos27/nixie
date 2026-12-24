@@ -13,7 +13,8 @@ One fix for 1.23.2: Up next is no longer empty on Silo profiles that mix next ep
     Silo, also on profiles with a separate Next Up row, where the switch was never read.
 - **Changed by this**
   - This reverses what 1.12.3 did: Continue watching used to hold both kinds in one row, as Silo's own Home shows them.
-  - On such profiles Cinematic's and Editorial's Up next list runs in-progress first, then next episodes.
+  - On such profiles Cinematic's and Editorial's Up next list runs in-progress first, then next episodes. Editorial's five
+    lines beside the hero keep two places for next episodes, as they do on other servers.
   - "Hide after N days" applies to Continue watching only, not to next episodes, the same as on profiles with a separate
     Next Up row.
   - On a profile with many next episodes, opening Home can make up to five more requests to the server than before. The
