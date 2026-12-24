@@ -468,7 +468,11 @@ builds the client:
   - `X-Profile-Token`, as a header, a quoted pair or a query key;
   - any `Bearer` value;
   - every plan header value (`note_plan` registers it), from 6 characters,
-    as every secret.
+    as every secret;
+  - a quoted value (`_QUOTED_VALUE`: tokens, Silo's keys, a play's id) ends
+    at its closing quote, or at the end of its line when the quote is never
+    closed (a line cut short): masked either way, and never past its line
+    (Nixie 1.23.4).
 
 Tests: `tests/test_bridge_silo.py` (no `player` import). Its
 `CoverageTest` scans the shim for `client.jellyfin.<name>(` calls that
