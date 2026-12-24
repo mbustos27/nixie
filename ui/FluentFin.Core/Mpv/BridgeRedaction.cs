@@ -113,6 +113,13 @@ public static partial class BridgeRedaction
 	/// <summary>After a bare <c>key=</c>: not a quoted value, plain or escaped (the quoted patterns' own: the bare ones took the backslash alone and left the value).</summary>
 	private const string NotQuoted = """(?!\\*["'])""";
 
+	/// <summary>
+	/// After a bare <c>key=</c> and before its quoted value: the quote is not one that closes a quote around the whole. A quote that
+	/// follows <c>=</c> at once and has whitespace or the text's end after it opens no value (<c>"GET /x?api_key=" 200 in 35 ms</c>: an
+	/// empty parameter at the end of a quoted address), and what follows it on the line (a status, a time) is nobody's secret.
+	/// </summary>
+	private const string NotClosingQuote = """(?!\\*["'](?:\s|\z))""";
+
 	private const string SecretKeys = "access_?token|api_?key|x-emby-token|x-mediabrowser-token|x-profile-token|profile_?token|refresh_?token|authorization|token|st|sig|signature";
 
 	/// <summary>The quote that opened a value, with the backslashes before it.</summary>
@@ -125,7 +132,7 @@ public static partial class BridgeRedaction
 	private static partial Regex QuotedKeyValue();
 
 	// 1.23.4: a bare key and a quoted value, plain or escaped: token=\"x\" / api_key="x"
-	[GeneratedRegex("""(?<pre>(?<![\w-])(?:""" + SecretKeys + """)=)""" + QuotedValue, RegexOptions.IgnoreCase)]
+	[GeneratedRegex("""(?<pre>(?<![\w-])(?:""" + SecretKeys + """)=)""" + NotClosingQuote + QuotedValue, RegexOptions.IgnoreCase)]
 	private static partial Regex BareKeyQuotedValue();
 
 	[GeneratedRegex("""(?<pre>\bToken=\\?["']?)[^"'\\,\s]+""", RegexOptions.IgnoreCase)]
@@ -140,7 +147,7 @@ public static partial class BridgeRedaction
 	private static partial Regex QueryValue();
 
 	// 1.23.2: "playSessionId": "x" / 'PlaySessionId': 'x' / "play_session_id": "x"; 1.23.4: and PlaySessionId="x", the quotes plain or escaped
-	[GeneratedRegex("""(?<pre>(?<kq>["'])play_?session_?id\\*\k<kq>\s*:\s*|\bplay_?session_?id=)""" + QuotedValue, RegexOptions.IgnoreCase)]
+	[GeneratedRegex("""(?<pre>(?<kq>["'])play_?session_?id\\*\k<kq>\s*:\s*|\bplay_?session_?id=""" + NotClosingQuote + """)""" + QuotedValue, RegexOptions.IgnoreCase)]
 	private static partial Regex PlayIdValue();
 
 	// 1.23.2: ?PlaySessionId=x / &playSessionId=x
