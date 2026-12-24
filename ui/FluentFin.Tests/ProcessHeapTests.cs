@@ -3,7 +3,7 @@ using System.Xml.Linq;
 namespace FluentFin.Tests;
 
 /// <summary>
-/// Nixie 1.23.4 (native memory): the app's manifest asks Windows for the segment heap.
+/// Nixie 1.23.5 (native memory): the app's manifest asks Windows for the segment heap.
 /// <para>Measured on 1.23.3 (Debug x64, a fake server): with Windows' older heap the memory the app's own heap holds grew with
 /// every page opened and every play, while the bytes in use stayed level. The heap kept what was freed (free blocks it never
 /// gave back to Windows): 0.5 to 1.4 MB per Settings visit, and about 180 MB more held after 20 plays with the player in the
