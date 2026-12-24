@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.23.4 - 2026-12-24
+
+Small fixes for 1.23.3: the friend inbox comes back after sleep in more cases, Home on Silo says the right thing when one row
+can't be read, and Nixie's logs mask secrets in more shapes of text.
+
+- **Sleep and waking**
+  - After sleep the friend inbox comes back by itself even if something went wrong as the PC went to sleep. Before, it could
+    stay off until Nixie was restarted.
+  - Going to sleep twice in quick succession no longer lets the first sleep's check undo the second one's pause.
+- **Home on Silo**
+  - When only Continue watching couldn't be read and the rest of Home loaded, Home says "Some of Home couldn't be loaded"
+    again, not "Can't reach the server". A server that answers nothing still reads "Can't reach".
+- **Logs**
+  - A token or a play's id in a quoted value that is cut off before its closing quote is now masked too, in the player
+    backend's log and in Nixie's own.
+  - Secrets inside escaped JSON (text where every quote has a backslash before it) are masked too.
+
+**Not checked:** a real sleep or wake, and a real server: this was verified against a simulated Silo server and stand-ins only.
+
 ## 1.23.3 - 2026-12-24
 
 One fix for 1.23.2: Up next is no longer empty on Silo profiles that mix next episodes into Continue watching.
