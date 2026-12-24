@@ -236,8 +236,8 @@ public sealed class SiloHomeRemovalTests : IDisposable
 
 		_gone = true; // watched: Silo's row holds it no longer, and Next up is asked again
 		_socket.OnNext(Changed(EpisodeId, 0, played: true));
-		Assert.True(SpinWait.SpinUntil(() => home.NextUpItems.Count == 0, TimeSpan.FromSeconds(5)));
-		Assert.False(home.HasNextUpItems);
+		// the list, then its flag, are set off this thread: waited for together (the flag read right after the list was once still set)
+		Assert.True(SpinWait.SpinUntil(() => home.NextUpItems.Count == 0 && !home.HasNextUpItems, TimeSpan.FromSeconds(5)));
 	}
 
 	[Fact]
