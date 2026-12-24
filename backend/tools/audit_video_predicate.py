@@ -65,6 +65,13 @@ DECLARED = {
     # FluentFin MPV (1.2.0): widen_queue_soon's background work
     ("player.py", "widen"): (
         "playback; the queue is changed only while its item still plays"),
+    # FluentFin MPV (1.22.1, declared in Nixie 1.23.4): `is not video`, an
+    # identity test against the item the sidecar was fetched for
+    ("player.py", "_sidecar_fetched"): (
+        "playback; is the item this subtitle file was fetched for still the "
+        "one loaded. Whether the library is on screen is not the question, "
+        "and `_library_showing()` could not answer it: a fetch that ends "
+        "after its item was replaced or stopped must not reach mpv"),
     ("player.py", "get_video_attr"): "playback; reads the current item",
     ("player.py", "playback_started"): (
         "playback; a start that failed owes no stop_cmd. Audio counts"),
