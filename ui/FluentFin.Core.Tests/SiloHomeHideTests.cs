@@ -37,6 +37,9 @@ public sealed partial class SiloHomeHideTests : IDisposable
 	private readonly HomeCache _cache;
 	private readonly HashSet<string> _dropped = []; // the shows Silo has dropped (by series id)
 	private bool _combined; // 1.23.3: the profile's Next Up mode is "combined": one Continue Watching row with every card, no Next Up row
+	private readonly HashSet<string> _watched = []; // 1.23.3: the cards Silo marks watched (user_state.played), by content id
+	private readonly Dictionary<string, double> _resumeAt = []; // 1.23.3: a resume point (seconds) Silo sends on a card, whatever its item_source
+	private bool _leaveOutRewatching; // 1.23.3: Settings' "Include shows I'm rewatching" turned off
 
 	/// <summary>Set: Silo's answer to a dismissal's PUT (null: taken).</summary>
 	private FakeHomeSession.Reply? _refusePut;
@@ -56,6 +59,7 @@ public sealed partial class SiloHomeHideTests : IDisposable
 
 	public void Dispose()
 	{
+		_ui.Dispose();
 		_cache.Dispose();
 		TestFolder.Delete(_folder);
 	}
@@ -119,6 +123,22 @@ public sealed partial class SiloHomeHideTests : IDisposable
 				Card(ZoneNext, "Mr. Denton on Doomsday", "next_up", "series-tvdb-73587", "The Twilight Zone", 1, 4),
 				Card(Breaking, "Seven Thirty-Seven", "next_up", "series-tvdb-81189", "Breaking Bad", 2, 1),
 			};
+			foreach (var card in cards)
+			{
+				var id = (string)card["content_id"]!;
+				if (_watched.Contains(id))
+				{
+					card["user_state"] = new { played = true, is_favorite = false, in_watchlist = false, not_interested = false };
+				}
+
+				if (_resumeAt.TryGetValue(id, out var at))
+				{
+					card["position_seconds"] = at;
+					card["duration_seconds"] = 3000;
+					card["progress_updated_at"] = "2026-12-02T06:00:00.000Z";
+				}
+			}
+
 			return new(200, JsonSerializer.Serialize(new { id = Section, section_type = "continue_watching", title = "Continue Watching",
 				items = cards.Where(x => (_combined || (string)x["item_source"]! == (next ? "next_up" : "in_progress")) &&!_dropped.Contains(SeriesOf((string)x["content_id"]!))) }));
 		}
@@ -161,10 +181,15 @@ public sealed partial class SiloHomeHideTests : IDisposable
 	private async Task<HomeViewModel> Home()
 	{
 		var home = new HomeViewModel(_client, _socket, new GlobalCommands(Mock.Of<INavigationServiceCore>(), _client, Mock.Of<INavigationViewServiceCore>(), Mock.Of<Settings.ISettings>()),
-			_cache, Mock.Of<ILocalSettingsService>(), _clock);
-		await home.OnNavigatedTo(null!);
+			_cache, Mock.Of<ILocalSettingsService>(x => x.ReadSetting(Settings.SettingKeys.LeaveOutRewatching.Name, It.IsAny<bool>()) == _leaveOutRewatching), _clock);
+		// 1.23.3: on one thread, as the app's page is. Continue watching's and Next up's answers come from one read of Silo's, and each
+		// makes Next up from what Continue watching shows; on the pool's threads the two ran at once, and the one that read Continue
+		// watching before it was set could write its Next up last (a next episode of a show under way then stayed on Home)
+		await _ui.Run(() => home.OnNavigatedTo(null!));
 		return home;
 	}
+
+	private readonly UiThread _ui = new();
 
 	private static List<string?> Names(IEnumerable<BaseItemViewModel> items) => [.. items.Select(x => x.Dto.SeriesName ?? x.Dto.Name)];
 

@@ -111,4 +111,52 @@ public sealed partial class SiloHomeHideTests
 		Assert.Equal(0, home.DriveInUpNextCount); // Drive-in's sign may say "Nothing up next"
 		Assert.False(home.IsNextUpLoading);
 	}
+
+	// ---- 1.23.3, the review's M1: Settings' "Include shows I'm rewatching" and the next episodes ----
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task WithRewatchingOff_ANextEpisodeMarkedWatched_IsLeftOutOfNextUp_InEveryThemesList_AndOnItIsThere(bool combined)
+	{
+		// a show watched again: its next episode was watched before, so Silo marks the card watched. Settings: "Up next and Continue watching
+		// show the next episode of a show you're watching again". 1.12.3 kept that promise in Continue watching's filter; with the next
+		// episodes in Next up (always so in the separate mode) nothing read the switch
+		_combined = combined;
+		_watched.Add(Severance);
+
+		var on = await Home();
+		Assert.Equal(["Severance", "Breaking Bad"], Names(on.NextUpItems));
+
+		_leaveOutRewatching = true;
+		_clock.Advance(TimeSpan.FromHours(1)); // Home asked again, not shown from its saved page alone
+		var off = await Home();
+
+		Assert.Equal(["Breaking Bad"], Names(off.NextUpItems));
+		Assert.Equal(["The Twilight Zone", "Heat"], Names(off.ContinueItems));
+		Assert.Equal(1, off.DriveInUpNextCount);
+		Assert.Equal(["Breaking Bad"], Names(off.DriveInUpNext()));
+		Assert.Equal(["The Twilight Zone", "Heat", "Breaking Bad"], Names(off.UpNext.Items));
+		Assert.Equal(["Breaking Bad"], Names(off.NextUpSeeAllRequest().Items));
+		Assert.Equal(3, off.UpNextSeeAllRequest().Items.Count);
+	}
+
+	[Fact]
+	public async Task WithRewatchingOff_ANextUpOfWatchedEpisodesOnly_IsEmpty_AndTheOthersStayWhenNoneIsWatched()
+	{
+		_combined = true;
+		_leaveOutRewatching = true;
+		var none = await Home();
+		Assert.Equal(["The Twilight Zone", "Heat"], Names(none.ContinueItems));
+		Assert.Equal(["Severance", "Breaking Bad"], Names(none.NextUpItems)); // off takes out nothing that isn't marked watched
+
+		_watched.UnionWith([Severance, Breaking, ZoneNext]);
+		_clock.Advance(TimeSpan.FromHours(1));
+		var home = await Home();
+
+		Assert.Empty(home.NextUpItems);
+		Assert.False(home.HasNextUpItems);
+		Assert.Equal(0, home.DriveInUpNextCount);
+		Assert.Equal(["The Twilight Zone", "Heat"], Names(home.ContinueItems));
+	}
 }

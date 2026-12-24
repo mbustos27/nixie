@@ -433,7 +433,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	// progress in both)
 	private void ShowNextUp()
 	{
-		var items = ContinueWatchingRules.NextUpWithout(ContinueWatchingRules.NextUpWithoutPlays(_nextUpAnswer, _plays.Values), ContinueItems.Select(x => x.Dto));
+		var items = NextUpOf(_nextUpAnswer, ContinueItems.Select(x => x.Dto));
 		foreach (var dto in items)
 		{
 			HomeHides.Register(dto, this); // 1.12 (silo, B8): a Next up card's menu asks whose row it is on
@@ -444,6 +444,22 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			NextUpItems = [.. items.Select(BaseItemViewModel.FromDto)];
 		}
 		HasNextUpItems = NextUpItems.Count > 0;
+	}
+
+	/// <summary>
+	/// What Next up shows of a Next Up answer (the row's, or its See all's whole list): without the episodes just played to the end, nor a
+	/// show Continue watching has, one episode a show. 1.23.3: on a native Silo sign-in with Settings' "Include shows I'm rewatching" off,
+	/// without the next episodes marked watched either (a Jellyfin server is asked without them; Silo's rows come as they are).
+	/// </summary>
+	private IReadOnlyList<BaseItemDto> NextUpOf(IReadOnlyList<BaseItemDto> answer, IEnumerable<BaseItemDto> continueWatching)
+	{
+		var items = ContinueWatchingRules.NextUpWithoutPlays(answer, _plays.Values);
+		if (SilosNextEpisodes is not null)
+		{
+			items =ContinueWatchingRules.NextUpWithoutRewatches(items, includeRewatching: localSettings?.ReadSetting(Settings.SettingKeys.LeaveOutRewatching) is not true);
+		}
+
+		return ContinueWatchingRules.NextUpWithout(items, continueWatching);
 	}
 
 	// fluentfin-mpv: a section's flag follows its list, also when a refresh or a Retry replaces the list

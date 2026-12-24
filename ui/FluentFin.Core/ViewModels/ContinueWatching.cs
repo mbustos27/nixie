@@ -131,6 +131,15 @@ public static class ContinueWatchingRules
 	}
 
 	/// <summary>
+	/// 1.23.3: Next up as Settings' "Include shows I'm rewatching" has it on a native Silo sign-in. Off, a next episode marked watched (the
+	/// next one of a show being watched again) is left out: the switch says "Up next and Continue watching show the next episode of a show you're
+	/// watching again", so off, neither does. Silo is not asked without them (a Jellyfin server is: its Next Up is asked with or without
+	/// rewatching), so they are left out here. On, the list is the answer.
+	/// </summary>
+	public static IReadOnlyList<BaseItemDto> NextUpWithoutRewatches(IReadOnlyList<BaseItemDto> nextUp, bool includeRewatching) =>
+		includeRewatching || !nextUp.Any(x => x.UserData?.Played == true) ? nextUp : [.. nextUp.Where(x => x.UserData?.Played != true)];
+
+	/// <summary>
 	/// Next Up without what Continue Watching shows: a server older than Jellyfin 10.9 ignores <c>enableResumable=false</c> and
 	/// lists the episode in progress in both rows. sg-cw (the review of wip/continue-watching): one show once on Home. Next
 	/// Up asked with rewatching lists the episode after the one watched again too (QA servers: 12.4 put S1 E1 in Continue

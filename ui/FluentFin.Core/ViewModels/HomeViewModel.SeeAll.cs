@@ -61,9 +61,9 @@ public partial class HomeViewModel
 	private async Task<IReadOnlyList<BaseItemDto>?> NextUpRestAsync(IReadOnlyList<BaseItemDto> continueWatching, CancellationToken cancellationToken) =>
 		await JellyfinClient.GetNextUpAll(cancellationToken) is { } all ? NextUpShownOf(all, continueWatching) : null;
 
-	// as the row shows Next up (ShowNextUp): without the episodes just played to the end, nor a show Continue watching has; one episode a show
-	private IReadOnlyList<BaseItemDto> NextUpShownOf(IReadOnlyList<BaseItemDto> all, IReadOnlyList<BaseItemDto> continueWatching) =>
-		ContinueWatchingRules.NextUpWithout(ContinueWatchingRules.NextUpWithoutPlays(all, _plays.Values), continueWatching);
+	// as the row shows Next up (ShowNextUp, NextUpOf): without the episodes just played to the end, nor a show Continue watching has; one
+	// episode a show; 1.23.3: nor, on Silo with rewatching off, the next episodes marked watched
+	private IReadOnlyList<BaseItemDto> NextUpShownOf(IReadOnlyList<BaseItemDto> all, IReadOnlyList<BaseItemDto> continueWatching) => NextUpOf(all, continueWatching);
 
 	private async Task<IReadOnlyList<BaseItemViewModel>?> UpNextRestAsync(CancellationToken cancellationToken)
 	{
