@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.23.3 - 2026-12-24
+
+One fix for 1.23.2: Up next is no longer empty on Silo profiles that mix next episodes into Continue watching.
+
+- **Fixed**
+  - Up next was always empty on Silo profiles that mix next episodes into Continue watching. Home now shows those episodes in
+    Up next: Drive-in's sign no longer says "Nothing up next", and Classic gets its Up next row.
+  - On those profiles Continue watching keeps only what is part-way through, so in-progress titles that were cut at the row's
+    limit get their places back.
+  - "Include shows I'm rewatching" turned off now leaves the next episode of a show you're watching again out of Up next on
+    Silo, also on profiles with a separate Next Up row, where the switch was never read.
+- **Changed by this**
+  - This reverses what 1.12.3 did: Continue watching used to hold both kinds in one row, as Silo's own Home shows them.
+  - On such profiles Cinematic's and Editorial's Up next list runs in-progress first, then next episodes.
+  - "Hide after N days" applies to Continue watching only, not to next episodes, the same as on profiles with a separate
+    Next Up row.
+  - On a profile with many next episodes, opening Home can make up to five more requests to the server than before. The
+    number is bounded, and Nixie's hourly limit on requests stops them.
+
+**Not checked:** a real Silo server: this was verified against a test Silo profile only. Hiding a next episode sends the same
+request as 1.23.2.
+
 ## 1.23.2 - 2026-12-23
 
 Fixes for 1.23.1: an episode resumed or moved into its credits no longer jumps to the next one, Nixie now hears the PC going to
