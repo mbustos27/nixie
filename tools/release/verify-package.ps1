@@ -121,6 +121,11 @@ $exe = Join-Path $app 'Nixie.exe'
 $top = @(Get-ChildItem $pkg -Force | ForEach-Object { $_.Name } | Sort-Object)
 Check 'the folder''s top holds only Nixie.exe (the launcher), README.txt, LICENSE, THIRD-PARTY-NOTICES.txt and app\' (($top -join ',') -eq 'app,LICENSE,Nixie.exe,README.txt,THIRD-PARTY-NOTICES.txt') ($top -join ', ')
 Check 'unzipped: one folder with the launcher, and app\ with Nixie.exe, the bundled backend and libmpv' ((Test-Path $launcherExe) -and (Test-Path $exe) -and (Test-Path (Join-Path $app 'backend\fluentfin-mpv-backend.exe')) -and (Test-Path (Join-Path $app 'libmpv\libmpv-2.dll'))) $pkg
+# 1.23.4 (native memory): Windows picks the process's heap from the manifest inside the exe, at start. With the older heap
+# the app's own heap grew with every page and play (it kept what was freed); the segment heap stayed level
+$appExeText = if (Test-Path $exe) { [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe)) } else { '' }
+Check 'app\Nixie.exe asks Windows for the segment heap (the manifest inside it)' ($appExeText -match '<heapType\s[^>]*WindowsSettings"\s*>\s*SegmentHeap\s*</heapType>') 'heapType SegmentHeap in the exe''s manifest'
+$appExeText = $null
 $languageDirs = @(Get-ChildItem $app -Directory | Where-Object { $_.Name -match '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$' -and $_.Name -notmatch '^en(-|$)' })
 # Properties > Details on every program the package ships: company, product, description and copyright filled in, the product
 # name Nixie (the installer's Apps entry says the same), and no empty field that would look unfinished

@@ -10,6 +10,10 @@
     <windowsSettings>
       <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/PM</dpiAware>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+      <!-- Nixie 1.23.4 (native memory): Windows' segment heap, read from here when the process starts (Windows 10 2004 and
+           later). The older heap kept what was freed: the app's own heap grew with every page opened and every play while
+           the bytes in use stayed level. ProcessHeapTests and verify-package.ps1 keep this line here. -->
+      <heapType xmlns="http://schemas.microsoft.com/SMI/2020/WindowsSettings">SegmentHeap</heapType>
     </windowsSettings>
   </application>
 </assembly>
