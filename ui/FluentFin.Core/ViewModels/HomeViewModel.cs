@@ -456,7 +456,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		var items = ContinueWatchingRules.NextUpWithoutPlays(answer, _plays.Values);
 		if (SilosNextEpisodes is not null)
 		{
-			items =ContinueWatchingRules.NextUpWithoutRewatches(items, includeRewatching: localSettings?.ReadSetting(Settings.SettingKeys.LeaveOutRewatching) is not true);
+			items = ContinueWatchingRules.NextUpWithoutRewatches(items, includeRewatching: localSettings?.ReadSetting(Settings.SettingKeys.LeaveOutRewatching) is not true);
 		}
 
 		return ContinueWatchingRules.NextUpWithout(items, continueWatching);

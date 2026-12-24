@@ -20,7 +20,7 @@ One fix for 1.23.2: Up next is no longer empty on Silo profiles that mix next ep
   - On a profile with many next episodes, opening Home can make up to five more requests to the server than before. The
     number is bounded, and Nixie's hourly limit on requests stops them.
 
-**Not checked:** a real Silo server: this was verified against a test Silo profile only. Hiding a next episode sends the same
+**Not checked:** a real Silo server: this was verified against a simulated Silo server only. Hiding a next episode sends the same
 request as 1.23.2.
 
 ## 1.23.2 - 2026-12-23
