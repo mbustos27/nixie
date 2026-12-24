@@ -884,13 +884,6 @@ _QUOTED_VALUE = (
 #: patterns' own; the bare ones took the backslash alone and left the value).
 _NOT_QUOTED = r'(?!\\*["\'])'
 
-#: Between a key and its quoted value: `:` or `=`. A quote that follows `=`
-#: at once and has whitespace or the line's end after it opens no value: it
-#: closes a quote around the whole (`"GET /x?api_key=" 200 in 35 ms`, an
-#: empty parameter at the end of a quoted address), and what follows it on
-#: the line (a status, a time) is nobody's secret.
-_SEP = r'(?:\s*:\s*|\s+=\s*|=\s+|=(?!\\*["\'](?:\s|\Z)))'
-
 
 def _quoted_value(match):
     return match.group("ev") if match.group("bs") else match.group("v")
@@ -924,7 +917,7 @@ _PATTERNS = (
     # ('X-Emby-Token': 'x'), with escaped quotes inside the value allowed.
     (re.compile(r'(?i)(["\']?(?:access_?token|x-emby-token|'
                 r'x-mediabrowser-token|api_?key|(?:x-emby-)?authorization)'
-                r'\\*["\']?' + _SEP + r')' + _QUOTED_VALUE),
+                r'\\*["\']?\s*[:=]\s*)' + _QUOTED_VALUE),
      lambda m: _quoted(m, _REDACTED)),
     # Header lines: `Authorization: MediaBrowser ...`, `X-Emby-Token: x`.
     (re.compile(r'(?im)\b((?:x-emby-)?authorization\s*:\s*)[^\r\n]+'),
@@ -947,7 +940,7 @@ _PATTERNS = (
      lambda m: "%s=%s" % (m.group(1), _REDACTED)),
     (re.compile(r'(?i)(["\']?(?:(?<![\w-])st|(?<![\w-])sig|signature|'
                 r'(?<![\w-])token|refresh_?token|x-profile-token)'
-                r'\\*["\']?' + _SEP + r')' + _QUOTED_VALUE),
+                r'\\*["\']?\s*[:=]\s*)' + _QUOTED_VALUE),
      lambda m: _quoted(m, _REDACTED)),
     (re.compile(r'(?i)\b(x-profile-token\s*:\s*)[^\s,;"\']+'),
      lambda m: m.group(1) + _REDACTED),
@@ -962,7 +955,7 @@ _PATTERNS = (
     (re.compile(r'(?i)\b(play_?session_?id=)' + _NOT_QUOTED
                 + r'([^&\s"\'<>,;]+)'),
      lambda m: m.group(1) + play_for_log(m.group(2))),
-    (re.compile(r'(?i)(["\']?\bplay_?session_?id\\*["\']?' + _SEP + r')'
+    (re.compile(r'(?i)(["\']?\bplay_?session_?id\\*["\']?\s*[:=]\s*)'
                 + _QUOTED_VALUE),
      lambda m: _quoted(m, play_for_log(_quoted_value(m)))),
     (re.compile(r'(?i)(/api/v2/(?:stream|playback/transcode|playback)/)'

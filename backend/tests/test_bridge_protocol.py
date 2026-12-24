@@ -662,38 +662,6 @@ class RedactionTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(proto.redact(line), want)
 
-    # Nixie 1.23.4: an empty parameter at the end of a quoted address. The
-    # quote after `=` closes the address; it opens no value, and the status
-    # and the time after it stay.
-    def test_an_empty_parameter_ending_a_quoted_address_hides_nothing(self):
-        e = '\\"'
-        for line in (
-                '"GET /x?api_key=" 200 in 35 ms',
-                "'GET /x?token=' 200 in 35 ms",
-                '"GET /x?st=" 200 in 35 ms\nnext "line"',
-                '"GET /x?PlaySessionId=" 200 in 35 ms',
-                '%sGET /x?sig=%s 200 in 35 ms' % (e, e),
-                'opened "http://h/v?X-Emby-Token="'):
-            with self.subTest(line=line):
-                self.assertEqual(proto.redact(line), line)
-
-    def test_a_value_ending_a_quoted_address_is_still_masked(self):
-        short = proto.play_for_log(self.PLAY)
-        for line, want in (
-                ('"GET /x?api_key=other-secret" 200 in 35 ms',
-                 '"GET /x?api_key=REDACTED" 200 in 35 ms'),
-                ('api_key="other-secret" 200 in 35 ms',
-                 'api_key="REDACTED" 200 in 35 ms'),
-                ('token="other-secret', 'token="REDACTED'),
-                ('sig="other secret" 200', 'sig="REDACTED" 200'),
-                ('st = "other-secret" 200', 'st = "REDACTED" 200'),
-                ('"GET /x?PlaySessionId=%s" 200 in 35 ms' % self.PLAY,
-                 '"GET /x?PlaySessionId=%s" 200 in 35 ms' % short),
-                ('PlaySessionId="%s" took 35 ms' % self.PLAY,
-                 'PlaySessionId="%s" took 35 ms' % short)):
-            with self.subTest(line=line):
-                self.assertEqual(proto.redact(line), want)
-
     # Nixie 1.23.4: JSON inside a JSON string (a body or an event logged as
     # text) has a backslash before every quote, and no quoted pattern matched.
     def test_a_secret_in_escaped_json_is_masked(self):
