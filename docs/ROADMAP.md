@@ -1,5 +1,31 @@
 # Nixie roadmap
 
+Updated 2026-12-24, 3:15 PM PT: **1.23.3 is the latest release; 1.23.4 is being published** (built on GitHub from f1d75c3c, scanned, its publish run in progress). Five desktop releases since the entry below, and a sixth on its way: 1.22.0, then 1.23.0 to 1.23.4. Each passed an independent review, the full tests, a hash check and a Defender scan before it went out.
+
+- **1.22.0 (12-22, 12:20 PM PT):** better Collections, easier subtitles, safer sign-in away from home.
+- **1.23.0 (12-23, 3:54 AM PT):** friends you can see online, Watch together in one click, a tidier Settings, less memory used.
+- **1.23.1 (12-23, 11:05 AM PT):** Play starts without freezing the window, Drive-in has an Up next board in the player, Play on a show starts the episode that is really next, and the player no longer passes the sign-in on when a server redirects a video. Back keeps the keyboard where it was.
+- **1.23.2 (12-23, 3:49 PM PT):** an episode resumed in its credits no longer jumps to the next one; Nixie hears the PC going to sleep and waking (it never did before); the log no longer holds play ids.
+- **1.23.3 (12-24, 2:22 AM PT):** Up next is no longer empty on Silo profiles that mix next episodes into Continue watching (the owner: "why is up next always empty", then "do what's recommended"). Next episodes go to Up next; Continue watching keeps what is part-way through. This reverses 1.12.3's "match Silo".
+- **1.23.4 (12-24, being published):** the friend inbox comes back after sleep in more cases; Home on Silo says "Some of Home couldn't be loaded" again when one row fails; logs mask tokens and play ids in cut-off lines, escaped JSON and nested quotes.
+
+**Next, 1.23.5 (assembled, not built):** memory. Measured cause: Windows' default heap kept memory Nixie had already freed; nothing was leaking. One manifest line asks for the newer heap: no growth with each page opened, and about 100 to 200 MB less held after an evening of plays.
+
+- **Held until:** long 4K plays pass on the real package. Hardware-decoded video has never run on this heap; if it cannot be tested off-screen, the owner plays one 4K HDR film first.
+- **The way back:** 1.23.4 stays on the releases page.
+
+**Nixie for TV: two branches finished and reviewed, not merged, nothing run on a TV.** No TV release matches desktop 1.23.x yet.
+
+- **Up next on Silo** (`wip/tv-silo-upnext`): the same split as desktop 1.23.3, the rewatching switch, at most one more page read for Home and the launcher.
+- **From an episode to its season and show** (`wip/tv-episode-trail`; the owner, 12-24: "tv needs better ways to get to the season from an episode and subsequently the whole show"): a trail on the episode page, Show › Season › Episode, each one press; "Go to Season 2" and "Go to show" in the card menu on Home and See all. The season is 2 presses away (no way before), the show 3 (4 to 5 before). The season opens with that episode focused.
+- **Owed before a TV release:** the on-screen checks in three themes (the new trail check has never run), the version and changelog, the owner's signing, and the owner's "TV is free".
+
+**Never checked by anyone:** a real sleep and wake (the sleep code runs on real PCs since 1.23.2); a real Silo server for 1.23.3's Up next; Watch together between two real PCs; a real server for 1.23.1's redirect fix; the full basics gate on 1.23.x.
+
+**Queue (small):** a show page and a season page have no return-path check; five timing-sensitive tests fail now and then under load (each passes alone); the two logs still disagree on a few rare line shapes; the log masking knows no key named "password" (no line that logs one was found); up to five more requests for Home on a Silo profile with very many next episodes; a screen reader raises handle counts per page (a lead, not measured further); Pillow's `ImageMath` alert on GitHub (not used by Nixie, no fixed version yet).
+
+**Open owner calls (none blocking):** drop "(Beta)" on Watch together; whether Join starts playback or opens the page; a Friends group in Settings; the 250 ms play-start limit; Up next's name and thumbnail in the other themes.
+
 Updated 2026-12-22, 9:51 AM PT: **1.21.1 is released** (9:51 AM PT, tag v1.21.1, built on GitHub from 48632b89): fixes only, plus the scrolling track lists, the sign-in redirect check and Friends' age limit.
 
 - **1.22, built and tested, not released:** stronger Collections (series found by title, This week repeats less, posters retried), subtitles on by language with C, one name for Subtitle timing, Silo asks for a profile's PIN again, ask first before a sign-in goes to an unencrypted home address on another network, accessibility names. Left for 1.22.1: 20 small things.
