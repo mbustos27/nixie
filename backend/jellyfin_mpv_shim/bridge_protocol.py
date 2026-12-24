@@ -857,21 +857,49 @@ def _ffmpeg_header(match):
 # end fluentfin-mpv (devlogs)
 
 # fluentfin-mpv (Nixie 1.23.4): a secret key's quoted value, after the key
-# (group 1): the quote (2), the value (3) and its end (4). The value ends at
-# its closing quote, or, where its line has none (a line cut short, a text
-# that ends inside the value), at the end of that line: a quote that was
-# never closed used to match nothing, and the value stayed in the log. It
-# never runs past its line, and a backslash that ends the line or the text
-# (nothing after it to escape) ends the value too.
-_QUOTED_VALUE = (r'(["\'])((?:\\[^\r\n]|(?!\2)[^\\\r\n])*)'
-                 r'(\2|\\?(?=[\r\n]|\Z))')
+# (group 1): its quote, the value and its end. The value ends at its closing
+# quote, or, where its line has none (a line cut short, a text that ends
+# inside the value), at the end of that line: a quote that was never closed
+# used to match nothing, and the value stayed in the log. It never runs past
+# its line, and a backslash that ends the line or the text (nothing after it
+# to escape) ends the value too.
+#
+# JSON inside a JSON string (`{\"token\": \"abc\"}`: a body or an event
+# logged as text) has backslashes before every quote (`bs`), and matched
+# nothing either. Such a value ends at the same backslashes and quote that
+# opened it, where no further backslash stands before them (a quote inside
+# the value has more), or at the end of its line. Each character is looked at
+# once: a long line of backslashes costs its length.
+_QUOTED_VALUE = (
+    r'(?P<bs>\\+)?(?P<q>["\'])'
+    r'(?(bs)'
+    r'(?P<ev>(?:(?!(?<!\\)(?P=bs)(?P=q))[^\r\n])*)'
+    r'(?P<eend>(?P=bs)(?P=q)|(?=[\r\n]|\Z))'
+    r'|'
+    r'(?P<v>(?:\\[^\r\n]|(?!(?P=q))[^\\\r\n])*)'
+    r'(?P<end>(?P=q)|\\?(?=[\r\n]|\Z))'
+    r')')
+
+#: After a bare `key=`: not a quoted value, plain or escaped (the quoted
+#: patterns' own; the bare ones took the backslash alone and left the value).
+_NOT_QUOTED = r'(?!\\*["\'])'
+
+
+def _quoted_value(match):
+    return match.group("ev") if match.group("bs") else match.group("v")
 
 
 def _quoted(match, value):
     """The key and its quote with `value` in the value's place; the closing
     quote only where there was one."""
-    closed = match.group(2) if match.group(4) == match.group(2) else ""
-    return "%s%s%s%s" % (match.group(1), match.group(2), value, closed)
+    quote = match.group("q")
+    if match.group("bs"):
+        opened = match.group("bs") + quote
+        closed = match.group("eend")
+    else:
+        opened = quote
+        closed = quote if match.group("end") == quote else ""
+    return "%s%s%s%s" % (match.group(1), opened, value, closed)
 # end fluentfin-mpv (Nixie 1.23.4)
 
 
@@ -882,7 +910,7 @@ _PATTERNS = (
     # ('X-Emby-Token': 'x'), with escaped quotes inside the value allowed.
     (re.compile(r'(?i)(["\']?(?:access_?token|x-emby-token|'
                 r'x-mediabrowser-token|api_?key|(?:x-emby-)?authorization)'
-                r'["\']?\s*[:=]\s*)' + _QUOTED_VALUE),
+                r'\\*["\']?\s*[:=]\s*)' + _QUOTED_VALUE),
      lambda m: _quoted(m, _REDACTED)),
     # Header lines: `Authorization: MediaBrowser ...`, `X-Emby-Token: x`.
     (re.compile(r'(?im)\b((?:x-emby-)?authorization\s*:\s*)[^\r\n]+'),
@@ -892,7 +920,7 @@ _PATTERNS = (
      lambda m: m.group(1) + _REDACTED),
     # Query strings and bare key=value: api_key=, ApiKey=, X-Emby-Token=.
     (re.compile(r'(?i)\b(api_?key|x-emby-token|x-mediabrowser-token|'
-                r'access_?token)=([^&\s"\'<>,;]+)'),
+                r'access_?token)=' + _NOT_QUOTED + r'([^&\s"\'<>,;]+)'),
      lambda m: "%s=%s" % (m.group(1), _REDACTED)),
     # The MediaBrowser scheme's own spelling, plain and escaped.
     (re.compile(r'Token=\\"[^"\\]*\\"'), lambda m: 'Token=\\"%s\\"' % _REDACTED),
@@ -904,11 +932,11 @@ _PATTERNS = (
     # profile's PIN proof (`X-Profile-Token`) and any Bearer value. The short
     # keys need a word boundary before them, so `last=` or `first=` stay.
     (re.compile(r'(?i)(?<![\w-])(st|sig|signature|token|refresh_?token|'
-                r'x-profile-token)=([^&\s"\'<>,;]+)'),
+                r'x-profile-token)=' + _NOT_QUOTED + r'([^&\s"\'<>,;]+)'),
      lambda m: "%s=%s" % (m.group(1), _REDACTED)),
     (re.compile(r'(?i)(["\']?(?:(?<![\w-])st|(?<![\w-])sig|signature|'
                 r'(?<![\w-])token|refresh_?token|x-profile-token)'
-                r'["\']?\s*[:=]\s*)' + _QUOTED_VALUE),
+                r'\\*["\']?\s*[:=]\s*)' + _QUOTED_VALUE),
      lambda m: _quoted(m, _REDACTED)),
     (re.compile(r'(?i)\b(x-profile-token\s*:\s*)[^\s,;"\']+'),
      lambda m: m.group(1) + _REDACTED),
@@ -920,10 +948,12 @@ _PATTERNS = (
     # the play lasts (a Silo server takes it alone for that play's video),
     # and a log is sent to people. In a query, as a quoted key's value, and
     # where Silo carries it in the path.
-    (re.compile(r'(?i)\b(play_?session_?id=)([^&\s"\'<>,;]+)'),
+    (re.compile(r'(?i)\b(play_?session_?id=)' + _NOT_QUOTED
+                + r'([^&\s"\'<>,;]+)'),
      lambda m: m.group(1) + play_for_log(m.group(2))),
-    (re.compile(r'(?i)(["\']play_?session_?id["\']\s*:\s*)' + _QUOTED_VALUE),
-     lambda m: _quoted(m, play_for_log(m.group(3)))),
+    (re.compile(r'(?i)(["\']?\bplay_?session_?id\\*["\']?\s*[:=]\s*)'
+                + _QUOTED_VALUE),
+     lambda m: _quoted(m, play_for_log(_quoted_value(m)))),
     (re.compile(r'(?i)(/api/v2/(?:stream|playback/transcode|playback)/)'
                 r'([^/?#&\s"\'<>,;)\]]+)'),
      lambda m: m.group(1) + (m.group(2) if m.group(2).lower()

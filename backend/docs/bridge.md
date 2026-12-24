@@ -472,7 +472,8 @@ builds the client:
   - a quoted value (`_QUOTED_VALUE`: tokens, Silo's keys, a play's id) ends
     at its closing quote, or at the end of its line when the quote is never
     closed (a line cut short): masked either way, and never past its line
-    (Nixie 1.23.4).
+    (Nixie 1.23.4). Inside escaped JSON (`{\"token\": \"x\"}`) too: the
+    backslashes before the opening quote are the ones that close it.
 
 Tests: `tests/test_bridge_silo.py` (no `player` import). Its
 `CoverageTest` scans the shim for `client.jellyfin.<name>(` calls that

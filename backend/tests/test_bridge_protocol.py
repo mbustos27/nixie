@@ -625,6 +625,94 @@ class RedactionTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(proto.redact(line), want)
 
+    # Nixie 1.23.4: JSON inside a JSON string (a body or an event logged as
+    # text) has a backslash before every quote, and no quoted pattern matched.
+    def test_a_secret_in_escaped_json_is_masked(self):
+        e = '\\"'
+        for line, want in (
+                ('body: "{%stoken%s: %sother-secret%s, %sname%s: %skept%s}"'
+                 % ((e,) * 8),
+                 'body: "{%stoken%s: %sREDACTED%s, %sname%s: %skept%s}"'
+                 % ((e,) * 8)),
+                ('{%sst%s:%sother-secret%s,%sn%s:1}' % ((e,) * 6),
+                 '{%sst%s:%sREDACTED%s,%sn%s:1}' % ((e,) * 6)),
+                ('{%ssig%s: %sother-secret%s}' % ((e,) * 4),
+                 '{%ssig%s: %sREDACTED%s}' % ((e,) * 4)),
+                ('{%saccessToken%s: %sother-secret%s}' % ((e,) * 4),
+                 '{%saccessToken%s: %sREDACTED%s}' % ((e,) * 4)),
+                ('{%sX-Emby-Token%s: %sother-secret%s}' % ((e,) * 4),
+                 '{%sX-Emby-Token%s: %sREDACTED%s}' % ((e,) * 4)),
+                ('{%srefresh_token%s: %sother-secret%s}' % ((e,) * 4),
+                 '{%srefresh_token%s: %sREDACTED%s}' % ((e,) * 4)),
+                # a bare key and an escaped quoted value
+                ('token=%sother-secret%s&x=1' % (e, e),
+                 'token=%sREDACTED%s&x=1' % (e, e)),
+                ('api_key=%sother-secret%s' % (e, e),
+                 'api_key=%sREDACTED%s' % (e, e)),
+                # escaped twice (a string in a string in a string)
+                ('{\\\\\\"token\\\\\\": \\\\\\"other-secret\\\\\\"}',
+                 '{\\\\\\"token\\\\\\": \\\\\\"REDACTED\\\\\\"}'),
+                # a quote inside the value has more backslashes: not its end
+                ('{%stoken%s: %sother\\\\\\"secret%s, %sn%s: 1}' % ((e,) * 6),
+                 '{%stoken%s: %sREDACTED%s, %sn%s: 1}' % ((e,) * 6)),
+                # cut short: to the line's end, the next line kept
+                ('{%stoken%s: %sother-secret\nnext "line"' % ((e,) * 3),
+                 '{%stoken%s: %sREDACTED\nnext "line"' % ((e,) * 3)),
+                ('{%stoken%s: %sother-secret\\' % ((e,) * 3),
+                 '{%stoken%s: %sREDACTED' % ((e,) * 3))):
+            with self.subTest(line=line):
+                logged = proto.redact(line)
+                self.assertClean(logged)
+                self.assertEqual(logged, want)
+                self.assertEqual(proto.redact(logged), logged)
+
+    def test_a_plays_id_in_escaped_json_is_its_short_name(self):
+        e = '\\"'
+        short = proto.play_for_log(self.PLAY)
+        for line in ('{%splaySessionId%s: %s{id}%s, %sn%s: 1}' % ((e,) * 6),
+                     "{\\'PlaySessionId\\': \\'{id}\\'}",
+                     '{%splay_session_id%s:%s{id}%s}' % ((e,) * 4),
+                     'playSessionId=%s{id}%s' % (e, e),
+                     'PlaySessionId="{id}"'):
+            with self.subTest(line=line):
+                logged = proto.redact(line.replace("{id}", self.PLAY))
+                self.assertNotIn(self.PLAY, logged)
+                self.assertEqual(logged, line.replace("{id}", short))
+                self.assertEqual(proto.redact(logged), logged)
+
+    def test_escaped_json_with_no_secret_stays_as_it_is(self):
+        e = '\\"'
+        for line in ('{%sname%s: %skept%s, %sitemId%s: %sabc%s}' % ((e,) * 8),
+                     '{%slast%s: %sx%s, %shost%s: %sy%s}' % ((e,) * 8),
+                     'path C:\\\\dir\\\\"file" and a "quoted" word',
+                     'Playing item 1234 (token bucket full, st and sig)',
+                     'GET /Items?list=1&host=jf&first=2&test=3'):
+            with self.subTest(line=line):
+                self.assertEqual(proto.redact(line), line)
+
+    def test_a_long_hostile_line_costs_its_length(self):
+        import time
+        n = 20000
+        e = '\\"'
+        lines = (
+            # backslashes with no quote after a key, many times over
+            ('token: ' + '\\' * 200 + ' ') * (n // 200),
+            # an escaped value that never closes, of backslashes
+            '{%stoken%s: %s' % (e, e, e) + '\\' * n,
+            # many backslashes before the opening quote, and as many inside
+            'token: ' + '\\' * n + '"' + '\\' * n,
+            ('a' + '\\' * 99) * (n // 100) + '"',
+            # escaped openers that never close, one after another
+            ('{%stoken%s: %sx ' % (e, e, e)) * (n // 20),
+            ('playSessionId=' + '\\' * 100 + ' ') * (n // 100),
+            ('{%sst%s:%s' % (e, e, e) + '\\\\\\"') * (n // 10),
+        )
+        began = time.monotonic()
+        for line in lines:
+            for text in (line, line + "\n" + line):
+                proto.redact(text)
+        self.assertLess(time.monotonic() - began, 2.0)
+
     def test_whole_authorization_value_goes(self):
         """BRIDGE.md: Authorization *values* -- the device and client are
         not secret, but the line is one value and goes as one."""
