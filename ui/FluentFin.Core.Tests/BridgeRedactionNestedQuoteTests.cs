@@ -36,4 +36,17 @@ public sealed class BridgeRedactionNestedQuoteTests
 		"Setting option 'http-header-fields' = [Authorization: ***]")]
 	[InlineData("Set property: http-header-fields=[\"Authorization: MediaBrowser Token=\\\"" + Secret + "\\\"\"] -> 1", "Set property: http-header-fields=[Authorization: ***]")]
 	public void AHeaderAndMpvsHeaderFields_AreMaskedAsBefore(string line, string expected) => Assert.Equal(expected, BridgeRedaction.Redact(line));
+
+	// a decision (1.23.4): a quote right after a bare key= always opens a value, also with a space after it. A value may begin with a
+	// space, and masking never trades a possible leak for a tidier line (an empty parameter ending a quoted address loses the rest of its line)
+	[Theory]
+	[InlineData("token=\" " + Secret + "\"", "token=\"***\"")]
+	[InlineData("Token=\" " + Secret + "\" 200", "Token=\"***\" 200")]
+	[InlineData("api_key=\" other " + Secret + "\" 200", "api_key=\"***\" 200")]
+	[InlineData("sig=' other " + Secret, "sig='***")]
+	public void AQuotedValueThatBeginsWithASpace_IsMasked(string line, string expected) => Assert.Equal(expected, BridgeRedaction.Redact(line));
+
+	[Fact]
+	public void APlaysIdThatBeginsWithASpace_IsNotInTheLog() =>
+		Assert.DoesNotContain("4f1c0ffee9d84b5a9c3b2a1d0e9f8a7b", BridgeRedaction.Redact("PlaySessionId=\" 4f1c0ffee9d84b5a9c3b2a1d0e9f8a7b\""), StringComparison.Ordinal);
 }

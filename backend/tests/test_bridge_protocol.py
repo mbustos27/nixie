@@ -662,6 +662,24 @@ class RedactionTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(proto.redact(line), want)
 
+    # Nixie 1.23.4, a decision: a quote right after a bare `key=` always
+    # opens a value, also with a space after it. A value may begin with a
+    # space, and masking never trades a possible leak for a tidier line (an
+    # empty parameter ending a quoted address loses the rest of its line).
+    def test_a_quoted_value_that_begins_with_a_space_is_masked(self):
+        for line, want in (
+                ('token=" other-secret"', 'token="REDACTED"'),
+                ('Token=" other-secret" 200', 'Token="REDACTED" 200'),
+                ('api_key=" other secret" 200', 'api_key="REDACTED" 200'),
+                ("sig=' other secret", "sig='REDACTED"),
+                ('PlaySessionId=" %s"' % self.PLAY, None)):
+            with self.subTest(line=line):
+                logged = proto.redact(line)
+                self.assertClean(logged)
+                self.assertNotIn(self.PLAY, logged)
+                if want is not None:
+                    self.assertEqual(logged, want)
+
     # Nixie 1.23.4: JSON inside a JSON string (a body or an event logged as
     # text) has a backslash before every quote, and no quoted pattern matched.
     def test_a_secret_in_escaped_json_is_masked(self):
