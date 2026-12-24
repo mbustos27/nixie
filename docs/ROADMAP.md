@@ -1,13 +1,13 @@
 # Nixie roadmap
 
-Updated 2026-12-24, 3:15 PM PT: **1.23.3 is the latest release; 1.23.4 is being published** (built on GitHub from f1d75c3c, scanned, its publish run in progress). Five desktop releases since the entry below, and a sixth on its way: 1.22.0, then 1.23.0 to 1.23.4. Each passed an independent review, the full tests, a hash check and a Defender scan before it went out.
+Updated 2026-12-24, 3:16 PM PT: **1.23.4 is released** (3:16 PM PT, tag v1.23.4, built on GitHub from f1d75c3c). Six desktop releases since the entry below: 1.22.0, then 1.23.0 to 1.23.4. Each passed an independent review, the full tests, a hash check and a Defender scan before it went out.
 
 - **1.22.0 (12-22, 12:20 PM PT):** better Collections, easier subtitles, safer sign-in away from home.
 - **1.23.0 (12-23, 3:54 AM PT):** friends you can see online, Watch together in one click, a tidier Settings, less memory used.
 - **1.23.1 (12-23, 11:05 AM PT):** Play starts without freezing the window, Drive-in has an Up next board in the player, Play on a show starts the episode that is really next, and the player no longer passes the sign-in on when a server redirects a video. Back keeps the keyboard where it was.
 - **1.23.2 (12-23, 3:49 PM PT):** an episode resumed in its credits no longer jumps to the next one; Nixie hears the PC going to sleep and waking (it never did before); the log no longer holds play ids.
 - **1.23.3 (12-24, 2:22 AM PT):** Up next is no longer empty on Silo profiles that mix next episodes into Continue watching (the owner: "why is up next always empty", then "do what's recommended"). Next episodes go to Up next; Continue watching keeps what is part-way through. This reverses 1.12.3's "match Silo".
-- **1.23.4 (12-24, being published):** the friend inbox comes back after sleep in more cases; Home on Silo says "Some of Home couldn't be loaded" again when one row fails; logs mask tokens and play ids in cut-off lines, escaped JSON and nested quotes.
+- **1.23.4 (12-24, 3:16 PM PT):** the friend inbox comes back after sleep in more cases; Home on Silo says "Some of Home couldn't be loaded" again when one row fails; logs mask tokens and play ids in cut-off lines, escaped JSON and nested quotes.
 
 **Next, 1.23.5 (assembled, not built):** memory. Measured cause: Windows' default heap kept memory Nixie had already freed; nothing was leaking. One manifest line asks for the newer heap: no growth with each page opened, and about 100 to 200 MB less held after an evening of plays.
 
