@@ -610,7 +610,14 @@ public sealed class WatchFlow : IDisposable
 	/// Nixie 1.23.2: the place in that order is taken here, on the caller's thread, before this returns, and the work runs on other threads
 	/// whatever the caller's is (nothing of it on a window's thread, which could be waiting for it).
 	/// </summary>
-	public Task PowerAsync(bool sleeps)
+	public Task PowerAsync(bool sleeps) => PowerAsync(sleeps, ofGuard: null);
+
+	/// <param name="ofGuard">
+	/// Nixie 1.23.4: the wake guard's own "it is back" carries the number of the sleep it watched, and does nothing when its turn comes after a
+	/// newer word's. The guard looked at that number before it asked, and a word that the PC goes to sleep again could take its place between
+	/// the look and the asking: the old guard then lifted the new sleep's hold and ended the new sleep's guard.
+	/// </param>
+	private Task PowerAsync(bool sleeps, int? ofGuard)
 	{
 		lock (_lock)
 		{
@@ -627,6 +634,11 @@ public sealed class WatchFlow : IDisposable
 				int guard;
 				lock (_lock)
 				{
+					if (ofGuard is { } watched && watched != _sleepNo)
+					{
+						return; // a newer word came first: that sleep is not this guard's to end
+					}
+
 					guard = ++_sleepNo; // a guard that still watches an earlier sleep ends: this call is newer
 				}
 
@@ -642,10 +654,18 @@ public sealed class WatchFlow : IDisposable
 					await _inbox.FlushAsync(SleepWithin, told).ConfigureAwait(false);
 				}
 
-				await _inbox.Hold(FriendInbox.Sleep, sleeps).ConfigureAwait(false);
-				if (sleeps)
+				try
 				{
-					Guarding = WakeGuard(guard);
+					await _inbox.Hold(FriendInbox.Sleep, sleeps).ConfigureAwait(false);
+				}
+				finally
+				{
+					// Nixie 1.23.4: also when the hold threw. It is placed before anything of it can throw (a listener of the inbox's, say), and a
+					// hold with no guard lasts until Nixie is restarted if nobody says the PC is back.
+					if (sleeps)
+					{
+						Guarding = WakeGuard(guard);
+					}
 				}
 			}
 			catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -712,7 +732,7 @@ public sealed class WatchFlow : IDisposable
 				last = now;
 			}
 
-			await PowerAsync(sleeps: false).ConfigureAwait(false);
+			await PowerAsync(sleeps: false, ofGuard: no).ConfigureAwait(false);
 		}
 		catch (Exception ex) when (ex is not OutOfMemoryException)
 		{

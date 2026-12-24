@@ -426,6 +426,8 @@ public sealed class SocialMergeTests : IDisposable
 		{
 			flow.WallClock = () =>
 			{
+				var read = Interlocked.Increment(ref _asked);
+				Asked?.Invoke(read); // outside the lock: what it does may read the clock itself
 				lock (_waits)
 				{
 					return _wall;
@@ -453,6 +455,11 @@ public sealed class SocialMergeTests : IDisposable
 				}
 			}
 		}
+
+		private int _asked;
+
+		/// <summary>Called as the wall clock is read, with which read it is (from 1), before the read gets its time.</summary>
+		public Action<int>? Asked { get; set; }
 
 		/// <summary>The wall clock moves by <paramref name="passed"/>, and the wait numbered <paramref name="wait"/> (from 0) ends.</summary>
 		public void Pass(TimeSpan passed, int wait)
@@ -544,6 +551,106 @@ public sealed class SocialMergeTests : IDisposable
 
 		await sams.Flow.PowerAsync(sleeps: false);
 		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+	}
+
+	private static bool HeldForSleep(FriendInbox inbox)
+	{
+		var holds = (HashSet<string>)typeof(FriendInbox).GetField("_holds", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(inbox)!;
+		var gate = (Lock)typeof(FriendInbox).GetField("_lock", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(inbox)!;
+		lock (gate)
+		{
+			return holds.Contains(FriendInbox.Sleep);
+		}
+	}
+
+	/// <summary>
+	/// 1.23.4: the hold for sleep is placed and then something of it throws (here a listener of the inbox's, as its connection stops). The guard
+	/// was started only after a hold that returned, so this hold had none: with no word that the PC is back, the inbox stayed off until Nixie
+	/// was restarted. The guard starts either way, and its late look connects again.
+	/// </summary>
+	[Fact]
+	public async Task Standby_whose_hold_threw_still_has_its_guard_and_connects_again_once_it_has_slept()
+	{
+		var (sam, _) = await _w.Friends();
+		var sams = Watch(sam);
+		var clock = new GuardClock(sams.Flow);
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+
+		var threw = 0;
+		void Throws()
+		{
+			if (sam.Inbox.State == InboxLiveState.Stopped) // the connection has just been let go: inside the hold
+			{
+				Interlocked.Increment(ref threw);
+				throw new InvalidOperationException("a listener that fails");
+			}
+		}
+
+		sam.Inbox.Changed += Throws;
+		await sams.Flow.PowerAsync(sleeps: true); // (standby itself goes on: the handler never sees the fault)
+		sam.Inbox.Changed -= Throws;
+		Assert.True(threw > 0, "the hold did not throw, so this test saw nothing");
+		Assert.True(HeldForSleep(sam.Inbox));
+		Assert.NotEqual(InboxLiveState.Live, sam.Inbox.State);
+		Assert.Equal(1, clock.Looks); // the guard is there and waits for its first look
+
+		clock.Pass(TimeSpan.FromHours(1), 0); // it slept, and nobody says it is back
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+		await sams.Flow.Guarding;
+		Assert.False(HeldForSleep(sam.Inbox));
+		Assert.Equal("Connected. What friends send arrives at once.", sam.Inbox.StatusText); // what Settings and the Friends page read
+	}
+
+	/// <summary>
+	/// 1.23.4: a guard's look and a new word that the PC goes to sleep, close together. The guard saw that its sleep was still the last one,
+	/// and only then asked for the connection; the new word took its place in between. The old guard's asking then ran behind it, lifted the new
+	/// sleep's hold and ended the new sleep's guard. Now the asking carries the guard's sleep and does nothing for another one.
+	/// </summary>
+	[Fact]
+	public async Task A_guard_that_looks_as_the_PC_goes_to_sleep_again_leaves_the_new_sleeps_hold_and_guard()
+	{
+		var (sam, _) = await _w.Friends();
+		var sams = Watch(sam);
+		var clock = new GuardClock(sams.Flow);
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+
+		await sams.Flow.PowerAsync(sleeps: true); // the clock's first read: the first guard begins
+		var first = sams.Flow.Guarding;
+		Assert.Equal(1, clock.Looks);
+		var asleepAgain = "the first guard never looked";
+		clock.Asked = read =>
+		{
+			// the second read is the first guard's look, just after it saw that its sleep is still the last one: the new word comes here, whole
+			if (read == 2)
+			{
+				try
+				{
+					asleepAgain = sams.Flow.PowerAsync(sleeps: true).Wait(TimeSpan.FromSeconds(30)) ? "" : "the new word was not done in time";
+				}
+				catch (Exception ex)
+				{
+					asleepAgain = ex.ToString();
+				}
+			}
+		};
+		clock.Pass(TimeSpan.FromHours(1), 0); // the first guard's look, late: it asks for the connection
+		await first.WaitAsync(TimeSpan.FromSeconds(60));
+		Assert.Equal("", asleepAgain); // the new word got in between, or this test saw nothing
+
+		Assert.True(HeldForSleep(sam.Inbox)); // the new sleep's hold is still on
+		var second = sams.Flow.Guarding;
+		Assert.NotSame(first, second);
+		Assert.Equal(2, clock.Looks);
+		clock.Pass(sams.Flow.WakeLook, 1); // and its guard still looks: in time, nothing changes
+		await Until(() => clock.Looks == 3);
+		Assert.False(second.IsCompleted);
+		Assert.True(HeldForSleep(sam.Inbox));
+		Assert.NotEqual(InboxLiveState.Live, sam.Inbox.State);
+
+		clock.Pass(TimeSpan.FromHours(1), 2); // the new sleep is over: its own guard connects
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+		await second;
+		Assert.False(HeldForSleep(sam.Inbox));
 	}
 
 	/// <summary>A context that takes what is posted to it and never runs it: a thread that is busy, as a window's while it waits.</summary>
