@@ -36,6 +36,7 @@ public sealed partial class SiloHomeHideTests : IDisposable
 	private readonly ManualClock _clock = new();
 	private readonly HomeCache _cache;
 	private readonly HashSet<string> _dropped = []; // the shows Silo has dropped (by series id)
+	private bool _combined; // 1.23.3: the profile's Next Up mode is "combined": one Continue Watching row with every card, no Next Up row
 
 	/// <summary>Set: Silo's answer to a dismissal's PUT (null: taken).</summary>
 	private FakeHomeSession.Reply? _refusePut;
@@ -100,9 +101,11 @@ public sealed partial class SiloHomeHideTests : IDisposable
 	{
 		if (path.StartsWith("/api/v2/home/sections?", StringComparison.Ordinal))
 		{
-			// 1.12.3: a profile whose Next Up mode is separate (Silo's own Next Up row); in the combined mode its next episodes are Continue watching's
-			return new(200, JsonSerializer.Serialize(new { sections = new[] { new { id = Section, section_type = "continue_watching", title = "Continue Watching", items = Array.Empty<object>() },
-				new { id = NextUpSection, section_type = "next_up", title = "Next Up", items = Array.Empty<object>() } } }));
+			// 1.12.3: a profile whose Next Up mode is separate (Silo's own Next Up row); in the combined mode (_combined, 1.23.3) Silo lists no
+			// Next Up row and its next episodes are in its Continue Watching row
+			var listed = new[] { new { id = Section, section_type = "continue_watching", title = "Continue Watching", items = Array.Empty<object>() },
+				new { id = NextUpSection, section_type = "next_up", title = "Next Up", items = Array.Empty<object>() } };
+			return new(200, JsonSerializer.Serialize(new { sections = _combined ? listed[..1] : listed }));
 		}
 
 		if (path.StartsWith($"/api/v2/home/sections/{Section}/items", StringComparison.Ordinal) || path.StartsWith($"/api/v2/home/sections/{NextUpSection}/items", StringComparison.Ordinal))
@@ -117,7 +120,7 @@ public sealed partial class SiloHomeHideTests : IDisposable
 				Card(Breaking, "Seven Thirty-Seven", "next_up", "series-tvdb-81189", "Breaking Bad", 2, 1),
 			};
 			return new(200, JsonSerializer.Serialize(new { id = Section, section_type = "continue_watching", title = "Continue Watching",
-				items = cards.Where(x => (string)x["item_source"]! == (next ? "next_up" : "in_progress") && !_dropped.Contains(SeriesOf((string)x["content_id"]!))) }));
+				items = cards.Where(x => (_combined || (string)x["item_source"]! == (next ? "next_up" : "in_progress")) &&!_dropped.Contains(SeriesOf((string)x["content_id"]!))) }));
 		}
 
 		if (Dismissal().Match(path) is { Success: true } m)
@@ -142,6 +145,11 @@ public sealed partial class SiloHomeHideTests : IDisposable
 		if (method == HttpMethod.Delete && path.StartsWith("/api/v2/progress/", StringComparison.Ordinal) && path.EndsWith("/position", StringComparison.Ordinal))
 		{
 			return _refuseRemoval ?? new(204); // Remove from Continue watching
+		}
+
+		if (method == HttpMethod.Post && path == "/api/v2/sync/progress")
+		{
+			return new(200, """{"items":[{"status":"success","index":0}],"summary":{"total":1,"succeeded":1,"failed":0}}"""); // a removal's Undo (1.23.3)
 		}
 
 		return new(404, """{"type":"https://siloserver.org/docs/api/v2/problems/not_found","status":404}""");

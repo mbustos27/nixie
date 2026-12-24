@@ -30,6 +30,7 @@ public sealed class SiloHomeRemovalTests : IDisposable
 	private readonly HomeCache _cache;
 	private double _position = 3.5; // Silo's resume point of the episode, in seconds (0: none)
 	private bool _played; // 1.12.3: the episode marked watched (a show watched again: its next episode was watched before)
+	private bool _gone; // 1.23.3: Silo's row holds the episode no longer (watched to the end)
 
 	public SiloHomeRemovalTests()
 	{
@@ -71,7 +72,13 @@ public sealed class SiloHomeRemovalTests : IDisposable
 				card["progress_updated_at"] = "2026-12-02T07:30:51.000Z";
 			}
 
-			return new(200, JsonSerializer.Serialize(new { id = Section, section_type = "continue_watching", title = "Continue Watching", items = new[] { card } }));
+			return new(200, JsonSerializer.Serialize(new { id = Section, section_type = "continue_watching", title = "Continue Watching", items = _gone ? [] : new[] { card } }));
+		}
+
+		if (path.StartsWith("/api/v2/home/dismissals/", StringComparison.Ordinal) && (method == HttpMethod.Put || method == HttpMethod.Delete))
+		{
+			_gone = method == HttpMethod.Put; // 1.23.3: a hide Silo takes drops the show from its row; its DELETE shows it again
+			return new(204);
 		}
 
 		if (method == HttpMethod.Delete && path == $"/api/v2/progress/{Episode}/position")
@@ -120,15 +127,17 @@ public sealed class SiloHomeRemovalTests : IDisposable
 		Assert.Equal([$"DELETE /api/v2/progress/{Episode}/position"], Writes); // no dismissal: nothing else changes on Silo
 		Assert.Equal("Removed The Twilight Zone S1 E1 from Continue watching", home.Notice!.Message);
 
-		// Home asked again later (its saved page no longer fresh): 1.12.3, as Silo's own page, its Continue Watching row (Next Up mode
-		// "combined") keeps the show, its episode now with no resume point; Next up is Silo's separate row only
-		var silos = (await _client.GetContinueWatching())!.Items!;
+		// Home asked again later (its saved page no longer fresh): Silo's Continue Watching row (Next Up mode "combined") keeps the show, its
+		// episode now a next episode with no resume point. 1.23.3: that is Home's Next up (Silo lists no Next Up row of its own), not a
+		// Continue watching card with nothing to resume
+		Assert.Empty((await _client.GetContinueWatching())!.Items!);
+		var silos = (await _client.GetNextUp())!.Items!;
 		Assert.Equal(["The Twilight Zone"], Names(silos.Select(BaseItemViewModel.FromDto)));
 		Assert.Equal(0, silos[0].UserData!.PlaybackPositionTicks ?? 0);
 		_clock.Advance(TimeSpan.FromHours(1));
 		var again = await Home();
-		Assert.Equal(["The Twilight Zone"], Names(again.ContinueItems));
-		Assert.Empty(again.NextUpItems);
+		Assert.Empty(again.ContinueItems);
+		Assert.Equal(["The Twilight Zone"], Names(again.NextUpItems));
 	}
 
 	[Fact]
@@ -208,20 +217,27 @@ public sealed class SiloHomeRemovalTests : IDisposable
 	// ---- 1.12.3 ("Match Silo"): a next episode in Silo's Continue Watching row (Next Up mode "combined") ----
 
 	[Fact]
-	public async Task ANextEpisodeInSilosRow_OffersNoRemove_AndStaysOnAChangeThatLeavesItNoResumePoint_UntilItsWatched()
+	public async Task ANextEpisodeInSilosRow_IsHomesNextUp_OffersNoRemove_AndStaysOnAChangeThatLeavesItNoResumePoint_UntilItsWatched()
 	{
 		_position = 0; // the show's next episode: Silo's row holds it with no resume point
 		var home = await Home();
-		var card = Assert.Single(home.ContinueItems);
+		Assert.Empty(home.ContinueItems); // 1.23.3: Next up's, not a Continue watching card with nothing to resume
+		Assert.False(home.HasContinueItems);
+		var card = Assert.Single(home.NextUpItems);
+		Assert.True(home.HasNextUpItems);
+		Assert.Equal(1, home.DriveInUpNextCount); // Drive-in's sign lists it (it said "Nothing up next")
 		Assert.Equal(0, card.Dto.UserData!.PlaybackPositionTicks ?? 0);
 		Assert.Null(ContinueWatchingRows.RowOf(card.Dto)); // Remove from Continue watching clears a resume point: none to clear, not offered
+		Assert.True(home.CanHideShow(card.Dto));
 
 		_socket.OnNext(Changed(EpisodeId, 0)); // a change that leaves it none (a favourite): it stays
 		await Task.Delay(200);
-		Assert.Equal(["The Twilight Zone"], Names(home.ContinueItems));
+		Assert.Equal(["The Twilight Zone"], Names(home.NextUpItems));
 
-		_socket.OnNext(Changed(EpisodeId, 0, played: true)); // watched: out
-		Assert.True(SpinWait.SpinUntil(() => home.ContinueItems.Count == 0, TimeSpan.FromSeconds(5)));
+		_gone = true; // watched: Silo's row holds it no longer, and Next up is asked again
+		_socket.OnNext(Changed(EpisodeId, 0, played: true));
+		Assert.True(SpinWait.SpinUntil(() => home.NextUpItems.Count == 0, TimeSpan.FromSeconds(5)));
+		Assert.False(home.HasNextUpItems);
 	}
 
 	[Fact]
@@ -236,31 +252,61 @@ public sealed class SiloHomeRemovalTests : IDisposable
 	}
 
 	[Fact]
-	public async Task ANextEpisodeMarkedWatched_AShowWatchedAgain_IsShownInSilosRow_WithNoRemove_AndStaysOnAChangeThatLeavesItSo()
+	public async Task ANextEpisodeMarkedWatched_AShowWatchedAgain_IsShownInNextUp_WithNoRemove_AndStaysOnAChangeThatLeavesItSo()
 	{
 		// 1.12.3, the review's Major: the next episode of a show watched again was watched before; Silo's row holds it marked watched with no
-		// resume point, and Home's watched filter (the Jellyfin resume list's) took it out
+		// resume point, and Home's watched filter (the Jellyfin resume list's) took it out. 1.23.3: it is Next up's, where no such filter is
 		_position = 0;
 		_played = true;
 		var home = await Home();
-		var card = Assert.Single(home.ContinueItems);
-		Assert.True(home.HasContinueItems);
+		var card = Assert.Single(home.NextUpItems);
+		Assert.True(home.HasNextUpItems);
+		Assert.Empty(home.ContinueItems);
 		Assert.True(card.Dto.UserData!.Played);
 		Assert.Null(ContinueWatchingRows.RowOf(card.Dto)); // no resume point to clear: no Remove from Continue watching
 
 		_socket.OnNext(Changed(EpisodeId, 0, played: true)); // a change that leaves it watched (a favourite: Silo's frame reads the state again)
 		await Task.Delay(200);
-		Assert.Equal(["The Twilight Zone"], Names(home.ContinueItems));
+		Assert.Equal(["The Twilight Zone"], Names(home.NextUpItems)); // asked again, and Silo's row still holds it
 	}
 
 	[Fact]
-	public async Task HidingANextEpisodeInSilosRow_IsHiddenAsNextUps_AsSilosOwnPageDoes()
+	public async Task HidingANextEpisodeTakenFromSilosRow_IsHiddenAsNextUps_AsSilosOwnPageDoes_AndItsUndoNamesTheSameRow()
 	{
+		// 1.23.3: the card is on Home's Next up now, and Silo is told what it was told while the card sat in Continue watching: next_up's
+		// surface with the show's id (a continue_watching dismissal needs a progress_updated_at the card doesn't have)
 		_position = 0;
 		var home = await Home();
+		var card = Assert.Single(home.NextUpItems);
 
-		await home.HideShow(home.ContinueItems[0].Dto);
+		await home.HideShow(card.Dto);
 
-		Assert.StartsWith($"PUT /api/v2/home/dismissals/next_up/{Episode}", Writes.First(), StringComparison.Ordinal);
+		Assert.Empty(home.NextUpItems);
+		Assert.Empty(home.ContinueItems);
+		Assert.Equal([$"PUT /api/v2/home/dismissals/next_up/{Episode}"], Writes);
+		Assert.Equal("""{"series_id":"series-tvdb-73587"}""", _silo.Sent.Last().Body);
+		Assert.True(home.Notice is { CanUndo: true });
+
+		await home.UndoRemoval();
+
+		Assert.Equal(["The Twilight Zone"], Names(home.NextUpItems)); // back where it was, not in Continue watching
+		Assert.Empty(home.ContinueItems);
+		Assert.Equal($"DELETE /api/v2/home/dismissals/next_up/{Episode}", Writes.Last());
+	}
+
+	[Fact]
+	public async Task ASavedHome_ShowsTheNextUpTakenFromSilosRow_BeforeSiloAnswers()
+	{
+		_position = 0;
+		var first = await Home(); // read and saved
+		Assert.Single(first.NextUpItems);
+		await first.OnNavigatedFrom();
+
+		_silo.Answer = (_, _, _) => new(500, """{"type":"https://siloserver.org/docs/api/v2/problems/internal","status":500}"""); // Silo doesn't answer the next visit
+		_clock.Advance(TimeSpan.FromHours(1));
+		var again = await Home();
+
+		Assert.Equal(["The Twilight Zone"], Names(again.NextUpItems)); // the saved copy, kept: a read that failed is never an empty Next up
+		Assert.Empty(again.ContinueItems);
 	}
 }

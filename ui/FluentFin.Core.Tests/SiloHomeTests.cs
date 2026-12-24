@@ -106,9 +106,10 @@ public sealed class SiloHomeTests
 	// ---- Continue watching and Next up ----
 
 	[Fact]
-	public async Task ContinueWatching_IsSilosRowAsItIs_InItsOrder_AndNextUpOnlySilosSeparateRow()
+	public async Task WithNoNextUpRowOfSilos_ItsRowsNextEpisodesAreNextUp_AndContinueWatchingKeepsTheTitlesUnderWay_InItsOrder()
 	{
-		// 1.12.3 ("Match Silo"): Silo's default Next Up mode (combined) puts next episodes in its Continue Watching row; Nixie shows the row as it is
+		// Silo's default Next Up mode (combined) puts next episodes in its Continue Watching row. 1.12.3 ("Match Silo") showed the row as it
+		// is, so Next up was always empty on such a profile; 1.23.3: its next episodes are Home's Next up, from the same one read
 		Home(Section(Bunny, NextE2, ZoneE1));
 		var answering = new TaskCompletionSource();
 		_silo.Hold = answering.Task; // Home asks both before Silo answers
@@ -118,8 +119,8 @@ public sealed class SiloHomeTests
 		_silo.Hold = null;
 		answering.SetResult();
 
-		Assert.Equal(["Big Buck Bunny", "Episode Two", "Where Is Everybody?"], Names(await continuing));
-		Assert.Empty((await nextUp)!.Items!); // no Next Up row listed: none of its own
+		Assert.Equal(["Big Buck Bunny", "Where Is Everybody?"], Names(await continuing));
+		Assert.Equal(["Episode Two"], Names(await nextUp)); // no Next Up row listed: the row's next episode
 		// asked together: one read of the section, after the list that found it
 		Assert.Equal(["GET /api/v2/home/sections?image_size=small&item_limit=1", $"GET /api/v2/home/sections/{CwSection}/items?image_size=medium&backdrop_width=1920&item_limit=100"], _silo.Paths);
 	}
@@ -128,7 +129,8 @@ public sealed class SiloHomeTests
 	public async Task TheSections_AreListedAtEveryRead_SoANextUpModeChangedMeanwhileShows_AndASectionGoneIsAnEmptyRow()
 	{
 		Home(Section(Bunny, NextE2));
-		Assert.Equal(["Big Buck Bunny", "Episode Two"], Names(await _client.GetContinueWatching()));
+		Assert.Equal(["Big Buck Bunny"], Names(await _client.GetContinueWatching()));
+		Assert.Equal(["Episode Two"], Names(await _client.GetNextUp())); // 1.23.3: no Next Up row of Silo's: the row's next episode
 
 		// the profile's Next Up mode set to separate on Silo's page while Nixie runs: Silo lists its own Next Up row, and its Continue
 		// Watching row has the titles under way only
@@ -195,15 +197,100 @@ public sealed class SiloHomeTests
 	}
 
 	[Fact]
-	public async Task TheContinueRow_IsSilosLength_AtMostOneReadsCards()
+	public async Task EachRow_HasItsOwnMost_SoANextEpisodeTakesNoneOfContinueWatchingsPlaces()
 	{
 		var cards = Enumerable.Range(1, 40).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5))
 			.Concat(Enumerable.Range(1, 40).Select(i => Card($"episode-tvdb-7{i:000}-1-1", "episode", $"Episode {i}", "next_up", series: $"series-tvdb-7{i:000}"))).ToArray();
 		Home(Section(cards));
-		Assert.Equal(80, (await _client.GetContinueWatching())!.Items!.Count); // 1.12.3: as Silo's row is (1.12.2 kept 12 of it)
+		Assert.Equal(40, (await _client.GetContinueWatching())!.Items!.Count); // as Silo's row is (1.12.2 kept 12 of it), less its next episodes
+		Assert.Equal(40, (await _client.GetNextUp())!.Items!.Count);
 
+		// 1.23.3: 80 under way after 40 next episodes: all 80 show (1.12.3's one row of 100 cut 20 of them "past the row's most")
 		Home(Section([.. cards, .. Enumerable.Range(41, 40).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5))]));
+		Assert.Equal(80, (await _client.GetContinueWatching())!.Items!.Count);
+		Assert.Equal(40, (await _client.GetNextUp())!.Items!.Count);
+		Assert.Contains("80 shown (80 in progress, 0 up next), 0 left out", RowLine("Continue watching"), StringComparison.Ordinal);
+
+		// and each row stops at its own most: 110 under way and 105 next episodes are 100 of each, the rest counted
+		Home(Section([
+			.. Enumerable.Range(1, 110).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5)),
+			.. Enumerable.Range(1, 105).Select(i => Card($"episode-tvdb-7{i:000}-1-1", "episode", $"Episode {i}", "next_up", series: $"series-tvdb-7{i:000}"))]));
 		Assert.Equal(SiloClient.SectionCards, (await _client.GetContinueWatching())!.Items!.Count);
+		Assert.Equal(SiloClient.SectionCards, (await _client.GetNextUp())!.Items!.Count);
+		Assert.Contains("100 shown (100 in progress, 0 up next), 10 left out (10 past the row's most)", RowLine("Continue watching"), StringComparison.Ordinal);
+		Assert.Contains("100 shown (0 in progress, 100 up next), 5 left out (5 past the row's most)", RowLine("Next up"), StringComparison.Ordinal);
+	}
+
+	// a row's line at the log's normal level, of the last read (each read writes one per row)
+	private string RowLine(string row) =>
+		Assert.IsType<string>(_log.Entries.LastOrDefault(x => x.Level == LogLevel.Information && x.Message.StartsWith($"[silo] Home: {row}: ", StringComparison.Ordinal)).Message);
+
+	// ---- 1.23.3: a profile whose next episodes are in Silo's Continue Watching row (no Next Up row listed) ----
+
+	[Fact]
+	public async Task TheNextUpLine_SaysItsCardsCameFromContinueWatchingsRow_CountsOnly()
+	{
+		Home(Section(Bunny, NextE2, ZoneE1));
+
+		await _client.GetNextUp();
+
+		var nextUp = RowLine("Next up");
+		Assert.Contains("Silo's row not listed, its cards taken from Continue watching's row (Silo lists no separate one); 1 shown (0 in progress, 1 up next), 0 left out", nextUp, StringComparison.Ordinal);
+		Assert.Contains("found by its title key; 2 shown (2 in progress, 0 up next), 0 left out", RowLine("Continue watching"), StringComparison.Ordinal);
+		// one line a row, and no name, id or address in either
+		Assert.Equal(2, _log.Entries.Count(x => x.Message.StartsWith("[silo] Home: ", StringComparison.Ordinal) && x.Message.Contains("Silo's row", StringComparison.Ordinal)));
+		Assert.DoesNotContain(_log.Entries, x => x.Message.Contains("Episode Two", StringComparison.Ordinal) || x.Message.Contains("tvdb", StringComparison.Ordinal) || x.Message.Contains("http", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public async Task ARowOfTitlesUnderWayOnly_LeavesNextUpEmpty_AndTheLineSaysNoneShown()
+	{
+		Home(Section(Bunny, ZoneE1));
+
+		Assert.Equal(["Big Buck Bunny", "Where Is Everybody?"], Names(await _client.GetContinueWatching()));
+		var nextUp = await _client.GetNextUp();
+
+		Assert.NotNull(nextUp); // read, and empty: Drive-in's sign may say "Nothing up next"
+		Assert.Empty(nextUp.Items!);
+		Assert.Contains("taken from Continue watching's row (Silo lists no separate one); 0 shown (0 in progress, 0 up next), 0 left out", RowLine("Next up"), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task AShowUnderWay_WhoseNextEpisodeTheRowHoldsToo_IsOnceOnHome_AndTheLineCountsItLeftOut()
+	{
+		// the show's next episode comes first in Silo's row, its episode under way after it
+		var zoneNext = Card("episode-tvdb-73587-1-2", "episode", "The Show's Next", "next_up", series: "series-tvdb-73587");
+		Home(Section(zoneNext, NextE2, ZoneE1));
+
+		var continuing = (await _client.GetContinueWatching())!.Items!;
+		var nextUp = (await _client.GetNextUp())!.Items!;
+
+		Assert.Equal(["Where Is Everybody?"], continuing.Select(x => x.Name));
+		Assert.Equal(["The Show's Next", "Episode Two"], nextUp.Select(x => x.Name)); // returned (a change of Continue watching can bring it back)
+		// Home's own rule leaves out the show Continue watching has: the line counts what Home shows
+		Assert.Equal(["Episode Two"], ContinueWatchingRules.NextUpWithout(nextUp, continuing).Select(x => x.Name));
+		Assert.Contains("1 shown (0 in progress, 1 up next), 1 left out (1 a show in Continue watching)", RowLine("Next up"), StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task ACardWithNoItemSource_IsANextEpisode_WhenItHasNoPosition()
+	{
+		// an older Silo names no item_source: a card with a position is under way, one with none a next episode
+		Home(Section(Card("movie-tmdb-10378", "movie", "Big Buck Bunny", position: 6), Card("episode-tvdb-405920-1-2", "episode", "Episode Two", series: "series-tvdb-405920")));
+
+		Assert.Equal(["Big Buck Bunny"], Names(await _client.GetContinueWatching()));
+		Assert.Equal(["Episode Two"], Names(await _client.GetNextUp()));
+	}
+
+	[Fact]
+	public async Task TheRowsReadFailing_LeavesBothRowsUnread_SoHomeKeepsItsSavedNextUpToo()
+	{
+		Home(Section(Bunny, NextE2));
+		var answer = _silo.Answer;
+		_silo.Answer = (m, p, b) => p.StartsWith($"/api/v2/home/sections/{CwSection}/items", StringComparison.Ordinal) ? new(500, Problem("internal")) : answer(m, p, b);
+
+		Assert.Null(await _client.GetContinueWatching());
+		Assert.Null(await _client.GetNextUp()); // never an empty Next up over a read that failed
 	}
 
 	[Fact]
@@ -295,10 +382,12 @@ public sealed class SiloHomeTests
 		answering.SetResult();
 		var nextUp = await asking;
 
+		// 1.23.3: the pages' next episodes are Next up (Silo lists no Next Up row), the first read's 20 under way Continue watching
 		var row = (await continuing)!.Items!;
-		Assert.Equal(50, row.Count);
-		Assert.Equal(("Film 1", "Episode 1", "Episode 30"), (row[0].Name, row[20].Name, row[49].Name));
-		Assert.Empty(nextUp!.Items!);
+		Assert.Equal(20, row.Count);
+		Assert.Equal(("Film 1", "Film 20"), (row[0].Name, row[19].Name));
+		Assert.Equal(30, nextUp!.Items!.Count);
+		Assert.Equal(("Episode 1", "Episode 30"), (nextUp.Items[0].Name, nextUp.Items[29].Name));
 		var pages = _silo.Paths.Where(x => x.Contains("source=section", StringComparison.Ordinal)).ToList();
 		Assert.Equal(2, pages.Count);
 		Assert.Contains($"/api/v2/catalog?source=section&scope=home&section_id={CwSection}&limit=100&skip_total=true&image_size=medium&backdrop_width=1920&seek=20", pages[0], StringComparison.Ordinal);
@@ -384,10 +473,13 @@ public sealed class SiloHomeTests
 		answering.SetResult();
 		var nextUp = await asking;
 
+		// 1.23.3: all 64 still read; the 34 under way are Continue watching and the 30 next episodes Next up, each in Silo's order
 		var row = Names(await continuing);
-		Assert.Equal(64, row.Count);
-		Assert.Equal(("Started 1", "Film 20", "Film 34", "Next 1", "Next 30"), (row[0], row[19], row[33], row[34], row[63]));
-		Assert.Empty(Names(nextUp));
+		Assert.Equal(34, row.Count);
+		Assert.Equal(("Started 1", "Film 20", "Film 34"), (row[0], row[19], row[33]));
+		var next = Names(nextUp);
+		Assert.Equal(30, next.Count);
+		Assert.Equal(("Next 1", "Next 30"), (next[0], next[29]));
 		// the section once (item_limit=100, answered 20), then the catalog from where its 20 ended: one page holds the rest
 		Assert.Single(_silo.Paths, x => x.Contains($"/home/sections/{CwSection}/items", StringComparison.Ordinal) && x.EndsWith("&item_limit=100", StringComparison.Ordinal));
 		Assert.EndsWith("&seek=20", Assert.Single(_silo.Paths, x => x.Contains("source=section", StringComparison.Ordinal)), StringComparison.Ordinal);

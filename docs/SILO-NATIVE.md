@@ -350,7 +350,13 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
   watched again) stays, as on Silo's page: Home's watched filter is the Jellyfin resume list's, not applied to Silo's
   next episodes (a card with no resume point on a native sign-in). Next up is Silo's own `next_up` row, listed only in
   the "separate" mode, less a title Continue watching shows (Home also leaves out its show, and keeps one episode of a
-  show). Cards Nixie doesn't show (an audiobook, a book) are left out. A row holds at most one read's cards (100);
+  show). 1.23.3: when Silo lists no `next_up` row (the "combined" mode), Home's Next up is the Continue Watching row's
+  `next_up` cards (a card's `item_source`, else no `position_seconds`), in Silo's order, and Continue watching keeps the
+  rest; each row has its own most, so a next episode takes none of Continue watching's places. Home's Next up rule
+  applies to them as to any Next up (not a show Continue watching has, one episode a show), and the log's Next up line
+  says "not listed, its cards taken from Continue watching's row". Before, the row was shown as it was and Next up was
+  always empty on such a profile (Drive-in's sign said "Nothing up next").
+  Cards Nixie doesn't show (an audiobook, a book) are left out. A row holds at most one read's cards (100);
   `has_more` is paged on through `catalog?source=section&scope=home` while cards left out leave it short. One line at
   the log's normal level per row says how its row was found, what Home shows of each kind (Settings at their defaults)
   and what was left out and why (no names, ids or addresses).
