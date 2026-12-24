@@ -344,23 +344,29 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
 
 - **Continue watching and Next up** (1.12.3, "Match Silo") are one read: `home/sections` listed at every read, then
   Continue watching is the profile's video `continue_watching` row (its `title_key` is `home.section.continueWatching`;
-  Continue Listening and Continue Reading share the `section_type`; else the first other one whose cards are videos) as
-  Silo sends it, in its order: `in_progress` cards (a title watched again too: played, with its resume point) and, in
-  Silo's default Next Up mode "combined", `next_up` ones. A `next_up` card marked watched (the next episode of a show
-  watched again) stays, as on Silo's page: Home's watched filter is the Jellyfin resume list's, not applied to Silo's
-  next episodes (a card with no resume point on a native sign-in). Next up is Silo's own `next_up` row, listed only in
-  the "separate" mode, less a title Continue watching shows (Home also leaves out its show, and keeps one episode of a
-  show). 1.23.3: when Silo lists no `next_up` row (the "combined" mode), Home's Next up is the Continue Watching row's
-  `next_up` cards (a card's `item_source`, else no `position_seconds`), in Silo's order, and Continue watching keeps the
-  rest; each row has its own most, so a next episode takes none of Continue watching's places. Home's Next up rule
-  applies to them as to any Next up (not a show Continue watching has, one episode a show), and the log's Next up line
-  says "not listed, its cards taken from Continue watching's row". Before, the row was shown as it was and Next up was
-  always empty on such a profile (Drive-in's sign said "Nothing up next").
+  Continue Listening and Continue Reading share the `section_type`; else the first other one whose cards are videos),
+  in Silo's order: its titles under way, `in_progress` cards (a title watched again too: played, with its resume
+  point). Next up is Silo's own `next_up` row when Silo lists one (the profile's Next Up mode "separate"), less a title
+  Continue watching shows (Home also leaves out its show, and keeps one episode of a show).
+  - **1.23.3, the "combined" mode** (Silo's default: no `next_up` row listed, the Continue Watching row holds `next_up`
+    cards too): Home's Next up is that row's next episodes, in Silo's order, and Continue watching keeps the rest. A
+    next episode is a card whose `item_source` is `next_up` (else one with no `position_seconds`) and that has no
+    resume point; a `next_up` card that does have one is under way and stays in Continue watching, with its Remove and
+    `continue_watching`'s hide. Each row has its own most (100), so a next episode takes none of Continue watching's
+    places; the section is read on while Continue watching has room, five more pages at most, within the hourly
+    budget. Home's Next up rule applies to the next episodes as to any Next up (not a show Continue watching has, one
+    episode a show), and the log's Next up line says "not listed, its cards taken from Continue watching's row".
+    This reverses 1.12.3 ("Match Silo"), which showed the row as Silo sends it, both kinds in one row as on Silo's own
+    Home, and so left Next up empty for good on such a profile (Drive-in's sign said "Nothing up next").
+  - **Settings.** "Include shows I'm rewatching" off leaves out what is marked watched: in Continue watching (a title
+    watched again) and, 1.23.3, in Next up in both modes (a `next_up` card marked watched is the next episode of a show
+    watched again; Silo's rows are not asked without them, so Home leaves them out). On, the default, they show, as on
+    Silo's page. "Hide after N days" applies to Continue watching only.
   Cards Nixie doesn't show (an audiobook, a book) are left out. A row holds at most one read's cards (100);
   `has_more` is paged on through `catalog?source=section&scope=home` while cards left out leave it short. One line at
   the log's normal level per row says how its row was found, what Home shows of each kind (Settings at their defaults)
   and what was left out and why (no names, ids or addresses).
-  A next episode in Continue watching has no Remove (it has no resume point), and its hide is `next_up`'s. A series'
+  A next episode (in Next up, in either mode) has no Remove (it has no resume point), and its hide is `next_up`'s. A series'
   Next up is the `play_content_id` of a fresh read of the series. 1.23.1: a show's Play starts there too (the same read,
   beside its seasons in `GetSeriesEpisodes`, marks that episode: `ItemPlay.ServerSays`), because a season's episode rows
   carry no dates, so which of two episodes under way was played last only Silo knows; when the read fails or names no
@@ -379,7 +385,7 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
     back at once and sends the `DELETE`; from the notice, the keyboard goes back with the card (a row's card, DriveIn's
     sign entry, Editorial's Up next line or its hero).
   - The `PUT` names the card and the row it's on: `continue_watching` with the card's `progress_updated_at`, or
-    `next_up` with its `series_id` (1.12.3: a next episode in Continue watching too, as Silo's own page hides it). The Undo's `DELETE` names the same card and row.
+    `next_up` with its `series_id` (a next episode taken from Silo's Continue Watching row too, as Silo's own page hides it; 1.23.3 shows it in Next up). The Undo's `DELETE` names the same card and row.
   - A hide the server doesn't take puts the cards back, with a notice that says why: "*server* refused it." (its saved name) for a 4xx,
     "is busy just now. Try again in a minute." for a 429 or 503 (the 1.12 bug hunt's m1), its own problem (its owner
     named) for a 5xx, this PC's words when nothing was sent, "didn't answer." only when it didn't. A Jellyfin server's
