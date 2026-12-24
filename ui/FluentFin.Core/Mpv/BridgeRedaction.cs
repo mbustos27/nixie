@@ -128,7 +128,7 @@ public static partial class BridgeRedaction
 	[GeneratedRegex("""(?<pre>(?<![\w-])(?:""" + SecretKeys + """)=)""" + QuotedValue, RegexOptions.IgnoreCase)]
 	private static partial Regex BareKeyQuotedValue();
 
-	[GeneratedRegex("""(?<pre>\bToken=\\?["']?)[^"'\\,\s]+""", RegexOptions.IgnoreCase)]
+	[GeneratedRegex("""(?<pre>\bToken=\\?["']?)[^"'\\,\s&;]+""", RegexOptions.IgnoreCase)]
 	private static partial Regex TokenAttribute();
 
 	[GeneratedRegex("""(?<pre>\b(?:x-emby-token|x-mediabrowser-token|x-profile-token)\s*[:=]\s*|\bauthorization\s*[:=]\s*(?:bearer|basic)\s+)[^\s"',;&]+""", RegexOptions.IgnoreCase)]

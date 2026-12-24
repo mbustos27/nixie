@@ -911,7 +911,7 @@ _PATTERNS = (
     # Authorization value with this inside it in the same quotes
     # (`Authorization="MediaBrowser Token="x""`) ends, for the pair's
     # pattern, at the quote after `Token=`, and the token stood after it.
-    (re.compile(r'\b(Token=\\*["\']?)[^&\s"\'\\<>,;]+'),
+    (re.compile(r'(Token=\\*["\']?)[^&\s"\'\\<>,;]+'),
      lambda m: m.group(1) + _REDACTED),
     # Quoted key/value pairs: JSON ("accessToken": "x"), a dict repr
     # ('X-Emby-Token': 'x'), with escaped quotes inside the value allowed.

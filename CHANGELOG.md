@@ -14,8 +14,8 @@ can't be read, and Nixie's logs mask secrets in more shapes of text.
     again, not "Can't reach the server". A server that answers nothing still reads "Can't reach".
 - **Logs**
   - A token or a play's id in a quoted value that is cut off before its closing quote is now masked too, in the player
-    backend's log and in Nixie's own; so are a `headers` object that is cut short and a bare key with a quoted value
-    (`token="..."`).
+    backend's log and in Nixie's own; so are a bare key with a quoted value (`token="..."`) and, in Nixie's own
+    log, a `headers` object that is cut short.
   - Secrets inside escaped JSON (text where every quote has a backslash before it) are masked too.
 
 **Not checked:** a real sleep or wake, and a real server: this was verified against a simulated Silo server and stand-ins only.

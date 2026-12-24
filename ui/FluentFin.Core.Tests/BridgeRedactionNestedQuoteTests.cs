@@ -46,6 +46,14 @@ public sealed class BridgeRedactionNestedQuoteTests
 	[InlineData("sig=' other " + Secret, "sig='***")]
 	public void AQuotedValueThatBeginsWithASpace_IsMasked(string line, string expected) => Assert.Equal(expected, BridgeRedaction.Redact(line));
 
+	// the scheme's pattern stops at & and ; so it never takes the next key with it (the quoted secret after that key stayed)
+	[Theory]
+	[InlineData("token=abc&api_key=\"" + Secret + "\"", "token=***&api_key=\"***\"")]
+	[InlineData("token=abc;api_key=\"" + Secret + "\"", "token=***\"***\"")] // the query pattern takes ";api_key=" as value: the name goes, nothing of the secret stays
+	[InlineData("token=" + Secret, "token=***")]
+	[InlineData("GET /x?token=" + Secret + "&n=1 took 35 ms", "GET /x?token=***&n=1 took 35 ms")]
+	public void ATokenBeforeAnotherKey_LeavesThatKeyToItsOwnPattern(string line, string expected) => Assert.Equal(expected, BridgeRedaction.Redact(line));
+
 	[Fact]
 	public void APlaysIdThatBeginsWithASpace_IsNotInTheLog() =>
 		Assert.DoesNotContain("4f1c0ffee9d84b5a9c3b2a1d0e9f8a7b", BridgeRedaction.Redact("PlaySessionId=\" 4f1c0ffee9d84b5a9c3b2a1d0e9f8a7b\""), StringComparison.Ordinal);

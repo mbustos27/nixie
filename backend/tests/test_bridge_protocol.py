@@ -650,6 +650,13 @@ class RedactionTest(unittest.TestCase):
                  'send MediaBrowser Client="c", Token="REDACTED", V="1"'),
                 ('mpv: Token=\\"other-secret\\" kept',
                  'mpv: Token=\\"REDACTED\\" kept'),
+                # at the end of a longer word too, as 1.23.3 had it
+                ('ProfileToken="other-secret" kept',
+                 'ProfileToken="REDACTED" kept'),
+                ('SessionToken="other-secret" kept',
+                 'SessionToken="REDACTED" kept'),
+                ('AuthToken=\\"other-secret\\" kept',
+                 'AuthToken=\\"REDACTED\\" kept'),
                 ('Set property: http-header-fields=["Authorization: '
                  'MediaBrowser Token=\\"other-secret\\""] -> 1',
                  'Set property: http-header-fields=[Authorization: REDACTED'),
