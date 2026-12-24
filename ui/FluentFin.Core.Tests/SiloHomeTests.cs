@@ -485,6 +485,87 @@ public sealed class SiloHomeTests
 		Assert.EndsWith("&seek=20", Assert.Single(_silo.Paths, x => x.Contains("source=section", StringComparison.Ordinal)), StringComparison.Ordinal);
 	}
 
+	// ---- 1.23.4 (the 1.23.3 review's m7): how many requests a combined row costs when it has few titles under way and very many next episodes ----
+
+	// a profile whose Next Up mode is combined (no Next Up row listed): `underWay` titles under way, then `next` next episodes, one a show
+	private void FewUnderWayAndManyNext(int underWay, int next) => QaSection([
+		.. Enumerable.Range(1, underWay).Select(i => Card($"movie-tmdb-{i}", "movie", $"Film {i}", "in_progress", 5)),
+		.. Enumerable.Range(1, next).Select(i => Card($"episode-tvdb-{70000 + i}-1-2", "episode", $"Next {i}", "next_up", series: $"series-tvdb-{70000 + i}"))], own: SiloClient.SectionCards);
+
+	// Home asks both rows before Silo answers: one read
+	private async Task<(int Continuing, int NextUp)> BothRows()
+	{
+		var answering = new TaskCompletionSource();
+		_silo.Hold = answering.Task;
+		var continuing = _client.GetContinueWatching();
+		var asking = _client.GetNextUp();
+		_silo.Hold = null;
+		answering.SetResult();
+		return ((await continuing)!.Items!.Count, (await asking)!.Items!.Count);
+	}
+
+	private int PagesAsked => _silo.Paths.Count(x => x.Contains("source=section", StringComparison.Ordinal));
+
+	[Theory]
+	[InlineData(3, 10_000)]
+	[InlineData(0, 10_000)]
+	[InlineData(1, 601)]
+	public async Task ACombinedRowOfFewUnderWayAndVeryManyNextEpisodes_CostsItsFivePagesMoreAtMost(int underWay, int next)
+	{
+		// Continue watching never fills (few titles under way), so nothing but the pages' most ends the reading: Next up is full after the
+		// first page, and Silo still says there is more after every one
+		FewUnderWayAndManyNext(underWay, next);
+
+		var (continuing, nextUp) = await BothRows();
+
+		Assert.Equal((underWay, SiloClient.SectionCards), (continuing, nextUp));
+		Assert.Equal(SiloClient.SectionPagesMost, PagesAsked); // by request count: no more, however many Silo holds
+		Assert.Equal(2 + SiloClient.SectionPagesMost, _silo.Sent.Count); // the list, the section, its pages: nothing else
+		Assert.Equal(_silo.Sent.Count, _silo.Budget.ThisHour); // each counted in the hour's reads
+		var read = (1 + SiloClient.SectionPagesMost) * SiloClient.SectionCards - underWay; // the next episodes read, of which the row keeps its most
+		Assert.Contains($"{SiloClient.SectionCards} shown (0 in progress, {SiloClient.SectionCards} up next), {read - SiloClient.SectionCards} left out ({read - SiloClient.SectionCards} past the row's most)",
+			RowLine("Next up"), StringComparison.Ordinal);
+
+		// asked again (the next Home load): the same most again, never the pages where the last read stopped
+		_silo.Sent.Clear();
+		Assert.Equal((underWay, SiloClient.SectionCards), await BothRows());
+		Assert.Equal(SiloClient.SectionPagesMost, PagesAsked);
+		Assert.Equal(2 + SiloClient.SectionPagesMost, _silo.Sent.Count);
+	}
+
+	[Fact]
+	public async Task ACombinedRowOfVeryManyNextEpisodes_AsksForNoPageOnceTheHoursReadsAreSpent_AndShowsWhatItsOneReadGave()
+	{
+		FewUnderWayAndManyNext(3, 10_000);
+		for (var i = 0; i < SiloBudget.HourlyMost; i++)
+		{
+			_silo.Budget.Count();
+		}
+
+		var (continuing, nextUp) = await BothRows();
+
+		Assert.Equal(0, PagesAsked); // a page is what Home can do without
+		Assert.Equal(2, _silo.Sent.Count); // the list and the section: the rows are still read
+		Assert.Equal((3, SiloClient.SectionCards - 3), (continuing, nextUp));
+	}
+
+	[Fact]
+	public async Task ACombinedRowOfVeryManyNextEpisodes_StopsPagingWhenTheHoursReadsRunOutOnTheWay()
+	{
+		FewUnderWayAndManyNext(3, 10_000);
+		for (var i = 0; i < SiloBudget.HourlyMost - 4; i++)
+		{
+			_silo.Budget.Count();
+		}
+
+		var (continuing, nextUp) = await BothRows();
+
+		Assert.Equal(2, PagesAsked); // the list, the section and two pages spend the four reads left: the third page isn't asked
+		Assert.Equal(4, _silo.Sent.Count);
+		Assert.Equal(SiloBudget.HourlyMost, _silo.Budget.ThisHour);
+		Assert.Equal((3, SiloClient.SectionCards), (continuing, nextUp)); // what was read before stands
+	}
+
 	[Fact]
 	public async Task OnceTheHoursReadsAreSpent_WhatAPageCanDoWithout_IsntAsked_ButTheRowsAre()
 	{
