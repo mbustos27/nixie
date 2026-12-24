@@ -159,4 +159,35 @@ public sealed partial class SiloHomeHideTests
 		Assert.Equal(0, home.DriveInUpNextCount);
 		Assert.Equal(["The Twilight Zone", "Heat"], Names(home.ContinueItems));
 	}
+
+	// ---- 1.23.3, the review's m2: a card Silo calls next_up that has a resume point ----
+
+	[Fact]
+	public async Task Combined_ANextEpisodeWithAResumePoint_IsUnderWay_StaysInContinueWatching_WithItsRemoveAndItsRowsHide()
+	{
+		_combined = true;
+		_resumeAt[Severance] = 600;
+		var home = await Home();
+
+		Assert.Equal(["The Twilight Zone", "Heat", "Severance"], Names(home.ContinueItems)); // at Silo's place
+		Assert.Equal(["Breaking Bad"], Names(home.NextUpItems));
+		var card = Of(home.ContinueItems, "Severance");
+		Assert.Equal(TimeSpan.FromSeconds(600).Ticks, card.UserData!.PlaybackPositionTicks); // a press resumes
+		Assert.NotNull(ContinueWatchingRows.RowOf(card)); // Remove from Continue watching is offered
+
+		await home.HideShow(card);
+
+		Assert.Equal([$"PUT /api/v2/home/dismissals/continue_watching/{Severance}"], Writes); // as 1.23.2 hid it
+		Assert.Equal("""{"progress_updated_at":"2026-12-02T06:00:00.000Z"}""", _silo.Sent.Last().Body);
+	}
+
+	[Fact]
+	public async Task Separate_ANextEpisodeWithAResumePoint_IsSilosNextUpRows_AsBefore()
+	{
+		_resumeAt[Severance] = 600; // Silo's own Next Up row holds it: the rows are Silo's, nothing is split here
+		var home = await Home();
+
+		Assert.Equal(["The Twilight Zone", "Heat"], Names(home.ContinueItems));
+		Assert.Equal(["Severance", "Breaking Bad"], Names(home.NextUpItems));
+	}
 }

@@ -603,14 +603,32 @@ public sealed partial class SiloClient : IHomeDismissals
 			}
 
 			var kind = HomeJson.Text(card, "item_source") ?? (card.TryGetProperty("position_seconds", out _) ? "in_progress" : "next_up");
-			var into = taken is not null && kind == "next_up" ? taken : row;
+			var into = row;
+			var item = default(BaseItemDto);
+			var mapped = false;
+			if (taken is not null && kind == "next_up")
+			{
+				// 1.23.3 (the review's m2): a card Silo calls next_up that has a resume point is under way: it stays in Continue watching, so its
+				// press resumes, its menu has Remove and its hide names continue_watching, as in 1.23.2. Only where the rows are split here
+				item = session.Item(card, null);
+				mapped = true;
+				if (item?.UserData?.PlaybackPositionTicks is > 0)
+				{
+					kind = "in_progress";
+				}
+				else
+				{
+					into = taken;
+				}
+			}
+
 			if (into.Full)
 			{
 				into.PastMost++;
 				continue;
 			}
 
-			if (session.Item(card, null) is not { } dto)
+			if ((mapped ? item : session.Item(card, null)) is not { } dto)
 			{
 				row.NotVideo++;
 				continue;
