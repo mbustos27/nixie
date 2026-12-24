@@ -642,20 +642,22 @@ public sealed class WatchFlow : IDisposable
 					guard = ++_sleepNo; // a guard that still watches an earlier sleep ends: this call is newer
 				}
 
-				if (sleeps)
-				{
-					_session.Leave(SleepText);
-					InboxAddress[] told;
-					lock (_lock)
-					{
-						told = [.. _told.Values];
-					}
-
-					await _inbox.FlushAsync(SleepWithin, told).ConfigureAwait(false);
-				}
-
+				// Nixie 1.23.4: from the moment the number is taken. That ended the guard of an earlier sleep, whose hold may still be on: a throw
+				// in what follows (the party's end, the wait for the relay) on a second sleep would leave that hold with no guard at all.
 				try
 				{
+					if (sleeps)
+					{
+						_session.Leave(SleepText);
+						InboxAddress[] told;
+						lock (_lock)
+						{
+							told = [.. _told.Values];
+						}
+
+						await _inbox.FlushAsync(SleepWithin, told).ConfigureAwait(false);
+					}
+
 					await _inbox.Hold(FriendInbox.Sleep, sleeps).ConfigureAwait(false);
 				}
 				finally

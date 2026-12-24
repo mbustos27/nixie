@@ -653,6 +653,53 @@ public sealed class SocialMergeTests : IDisposable
 		Assert.False(HeldForSleep(sam.Inbox));
 	}
 
+	/// <summary>
+	/// 1.23.4 (the review of the hardening): a second word that the PC goes to sleep, while the first sleep's hold is still on, whose party's
+	/// end throws. The word had already ended the first sleep's guard (it took the next number), and its own guard was started only around
+	/// the hold, which it never reached: the hold had no guard, and the inbox stayed off until Nixie was restarted. The guard now starts
+	/// whatever throws after the number is taken.
+	/// </summary>
+	[Fact]
+	public async Task A_second_sleep_whose_party_end_throws_still_has_a_guard_and_connects_again_once_it_has_slept()
+	{
+		var (sam, _) = await _w.Friends();
+		var sams = Watch(sam);
+		var clock = new GuardClock(sams.Flow);
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+
+		await sams.Flow.PowerAsync(sleeps: true);
+		var first = sams.Flow.Guarding;
+		Assert.Equal(1, clock.Looks);
+		Assert.True(HeldForSleep(sam.Inbox));
+
+		// the party's end (Leave) cancels what it was gathering: a listener of that which fails makes it throw
+		var threw = 0;
+		using var gathering = new CancellationTokenSource();
+		gathering.Token.Register(() =>
+		{
+			Interlocked.Increment(ref threw);
+			throw new InvalidOperationException("a listener that fails");
+		});
+		var gather = typeof(WatchTogetherSession).GetField("_gather", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+		gather.SetValue(sams.Session, gathering);
+
+		await sams.Flow.PowerAsync(sleeps: true); // (standby itself goes on: the handler never sees the fault)
+		gather.SetValue(sams.Session, null); // (the throw left it in place; the test's own, taken back before it is disposed)
+		Assert.Equal(1, threw); // the party's end did throw, or this test saw nothing
+		Assert.True(HeldForSleep(sam.Inbox)); // the first sleep's hold is still on
+		Assert.Equal(2, clock.Looks); // and the second sleep has its guard
+
+		clock.Pass(sams.Flow.WakeLook, 0); // the first guard's look: it is over, a newer word came
+		await first.WaitAsync(TimeSpan.FromSeconds(30));
+		Assert.True(HeldForSleep(sam.Inbox));
+
+		clock.Pass(TimeSpan.FromHours(1), 1); // it slept, and nobody says it is back
+		await Until(() => sam.Inbox.State == InboxLiveState.Live);
+		await sams.Flow.Guarding;
+		Assert.False(HeldForSleep(sam.Inbox));
+		Assert.Equal("Connected. What friends send arrives at once.", sam.Inbox.StatusText);
+	}
+
 	/// <summary>A context that takes what is posted to it and never runs it: a thread that is busy, as a window's while it waits.</summary>
 	private sealed class NeverRuns : SynchronizationContext
 	{
