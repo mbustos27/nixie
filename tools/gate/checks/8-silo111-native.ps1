@@ -149,6 +149,22 @@ function Sx-FindEntry([string]$Show) {
         if (-not $sxFirst) { continue }
         [void][OffscreenUi]::SetFocus($sxFirst)
         Start-Sleep -Milliseconds 300
+        # 1.23.3: the row may stand far along (the keyboard was left on a next episode, behind every title under way on a Silo profile
+        # whose next episodes come in Continue Watching's row), where its first cards are not realised: back to its start first (Left,
+        # until the first card there stops changing), then along it
+        $sxSame = 0; $sxWas = ''
+        for ($sxI = 0; $sxI -lt 80 -and $sxSame -lt 6; $sxI++) {
+            if ($sxAt = Sx-HomeEntry $Show) { return $sxAt }
+            Key 0x25
+            Start-Sleep -Milliseconds 150
+            $sxHead = $sxList.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $sxCond)
+            $sxName = if ($sxHead) { try { [string]$sxHead.Current.Name } catch { '' } } else { '' }
+            if ($sxName -eq $sxWas) { $sxSame++ } else { $sxSame = 0; $sxWas = $sxName }
+        }
+        $sxFirst = $sxList.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $sxCond)
+        if (-not $sxFirst) { continue }
+        [void][OffscreenUi]::SetFocus($sxFirst)
+        Start-Sleep -Milliseconds 300
         for ($sxI = 0; $sxI -lt 60; $sxI++) {
             if ($sxAt = Sx-HomeEntry $Show) { return $sxAt }
             Key 0x27

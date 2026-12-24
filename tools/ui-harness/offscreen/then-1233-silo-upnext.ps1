@@ -1,13 +1,13 @@
 # Nixie 1.23.3: Home's Up next on a native Silo sign-in whose next episodes are in Silo's Continue Watching row (its Next Up mode
 # "combined": no Next Up row listed). 1.12.3 showed that row as it was, so Next up was always empty: Drive-in's sign said "Nothing up
 # next" and Classic had no Up next row. Against the fake server's silo-native profile only (never a real server nor the Silo QA one):
-#   $env:NIXIE_FAKE_PROFILE='silo-native'; $env:NIXIE_LAYOUT='DriveIn'   # or Classic
+#   $env:NIXIE_FAKE_PROFILE='silo-native'; $env:NIXIE_LAYOUT='DriveIn'   # or Classic, Cinematic, Editorial
 #   run-offscreen.ps1 ... -Script wait:3 -NoA11y -Before offscreen\before-110-silo-native.ps1 -Then offscreen\then-1233-silo-upnext.ps1
 # What it checks, as the user sees it and as the app's log says it (counts only):
 #   1. the log's line per row: Next up's says its cards were taken from Continue watching's row and shows at least one; Continue
 #      watching's counts no next episode;
 #   2. Drive-in: the sign lists as many entries as the line says (4 at most), its link counts them all, and no "Nothing up next";
-#      any other theme: an "Up next" heading is on Home;
+#      any other theme: an "Up next" heading is on Home (Editorial: "UP NEXT", and one of its lines says "Next episode");
 #   3. Continue watching is still on Home.
 # Dot-sourced by drive.ps1: every name here starts with un / Un. ASCII only.
 $unTag = if ($env:NIXIE_LAYOUT) { $env:NIXIE_LAYOUT.ToLowerInvariant() } else { 'theme' }
@@ -32,10 +32,16 @@ Check "silo-upnext ($unTag): Continue watching counts no next episode" ("$unCont
 Check "silo-upnext ($unTag): no address in the lines" (-not ("$unNext $unCont" -match 'http|127\.0\.0\.1|localhost|sig='))
 
 # 2. what the theme shows
-$unHeading = Wait-Until { Find-Ui -Name 'Up next' -Type 'Text' } -Seconds 30 -PollMs 300
+$unTitle = if ($env:NIXIE_LAYOUT -eq 'Editorial') { 'UP NEXT' } else { 'Up next' } # Editorial's heading is in capitals
+$unHeading = Wait-Until { Find-Ui -Name $unTitle -Type 'Text' } -Seconds 30 -PollMs 300
 Check "silo-upnext ($unTag): Home shows Up next" ([bool]$unHeading) ''
 Start-Sleep -Milliseconds 1500
 Check "silo-upnext ($unTag): Home doesn't say Nothing up next" (-not (Find-Ui -Name 'Nothing up next' -Type 'Text')) ''
+if ($env:NIXIE_LAYOUT -eq 'Editorial') {
+    # Editorial's lines beside the hero keep places for next episodes: one of them says so
+    $unNextLine = Wait-Until { Find-Ui -Name 'Next episode' -Contains } -Seconds 10 -PollMs 300
+    Check "silo-upnext ($unTag): Up next's lines hold a next episode" ([bool]$unNextLine) ''
+}
 if ($env:NIXIE_LAYOUT -eq 'DriveIn' -and $unHeading) {
     $unLink = Find-Ui -Name 'All of Up next (' -Contains
     $unH = [OffscreenUi]::RectOf($unHeading)
