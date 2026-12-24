@@ -30,13 +30,15 @@ public static partial class BridgeRedaction
 		text = HeadersObject().Replace(text, m => m.Groups["pre"].Value
 			+ HeaderObjectValue().Replace(m.Groups["body"].Value, v => v.Groups["pre"].Value + Opening(v) + Mask + Closing(v)) + m.Groups["close"].Value);
 
+		// Authorization: MediaBrowser Client="FluentFin", ..., Token="x"  (header text, also inside other quotes)
+		// 1.23.4: before the quoted pairs. A quoted Authorization value with this inside it in the same quotes
+		// (Authorization="MediaBrowser Token="x"") ends, for the pair's pattern, at the quote after Token=, and the token stood after it
+		text = TokenAttribute().Replace(text, m => m.Groups["pre"].Value + Mask);
+
 		// "accessToken": "x" / 'AccessToken': 'x' / "X-Emby-Token": "x" / "Authorization": "MediaBrowser ... Token=\"x\""
 		// 1.23.4: also inside escaped JSON ({\"token\": \"x\"}), and a bare key with a quoted value (token=\"x\")
 		text = QuotedKeyValue().Replace(text, m => m.Groups["pre"].Value + Opening(m) + Mask + Closing(m));
 		text = BareKeyQuotedValue().Replace(text, m => m.Groups["pre"].Value + Opening(m) + Mask + Closing(m));
-
-		// Authorization: MediaBrowser Client="FluentFin", ..., Token="x"  (header text, also inside other quotes)
-		text = TokenAttribute().Replace(text, m => m.Groups["pre"].Value + Mask);
 
 		// X-Emby-Token: x / X-MediaBrowser-Token=x / Authorization: Bearer x (header lines)
 		text = HeaderValue().Replace(text, m => m.Groups["pre"].Value + Mask);

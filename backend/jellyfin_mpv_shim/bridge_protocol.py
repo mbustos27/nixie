@@ -906,6 +906,13 @@ def _quoted(match, value):
 _PATTERNS = (
     # devlogs: mpv's http-header-fields, the names only (before the rest)
     (_HEADER_FIELDS, _header_names_only),
+    # The MediaBrowser scheme's own spelling, plain and escaped, closed or
+    # cut short. Before the quoted pairs (Nixie 1.23.4): a quoted
+    # Authorization value with this inside it in the same quotes
+    # (`Authorization="MediaBrowser Token="x""`) ends, for the pair's
+    # pattern, at the quote after `Token=`, and the token stood after it.
+    (re.compile(r'\b(Token=\\*["\']?)[^&\s"\'\\<>,;]+'),
+     lambda m: m.group(1) + _REDACTED),
     # Quoted key/value pairs: JSON ("accessToken": "x"), a dict repr
     # ('X-Emby-Token': 'x'), with escaped quotes inside the value allowed.
     (re.compile(r'(?i)(["\']?(?:access_?token|x-emby-token|'
@@ -922,9 +929,6 @@ _PATTERNS = (
     (re.compile(r'(?i)\b(api_?key|x-emby-token|x-mediabrowser-token|'
                 r'access_?token)=' + _NOT_QUOTED + r'([^&\s"\'<>,;]+)'),
      lambda m: "%s=%s" % (m.group(1), _REDACTED)),
-    # The MediaBrowser scheme's own spelling, plain and escaped.
-    (re.compile(r'Token=\\"[^"\\]*\\"'), lambda m: 'Token=\\"%s\\"' % _REDACTED),
-    (re.compile(r'Token="[^"]*"'), lambda m: 'Token="%s"' % _REDACTED),
     # 1.11 silo (S6). On Silo the backend is never handed a token, so
     # `add_secret` has nothing to learn and these patterns are the whole of
     # the protection: Silo's signed stream reference (`st=`), a signed URL's

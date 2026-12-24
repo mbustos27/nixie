@@ -625,6 +625,43 @@ class RedactionTest(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(proto.redact(line), want)
 
+    # Nixie 1.23.4: a quoted Authorization value with the scheme's quoted
+    # Token inside it in the same quotes. The pair's pattern ends the value
+    # at the quote after `Token=`, so the scheme's own pattern runs first.
+    def test_a_quoted_token_inside_a_value_in_the_same_quotes(self):
+        e = '\\"'
+        for line in (
+                'Authorization="MediaBrowser Token="other-secret""',
+                '{%sAuthorization%s: %sMediaBrowser Token=%sother-secret%s%s}'
+                % (e, e, e, e, e, e),
+                'Authorization="MediaBrowser Client="c", Token="other-secret',
+                "X-Emby-Authorization='MediaBrowser Token='other-secret''"):
+            with self.subTest(line=line):
+                logged = proto.redact(line)
+                self.assertClean(logged)
+                self.assertIn("REDACTED", logged)
+                self.assertEqual(proto.redact(logged), logged)
+
+    def test_a_header_and_mpvs_header_fields_are_masked_as_before(self):
+        for line, want in (
+                ('Authorization: MediaBrowser Client="c", '
+                 'Token="other-secret"', 'Authorization: REDACTED'),
+                ('send MediaBrowser Client="c", Token="other-secret", V="1"',
+                 'send MediaBrowser Client="c", Token="REDACTED", V="1"'),
+                ('mpv: Token=\\"other-secret\\" kept',
+                 'mpv: Token=\\"REDACTED\\" kept'),
+                ('Set property: http-header-fields=["Authorization: '
+                 'MediaBrowser Token=\\"other-secret\\""] -> 1',
+                 'Set property: http-header-fields=[Authorization: REDACTED'),
+                ("Setting option 'http-header-fields' = 'X-Emby-Token: "
+                 "other-secret' (flags = 4)",
+                 "Setting option 'http-header-fields' = "
+                 "[X-Emby-Token: REDACTED"),
+                ("GET /x?token=other-secret&n=1 took 35 ms",
+                 "GET /x?token=REDACTED&n=1 took 35 ms")):
+            with self.subTest(line=line):
+                self.assertEqual(proto.redact(line), want)
+
     # Nixie 1.23.4: JSON inside a JSON string (a body or an event logged as
     # text) has a backslash before every quote, and no quoted pattern matched.
     def test_a_secret_in_escaped_json_is_masked(self):
