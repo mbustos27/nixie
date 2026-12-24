@@ -856,6 +856,25 @@ def _ffmpeg_header(match):
     return match.group(1) + _REDACTED
 # end fluentfin-mpv (devlogs)
 
+# fluentfin-mpv (Nixie 1.23.4): a secret key's quoted value, after the key
+# (group 1): the quote (2), the value (3) and its end (4). The value ends at
+# its closing quote, or, where its line has none (a line cut short, a text
+# that ends inside the value), at the end of that line: a quote that was
+# never closed used to match nothing, and the value stayed in the log. It
+# never runs past its line, and a backslash that ends the line or the text
+# (nothing after it to escape) ends the value too.
+_QUOTED_VALUE = (r'(["\'])((?:\\[^\r\n]|(?!\2)[^\\\r\n])*)'
+                 r'(\2|\\?(?=[\r\n]|\Z))')
+
+
+def _quoted(match, value):
+    """The key and its quote with `value` in the value's place; the closing
+    quote only where there was one."""
+    closed = match.group(2) if match.group(4) == match.group(2) else ""
+    return "%s%s%s%s" % (match.group(1), match.group(2), value, closed)
+# end fluentfin-mpv (Nixie 1.23.4)
+
+
 _PATTERNS = (
     # devlogs: mpv's http-header-fields, the names only (before the rest)
     (_HEADER_FIELDS, _header_names_only),
@@ -863,9 +882,8 @@ _PATTERNS = (
     # ('X-Emby-Token': 'x'), with escaped quotes inside the value allowed.
     (re.compile(r'(?i)(["\']?(?:access_?token|x-emby-token|'
                 r'x-mediabrowser-token|api_?key|(?:x-emby-)?authorization)'
-                r'["\']?\s*[:=]\s*)(["\'])((?:\\.|(?!\2)[^\\])*)\2'),
-     lambda m: "%s%s%s%s" % (m.group(1), m.group(2), _REDACTED,
-                             m.group(2))),
+                r'["\']?\s*[:=]\s*)' + _QUOTED_VALUE),
+     lambda m: _quoted(m, _REDACTED)),
     # Header lines: `Authorization: MediaBrowser ...`, `X-Emby-Token: x`.
     (re.compile(r'(?im)\b((?:x-emby-)?authorization\s*:\s*)[^\r\n]+'),
      lambda m: m.group(1) + _REDACTED),
@@ -890,9 +908,8 @@ _PATTERNS = (
      lambda m: "%s=%s" % (m.group(1), _REDACTED)),
     (re.compile(r'(?i)(["\']?(?:(?<![\w-])st|(?<![\w-])sig|signature|'
                 r'(?<![\w-])token|refresh_?token|x-profile-token)'
-                r'["\']?\s*[:=]\s*)(["\'])((?:\\.|(?!\2)[^\\])*)\2'),
-     lambda m: "%s%s%s%s" % (m.group(1), m.group(2), _REDACTED,
-                             m.group(2))),
+                r'["\']?\s*[:=]\s*)' + _QUOTED_VALUE),
+     lambda m: _quoted(m, _REDACTED)),
     (re.compile(r'(?i)\b(x-profile-token\s*:\s*)[^\s,;"\']+'),
      lambda m: m.group(1) + _REDACTED),
     (re.compile(r'(?i)\b(bearer\s+)[A-Za-z0-9._~+/=-]+'),
@@ -905,10 +922,8 @@ _PATTERNS = (
     # where Silo carries it in the path.
     (re.compile(r'(?i)\b(play_?session_?id=)([^&\s"\'<>,;]+)'),
      lambda m: m.group(1) + play_for_log(m.group(2))),
-    (re.compile(r'(?i)(["\']play_?session_?id["\']\s*:\s*)(["\'])'
-                r'((?:\\.|(?!\2)[^\\])*)\2'),
-     lambda m: "%s%s%s%s" % (m.group(1), m.group(2),
-                             play_for_log(m.group(3)), m.group(2))),
+    (re.compile(r'(?i)(["\']play_?session_?id["\']\s*:\s*)' + _QUOTED_VALUE),
+     lambda m: _quoted(m, play_for_log(m.group(3)))),
     (re.compile(r'(?i)(/api/v2/(?:stream|playback/transcode|playback)/)'
                 r'([^/?#&\s"\'<>,;)\]]+)'),
      lambda m: m.group(1) + (m.group(2) if m.group(2).lower()

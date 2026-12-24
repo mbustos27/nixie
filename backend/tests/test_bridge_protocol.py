@@ -201,7 +201,8 @@ class WriterTest(unittest.TestCase):
         began = time.monotonic()
         for key in ("accessToken", "token", "playSessionId"):
             line = '{"%s": "%s' % (key, tail)
-            self.assertEqual(proto.redact(line), line)
+            # Nixie 1.23.4: and the unclosed value goes, as a closed one does
+            self.assertNotIn(tail, proto.redact(line))
         self.assertLess(time.monotonic() - began, 2.0)
 
     def test_a_plays_id_is_logged_by_its_short_name(self):
@@ -542,6 +543,87 @@ class RedactionTest(unittest.TestCase):
         for line in lines:
             with self.subTest(line=line):
                 self.assertClean(proto.redact(line))
+
+    # Nixie 1.23.4: a quoted value whose quote is never closed on its line (a
+    # line cut short, a text that ends inside the value) and one that ends in
+    # a backslash matched nothing, and the value stayed in the log.
+    QUOTED_KEYS = (
+        '"accessToken": "%s', "'X-Emby-Token': '%s", '"api_key": "%s',
+        'Authorization="%s', '"token": "%s', "'st': '%s", 'sig="%s',
+        '"refresh_token": "%s', "'x-profile-token': '%s")
+    PLAY = "4f1c0ffee9d84b5a9c3b2a1d0e9f8a7b"
+
+    def _endings(self):
+        """(name, what follows the unclosed value, a later line that must
+        stay as it is)"""
+        after = "12:00:01 [info] the next line 'stays' as it \"is\""
+        return (
+            ("the text ends", "", None),
+            ("a backslash ends the text", "\\", None),
+            ("the line ends, a quote follows later", "\n", after),
+            ("the line ends, no quote follows", "\n", "12:00:01 plain"),
+            ("a backslash ends the line", "\\\n", after),
+            ("a Windows line end", "\r\n", after),
+            ("a backslash before a Windows line end", "\\\r\n", after),
+            ("an escaped quote and no closing one", "\\\"x\n", after),
+        )
+
+    def test_an_unclosed_quote_never_keeps_a_token(self):
+        for key in self.QUOTED_KEYS:
+            for name, ending, after in self._endings():
+                with self.subTest(key=key, ending=name):
+                    ending = ending.replace('"', key[-3])
+                    text = "12:00:00 [debug] {" + key % "other-secret" + ending
+                    logged = proto.redact(text + (after or ""))
+                    self.assertClean(logged)
+                    self.assertIn("REDACTED", logged)
+                    if after:  # the value never takes the next line with it
+                        self.assertTrue(logged.endswith(after), logged)
+                        self.assertEqual(logged.count("\n"), 1)
+                    self.assertEqual(proto.redact(logged), logged)
+
+    def test_an_unclosed_quote_never_keeps_the_registered_token(self):
+        for name, ending, after in self._endings():
+            with self.subTest(ending=name):
+                logged = proto.redact('{"accessToken": "%s%s%s' % (
+                    self.TOKEN, ending, after or ""))
+                self.assertClean(logged)
+
+    def test_an_unclosed_quote_never_keeps_a_plays_id(self):
+        short = proto.play_for_log(self.PLAY)
+        for key in ('"playSessionId": "%s', "'PlaySessionId': '%s",
+                    '"play_session_id": "%s'):
+            for name, ending, after in self._endings():
+                if "escaped" in name:
+                    continue  # the id would be another id: its own row below
+                with self.subTest(key=key, ending=name):
+                    logged = proto.redact(
+                        "{" + key % self.PLAY + ending + (after or ""))
+                    self.assertNotIn(self.PLAY, logged)
+                    self.assertIn(short, logged)
+                    if after:
+                        self.assertTrue(logged.endswith(after), logged)
+                    self.assertEqual(proto.redact(logged), logged)
+        logged = proto.redact('{"playSessionId": "%s\\"x\nnext "line"'
+                              % self.PLAY)
+        self.assertNotIn(self.PLAY, logged)
+        self.assertTrue(logged.endswith('\nnext "line"'), logged)
+
+    def test_a_closed_quote_is_masked_as_before(self):
+        for line, want in (
+                ('{"accessToken": "other-secret", "name": "kept"}',
+                 '{"accessToken": "REDACTED", "name": "kept"}'),
+                ("{'st': 'other-secret', 'n': 1}",
+                 "{'st': 'REDACTED', 'n': 1}"),
+                ('{"token": "other\\"secret", "name": "kept"}',
+                 '{"token": "REDACTED", "name": "kept"}'),
+                ('{"token": "other-secret\\\\"}', '{"token": "REDACTED"}'),
+                ('{"token": ""}', '{"token": "REDACTED"}'),
+                ('{"playSessionId": "%s", "n": 1}' % self.PLAY,
+                 '{"playSessionId": "%s", "n": 1}'
+                 % proto.play_for_log(self.PLAY))):
+            with self.subTest(line=line):
+                self.assertEqual(proto.redact(line), want)
 
     def test_whole_authorization_value_goes(self):
         """BRIDGE.md: Authorization *values* -- the device and client are
