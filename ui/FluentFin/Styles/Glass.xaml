@@ -106,6 +106,12 @@
                 TintLuminosityOpacity="0.34"
                 TintOpacity="0.62" />
             <SolidColorBrush x:Key="GlassTitleBarSolidBrush" Color="#2A1217" />
+            <!--
+                1.23.6 (CL-1): how much of the bar's own color lies under its glass once a page scrolls under it (TopBarChrome's
+                BarShade). The least that keeps the tabs at 4.5:1 with about 1 to spare over a white picture: at 0.88 they
+                measured 7.85:1 and the bar was close to a solid plate.
+            -->
+            <x:Double x:Key="GlassTitleBarShadeOpacity">0.72</x:Double>
             <SolidColorBrush x:Key="GlassTitleBarStrokeBrush" Color="#26FFEDE8" />
             <SolidColorBrush x:Key="GlassTabUnderlineBrush" Color="#F96985" />
             <!--  1.2.0, the button system (Nixie button review, section 3): dusk; text on hot pink is dark (6.7:1)  -->
@@ -248,6 +254,8 @@
                 TintLuminosityOpacity="0.85"
                 TintOpacity="0.5" />
             <SolidColorBrush x:Key="GlassTitleBarSolidBrush" Color="#FCEAE8" />
+            <!--  1.23.6 (CL-1): the light bar has no room to give (its tabs measured 4.63:1 at this)  -->
+            <x:Double x:Key="GlassTitleBarShadeOpacity">0.88</x:Double>
             <SolidColorBrush x:Key="GlassTitleBarStrokeBrush" Color="#1F500723" />
             <SolidColorBrush x:Key="GlassTabUnderlineBrush" Color="#BC1E47" />
             <!--  1.2.0, the button system (Nixie button review, section 3): noon  -->
@@ -336,6 +344,7 @@
             <!--  1.2.0, the top bar (glass stream): the system's window colour, its text colour for the hairline, the highlight for the tab  -->
             <SolidColorBrush x:Key="GlassTitleBarBrush" Color="{ThemeResource SystemColorWindowColor}" />
             <SolidColorBrush x:Key="GlassTitleBarSolidBrush" Color="{ThemeResource SystemColorWindowColor}" />
+            <x:Double x:Key="GlassTitleBarShadeOpacity">1</x:Double>
             <SolidColorBrush x:Key="GlassTitleBarStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="GlassTabUnderlineBrush" Color="{ThemeResource SystemColorHighlightColor}" />
             <!--  1.2.0, the button system (Nixie button review, section 3): high contrast, the system colours  -->

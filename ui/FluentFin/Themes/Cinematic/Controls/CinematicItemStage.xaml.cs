@@ -28,7 +28,7 @@ public sealed partial class CinematicItemStage : UserControl
 	{
 		CinematicResources.Ensure();
 		InitializeComponent();
-		WordsScrimFollow.Follow(SideScrim, Words, Stage, FluentFin.Core.WordsScrim.CinematicReach); // Nixie 1.23.6 (the overlap hunt's CI-1)
+		WordsScrimFollow.Follow(SideScrim, Words, Stage, FluentFin.Core.WordsScrim.CinematicItemReach); // Nixie 1.23.6 (the overlap hunt's CI-1)
 		UndoToast.Listen();
 		StageKeys.Attach(this, down: true); // Nixie 1.13 (cine, the hunt's Feel #1, F2): along its buttons, Up within it, Down below
 		foreach (var toggle in new[] { WatchedButton, FavoriteButton })

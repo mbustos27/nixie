@@ -307,6 +307,105 @@ function Of-SeasonShown([string]$Page) {
     $tab
 }
 
+# ---- the seasons' own scroller: Drive-in's and Cinematic's strip, Editorial's list (the release review's M1, m3, m4, m5) -------
+# every season among the seasons: its number, its element and its box on the screen (whole, also where the scroller cuts it)
+function Of-Seasons {
+    foreach ($type in 'TabItem', 'ListItem', 'Button') {
+        $ct = [System.Windows.Automation.ControlType]::$type
+        $hits = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $ct))) |
+                ForEach-Object {
+                    if ("$($_.Cached.Name)" -match '^Season (\d+)(,|$)') {
+                        $n = [int]$Matches[1]
+                        try { $r = $_.Current.BoundingRectangle; $off = $_.Current.IsOffscreen } catch { return }
+                        if ($r.IsEmpty) { return }
+                        [pscustomobject]@{ N = $n; E = $_; X = $r.X; Y = $r.Y; W = $r.Width; H = $r.Height; Off = $off }
+                    }
+                })
+        if ($hits.Count) { return $hits }
+    }
+    @()
+}
+# the scroller the seasons are in: the smallest one that scrolls their way and holds a season
+function Of-SeasonScroller {
+    $vertical = $ofTheme -eq 'Editorial'
+    $seasons = @(Of-Seasons)
+    $best = $null
+    foreach ($e in @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsScrollPatternAvailableProperty, $true))))) {
+        try {
+            $r = $e.Current.BoundingRectangle
+            if ($r.IsEmpty) { continue }
+            $p = $e.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+            if ($vertical -and -not $p.Current.VerticallyScrollable) { continue }
+            if (-not $vertical -and -not $p.Current.HorizontallyScrollable) { continue }
+            $holds = @($seasons | Where-Object { ($_.X + $_.W / 2) -ge $r.X -and ($_.X + $_.W / 2) -le ($r.X + $r.Width) -and ($_.Y + $_.H / 2) -ge $r.Y -and ($_.Y + $_.H / 2) -le ($r.Y + $r.Height) }).Count
+            if ($holds -lt 1) { continue }
+            if (-not $best -or ($r.Width * $r.Height) -lt ($best.W * $best.H)) { $best = [pscustomobject]@{ E = $e; P = $p; X = $r.X; Y = $r.Y; W = $r.Width; H = $r.Height; Vertical = $vertical } }
+        } catch { }
+    }
+    $best
+}
+function Of-ScrollerAt($S) { if ($S.Vertical) { [double]$S.P.Current.VerticalScrollPercent } else { [double]$S.P.Current.HorizontalScrollPercent } }
+function Of-ScrollerTo($S, [double]$Percent) {
+    $none = [System.Windows.Automation.ScrollPattern]::NoScroll
+    if ($S.Vertical) { $S.P.SetScrollPercent($none, $Percent) } else { $S.P.SetScrollPercent($Percent, $none) }
+    Start-Sleep -Milliseconds 900
+}
+# '' when Season $N is whole inside the seasons' scroller, else why not
+function Of-WholeInList([int]$N) {
+    $s = Of-SeasonScroller
+    if (-not $s) { return 'the seasons do not scroll here' }
+    $it = @(Of-Seasons | Where-Object { $_.N -eq $N })[0]
+    if (-not $it) { return "no Season $N" }
+    if ($it.Off) { return 'off screen' }
+    $full = Of-FullSize $N $s.Vertical
+    $shown = if ($s.Vertical) { $it.H } else { $it.W }
+    if ($shown -lt $full - 3) { return ("cut by the list's edge ({0:N0} of its {1:N0} px show)" -f $shown, $full) }
+    ''
+}
+# A season's whole size along its scroller (its height in a list, its width in a strip). UI Automation gives a season cut by the
+# scroller's edge the box of the part that shows, so a season's whole size is that of the largest with as many digits.
+function Of-FullSize([int]$N, [bool]$Vertical) {
+    $like = @(Of-Seasons | Where-Object { -not $_.Off -and "$($_.N)".Length -eq "$N".Length })
+    if ($Vertical) { [double]($like | Measure-Object H -Maximum).Maximum } else { [double]($like | Measure-Object W -Maximum).Maximum }
+}
+function Of-KeyTo([string]$What, [int]$Vk, [int]$Want) {
+    Key $Vk; Start-Sleep -Milliseconds 650
+    $f = Of-Focus
+    $on = $f -and "$($f.name)" -match "^Season $Want(,|$)"
+    Of-Check "the seasons: $What puts the keyboard on Season $Want" ([bool]$on) (Of-FocusText $f)
+    if ($on) { $why = Of-WholeInList $Want; Of-Check "the seasons: Season $Want, where $What put the keyboard, is whole in the list" ($why -eq '') $why }
+}
+# m3: a season of two tubes cut at the strip's edge so that one whole tube shows reads as another season ("13" as "1"). At an
+# edge a season shows whole, or less than most of one tube (the narrowest season is one tube wide).
+function Of-TubesCut([string]$Page) {
+    $s = Of-SeasonScroller
+    if (-not $s) { Say "overlap1236 ($ofTag, $($script:ofSize)): ${Page}: the seasons fit (no edge cuts one)"; return }
+    $all = @(Of-Seasons | Where-Object { -not $_.Off } | Sort-Object N)
+    # one tube: a season of one digit that shows whole (the widest of them: a cut one is narrower)
+    $unit = [double](($all | Where-Object { $_.N -lt 10 } | Measure-Object W -Maximum).Maximum)
+    if (-not ($unit -gt 0)) { $unit = [double](($all | Measure-Object W -Maximum).Maximum) / 2 }
+    $bad = @()
+    foreach ($it in @($all | Where-Object { $_.N -ge 10 })) {
+        $full = Of-FullSize $it.N $false
+        if ($it.W -lt $full - 1.5 -and $it.W -gt 0.6 * $unit) { $bad += ("Season {0} shows {1:N0} of its {2:N0} px (one tube is {3:N0})" -f $it.N, $it.W, $full, $unit) }
+    }
+    Say ("overlap1236 ($ofTag, $($script:ofSize)): ${Page}: the strip {0:N0}+{1:N0}, one tube {2:N0}; seasons {3}" -f $s.X, $s.W, $unit, (($all | ForEach-Object { "{0}:{1:N0}+{2:N0}" -f $_.N, ($_.X - $s.X), $_.W }) -join ' '))
+    Of-Check "${Page}: no season's number is cut to another number at the strip's edges" ($bad.Count -eq 0) ($bad -join '; ')
+}
+# an entry of an episode's own menu, by the menu key on its row ($Like: its name's pattern)
+function Of-EpisodeMenu([string]$Like, [string]$Item) {
+    $el = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
+            Where-Object { $_.Cached.Name -match $Like })[0]
+    if (-not $el) { throw "no episode named like $Like" }
+    [void][OffscreenUi]::SetFocus($el); Start-Sleep -Milliseconds 600
+    Key 0x5D
+    $names = @(Wait-Until { $n = @(G2-MenuNames); if ($n.Count) { , $n } } -Seconds 6 -PollMs 200)
+    $it = Wait-Until { $i = G2-PopupItem $Item; if (-not $i) { $i = @(G2-MenuItems | Where-Object { try { $_.Current.Name -eq $Item } catch { $false } })[0] }; $i } -Seconds 5 -PollMs 150
+    if (-not $it) { G2-CloseFlyouts; throw "the episode's menu has no '$Item' ($($names -join ' | '))" }
+    [void](Invoke-Element $it)
+}
+function Of-OnSeason($f) { [bool]($f -and "$($f.name)" -match '^Season \d+(,|$)') }
+
 foreach ($ofS in $ofSizes) {
     $script:ofSize = $ofS
     [void](Set-GateSize $ofS)
@@ -354,6 +453,7 @@ foreach ($ofS in $ofSizes) {
         $f = Of-Focus
         Of-Check 'series: the keyboard is still on Play (bringing the season into view took no focus)' ($f -and $f.automationId -eq 'PlayButton') (Of-FocusText $f)
         Shot "$ofTag-$ofS-series"
+        if ($ofTheme -eq 'DriveIn') { Of-TubesCut 'series' }
         if ($ofTheme -eq 'Editorial' -and $ofS -eq '1920x1080') {
             # ED-2: the first episode of the season shown is on the first screen
             $row = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
@@ -400,6 +500,7 @@ foreach ($ofS in $ofSizes) {
             if (Wait-Until { [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "Mark Season $ofSeason of ", '') } -Seconds 25 -PollMs 250) {
                 Start-Sleep -Milliseconds 3500
                 [void](Of-SeasonShown 'season')
+                if ($ofTheme -eq 'DriveIn') { Of-TubesCut 'season' }
                 $f = Of-Focus
                 Of-Check 'season: the keyboard is still on Play' ($f -and $f.automationId -eq 'PlayButton') (Of-FocusText $f)
                 Shot "$ofTag-$ofS-season"
@@ -407,6 +508,107 @@ foreach ($ofS in $ofSizes) {
             else { Of-Check "season: Season $ofSeason's page opens" $false 'no Mark Season button' }
         }
         else { Say "overlap1236: no 'Season $ofSeason details' link in $ofTheme (its season page is not checked)" }
+    }
+
+    # the release review's M1 (and m4): Editorial's Seasons list scrolls inside its panel, and the keyboard still walks all of it
+    Of-Part 'seasonkeys' {
+        if ($ofTheme -ne 'Editorial') { return }
+        Of-OpenSeries
+        $s = Of-SeasonScroller
+        if (-not $s) { throw 'the Seasons list of a 14-season show does not scroll' }
+        $all = @(Of-Seasons | Sort-Object N)
+        Say ("overlap1236 ($ofTag, $ofS): the Seasons list {0:N0},{1:N0} {2:N0}x{3:N0} at {4:N1}%; lines {5}" -f $s.X, $s.Y, $s.W, $s.H, (Of-ScrollerAt $s),
+            (($all | ForEach-Object { "{0}:{1:N0}+{2:N0}{3}" -f $_.N, ($_.Y - $s.Y), $_.H, $(if ($_.Off) { 'o' } else { '' }) }) -join ' '))
+        # m4: as it opens, the list starts on a line's top: the first line showing is whole (the list's end is cut mid-line by design)
+        # (a line the list's edge cuts has the box of the part that shows: a whole line is 62 px tall)
+        $top = @($all | Where-Object { -not $_.Off } | Sort-Object Y)[0]
+        Of-Check 'the Seasons list opens on a line''s top (no line is sliced under the SEASONS heading)' ($top -and $top.H -ge 61) $(if ($top) { "the first line showing, Season $($top.N), shows {0:N0} of its 62 px" -f $top.H } else { 'no line showing' })
+        $why = Of-WholeInList $ofSeason
+        Of-Check "the Seasons list opens with Season $ofSeason whole in it" ($why -eq '') $why
+        Shot "$ofTag-$ofS-seasons-open"
+
+        # M1: Down, End, Up, Home, Down, Up: one line a key, and the list's two ends
+        [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
+        Of-KeyTo 'Down' 0x28 ($ofSeason + 1)
+        Of-KeyTo 'End' 0x23 14
+        Of-KeyTo 'Up' 0x26 13
+        Of-KeyTo 'Home' 0x24 1
+        Of-KeyTo 'Down (from the first)' 0x28 2
+        Of-KeyTo 'Up (back to the first)' 0x26 1
+        # Page Down and Page Up: a screen of lines at a time, the keyboard with them (never a list scrolled away from its keyboard)
+        $s = Of-SeasonScroller
+        $page = [Math]::Max(1, [Math]::Floor(($s.H - 3) / 64))
+        Of-KeyTo 'Page Down' 0x22 (1 + $page)
+        Of-KeyTo 'Page Up' 0x21 1
+        Of-KeyTo 'End (again)' 0x23 14
+        Of-KeyTo 'Page Up (from the last)' 0x21 (14 - $page)
+        Of-KeyTo 'Page Down (to the last)' 0x22 14
+        Shot "$ofTag-$ofS-seasons-end"
+        # the D-pad walks the lines as the arrows do
+        Of-KeyTo 'D-pad Up' 0xCB 13
+        Of-KeyTo 'D-pad Down' 0xCC 14
+        # and none of it is a trap: Tab and Shift+Tab leave the list, and the D-pad leaves it from its first line
+        Key 0x09; Start-Sleep -Milliseconds 650
+        $f = Of-Focus
+        Of-Check 'the seasons: Tab leaves the list' ($f -and -not (Of-OnSeason $f)) (Of-FocusText $f)
+        [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
+        Key 0x09 -Shift; Start-Sleep -Milliseconds 650
+        $f = Of-Focus
+        Of-Check 'the seasons: Shift+Tab leaves the list' ($f -and -not (Of-OnSeason $f)) (Of-FocusText $f)
+    }
+
+    # where the D-pad goes from Editorial's season list, written down and not judged: at 1100 px no direction leaves the list
+    # here, on 1.23.5 as well (its list did not scroll), so it is not this release's; whether a real gamepad is held there is
+    # not known (these are posted keys). Its own part, so it runs on a build whose list does not scroll too.
+    Of-Part 'seasonpad' {
+        if ($ofTheme -ne 'Editorial') { return }
+        Of-OpenSeries
+        $out = @()
+        foreach ($pad in @(@{ N = 'Up (from the first line)'; K = 0xCB; First = 0x24 }, @{ N = 'Left'; K = 0xCD }, @{ N = 'Right'; K = 0xCE }, @{ N = 'Down (from the last line)'; K = 0xCC; First = 0x23 })) {
+            [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
+            if ($pad.First) { Key $pad.First; Start-Sleep -Milliseconds 650 }
+            Key $pad.K; Start-Sleep -Milliseconds 650
+            $f = Of-Focus
+            if ($f -and -not (Of-OnSeason $f)) { $out += $pad.N }
+            Say "overlap1236 ($ofTag, $ofS): the D-pad's $($pad.N) from the seasons goes to $(Of-FocusText $f)"
+        }
+        Say "overlap1236 ($ofTag, $ofS): the D-pad leaves the season list by: $(if ($out.Count) { $out -join ', ' } else { 'no direction' })"
+    }
+
+    # the release review's m5: the seasons come back to the current one only when it, or the width, changes. A browse along
+    # them with the mouse stays where it is when an episode is marked watched (the seasons are made again then).
+    Of-Part 'seasonstay' {
+        if ($ofTheme -eq 'Classic') { return }
+        Of-OpenSeries
+        $s = Of-SeasonScroller
+        if (-not $s) { Say "overlap1236 ($ofTag, $ofS): the 14 seasons fit here (nothing to browse away from)"; return }
+        # a browse away from the current season: part of the way (new seasons would start at the strip's beginning, which a
+        # browse to the beginning could not tell from staying), else to the beginning
+        $at = -1
+        foreach ($to in 35, 0) {
+            Of-ScrollerTo $s $to
+            if ((Of-WholeInList $ofSeason) -ne '') { $at = Of-ScrollerAt $s; break }
+        }
+        if ($at -lt 0) { Say "overlap1236 ($ofTag, $ofS): Season $ofSeason shows wherever the seasons are browsed to here; nothing to browse away from"; return }
+        # an episode marked by its own menu (the menu key on its row; the mouse's right click opens the same menu)
+        foreach ($turn in @(@{ Item = 'Mark as unwatched'; Say = 'an episode marked unwatched' }, @{ Item = 'Mark as watched'; Say = 'and marked watched again (the fixture as it was)' })) {
+            $from = Get-Epoch
+            Of-EpisodeMenu "^S$ofSeason E1\b" $turn.Item
+            $took = Wait-Until { @(Get-Requests $from | Where-Object { $_.route -in 'played', 'native-watched' }).Count -ge 1 } -Seconds 12 -PollMs 300
+            Start-Sleep -Milliseconds 3000
+            $s = Of-SeasonScroller
+            $now = if ($s) { Of-ScrollerAt $s } else { -1 }
+            Of-Check "$($turn.Say): the server was told" ([bool]$took) ''
+            Of-Check "$($turn.Say): seasons browsed with the mouse stay where they are (not pulled back to Season $ofSeason)" ([Math]::Abs($now - $at) -le 1.5) ("browsed to {0:N1}%, {1:N1}% after the mark" -f $at, $now)
+            if ($turn.Item -eq 'Mark as unwatched') { Shot "$ofTag-$ofS-seasons-stay" }
+        }
+        # another season picked (Narrator's Select on one that is off screen): the seasons do go to the new current one
+        $last = Of-SeasonEl 14
+        if ($last) {
+            [void](Invoke-Element $last); Start-Sleep -Milliseconds 3500
+            $why = Of-WholeInList 14
+            Of-Check 'a season picked while it is off screen is brought on screen (the current season changed)' ($why -eq '') $why
+        }
     }
 
     Of-Part 'letters' {

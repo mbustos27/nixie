@@ -98,9 +98,20 @@ public sealed partial class CinematicTabStrip : UserControl
 	/// </summary>
 	public bool KeepsSelectedInView { get; set; }
 
-	private void RevealSelectedLater()
+	/// <summary>
+	/// 1.23.6 (the release review's m5): what the strip was last brought to: the tab shown, by what it stands for (a season's id).
+	/// The same tabs are shown again at every change of an episode (one marked watched), and a strip browsed with the mouse
+	/// jumped back each time: it goes to the tab shown when that is another one, at a new width, and when the strip is made.
+	/// </summary>
+	private object? _revealedFor;
+
+	internal static object? KeyOf(CinematicTab? tab) =>
+		tab is null ? null : tab.Payload is Jellyfin.Sdk.Generated.Models.BaseItemDto { Id: { } id } ? id : tab.Label;
+
+	/// <param name="always">False: only when the tab shown is another one than the strip was last brought to.</param>
+	private void RevealSelectedLater(bool always = true)
 	{
-		if (KeepsSelectedInView)
+		if (KeepsSelectedInView && (always || !Equals(KeyOf(_buttons.FirstOrDefault(b => b.Tab.IsSelected)?.Tab), _revealedFor)))
 		{
 			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, RevealSelected);
 		}
@@ -111,7 +122,10 @@ public sealed partial class CinematicTabStrip : UserControl
 		if (KeepsSelectedInView && IsLoaded && _buttons.FirstOrDefault(b => b.Tab.IsSelected) is { } button)
 		{
 			_panel.UpdateLayout();
-			CurrentInView.Reveal(_scroller, button);
+			if (CurrentInView.Reveal(_scroller, button))
+			{
+				_revealedFor = KeyOf(button.Tab);
+			}
 		}
 	}
 
@@ -138,7 +152,7 @@ public sealed partial class CinematicTabStrip : UserControl
 				_buttons[i].IsTabStop = i == stop;
 			}
 
-			RevealSelectedLater(); // 1.23.6
+			RevealSelectedLater(always: false); // 1.23.6: the same tabs: only when another one is shown
 			return;
 		}
 

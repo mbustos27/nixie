@@ -90,8 +90,18 @@ public sealed class Overlap1236Tests
 		Assert.Equal("Collapsed", (string?)shade.Attribute("Visibility"));
 		Assert.Equal("False", (string?)shade.Attribute("IsHitTestVisible"));
 		Assert.Equal("{ThemeResource GlassTitleBarSolidBrush}", (string?)shade.Attribute("Fill"));
-		var opacity = double.Parse((string)shade.Attribute("Opacity")!, System.Globalization.CultureInfo.InvariantCulture);
-		Assert.InRange(opacity, 0.85, 0.95); // a white picture comes down to about the window's own ground; never a solid bar
+		// how much of it: each theme's own (the release review's m2). The dark bar takes the least that keeps its tabs 4.5:1 with
+		// about 1 to spare (at 0.88 they measured 7.85:1 and the bar was close to a solid plate); the light bar has no room to give
+		Assert.Equal("{ThemeResource GlassTitleBarShadeOpacity}", (string?)shade.Attribute("Opacity"));
+		var glassXaml = XDocument.Load(Path.Combine(Root, "Styles", "Glass.xaml"));
+		double ShadeIn(string theme) => double.Parse(
+			glassXaml.Descendants().Single(d => d.Name.LocalName == "ResourceDictionary" && (string?)d.Attribute(Xaml + "Key") == theme)
+				.Elements().Single(e => (string?)e.Attribute(Xaml + "Key") == "GlassTitleBarShadeOpacity").Value,
+			System.Globalization.CultureInfo.InvariantCulture);
+		Assert.InRange(ShadeIn("Dark"), 0.62, 0.80); // never a solid bar, and never so little that a white picture washes the tabs
+		Assert.InRange(ShadeIn("Light"), 0.85, 0.95);
+		Assert.True(ShadeIn("Dark") < ShadeIn("Light"));
+		Assert.Equal(1, ShadeIn("HighContrast")); // no glass there: the bar is the window's own color
 
 		var group = doc.Descendants().Single(e => e.Name.LocalName == "VisualStateGroup" && (string?)e.Attribute(Xaml + "Name") == "ScrollStates");
 		var states = group.Elements().Select(e => (string?)e.Attribute(Xaml + "Name")).ToList();
@@ -212,14 +222,18 @@ public sealed class Overlap1236Tests
 		Assert.Equal("3", (string?)lines.Attribute("Margin"));
 		Assert.Equal(3, EditorialSeasonsPanel.RingRoom);
 
+		// one Tab stop, as the list is: a scroll viewer is a Tab scope of its own, and Tab walked every line of a long show
+		Assert.Equal("Once", (string?)scroller.Attribute("TabFocusNavigation"));
+
 		var code = Source("Themes", "Editorial", "Controls", "EditorialSeasonsPanel.xaml.cs");
 		var keys = code.IndexOf("private void Lines_KeyDown(", StringComparison.Ordinal);
-		var show = code[code.IndexOf("private void ShowSelectedLine()", StringComparison.Ordinal)..keys];
-		// a scroll viewer takes Up and Down for itself: the lines answer first, only while the list scrolls, and never at its ends
+		var show = code[code.IndexOf("private void ShowSelectedLine()", StringComparison.Ordinal)..code.IndexOf("internal static double OpenOffset(", StringComparison.Ordinal)];
+		// a scroll viewer takes the keys for itself: the lines answer first, only while the list scrolls
 		Assert.Contains("Lines.KeyDown += Lines_KeyDown;", code);
-		Assert.Contains("if (e.Handled || step == 0 || !(LinesScroller.ScrollableHeight > 0))", code[keys..]);
-		Assert.Contains("if (to - step >= 0 && to >= 0 && to < tabs.Count)", code[keys..]);
-		Assert.Contains("LinesScroller.ChangeView(null, to, null, disableAnimation: true);", show);
+		Assert.Contains("if (e.Handled || !(LinesScroller.ScrollableHeight > 0))", code[keys..]);
+		Assert.Contains("if (LineFor(e.Key, at, tabs.Count, PageOf(LinesScroller.ViewportHeight)) is not { } to)", code[keys..]);
+		Assert.Contains("e.Handled = to == at || tabs[to].Focus(FocusState.Keyboard);", code[keys..]);
+		Assert.Contains("LinesScroller.ChangeView(null, OpenOffset(index, LinesScroller.ViewportHeight, LinesScroller.ScrollableHeight), null, disableAnimation: true);", show);
 		Assert.DoesNotContain(".Focus(", show);
 		Assert.DoesNotContain("StartBringIntoView", show);
 		Assert.Contains("tabs.Any(t => t.FocusState != FocusState.Unfocused)", show);
@@ -228,5 +242,139 @@ public sealed class Overlap1236Tests
 		{
 			Assert.Contains("SeasonsPanel.IsUnderWords = narrow;", Source("Themes", "Editorial", "Views", page));
 		}
+	}
+
+	// ---- the release review of 1.23.6 (M1, m4, m5)
+
+	/// <summary>
+	/// M1: with the lines in a scroll viewer, Home, End, Page Up and Page Down scrolled the list and left the keyboard where it
+	/// was (on a line that could be off screen). The lines answer all six keys of a list, and the D-pad's two.
+	/// </summary>
+	[Theory]
+	[InlineData(Windows.System.VirtualKey.Down, 11, 12)]
+	[InlineData(Windows.System.VirtualKey.Up, 11, 10)]
+	[InlineData(Windows.System.VirtualKey.Home, 11, 0)]
+	[InlineData(Windows.System.VirtualKey.End, 11, 13)]
+	[InlineData(Windows.System.VirtualKey.Home, 0, 0)]   // the list's own key even there: the page does not scroll for it
+	[InlineData(Windows.System.VirtualKey.End, 13, 13)]
+	[InlineData(Windows.System.VirtualKey.PageDown, 0, 5)]
+	[InlineData(Windows.System.VirtualKey.PageDown, 11, 13)]
+	[InlineData(Windows.System.VirtualKey.PageUp, 13, 8)]
+	[InlineData(Windows.System.VirtualKey.PageUp, 2, 0)]
+	[InlineData(Windows.System.VirtualKey.GamepadDPadDown, 3, 4)]
+	[InlineData(Windows.System.VirtualKey.GamepadDPadUp, 3, 2)]
+	[InlineData(Windows.System.VirtualKey.GamepadLeftThumbstickDown, 3, 4)]
+	[InlineData(Windows.System.VirtualKey.GamepadLeftThumbstickUp, 3, 2)]
+	public void TheKeys_WalkALongShowsSeasons(Windows.System.VirtualKey key, int at, int to) =>
+		Assert.Equal(to, EditorialSeasonsPanel.LineFor(key, at, count: 14, page: 5));
+
+	[Theory]
+	[InlineData(Windows.System.VirtualKey.Up, 0)]                 // the ends: the page's own way out of the panel, as before
+	[InlineData(Windows.System.VirtualKey.Down, 13)]
+	[InlineData(Windows.System.VirtualKey.GamepadDPadUp, 0)]
+	[InlineData(Windows.System.VirtualKey.GamepadDPadDown, 13)]
+	[InlineData(Windows.System.VirtualKey.Left, 5)]               // not the list's keys
+	[InlineData(Windows.System.VirtualKey.Right, 5)]
+	[InlineData(Windows.System.VirtualKey.Tab, 5)]
+	[InlineData(Windows.System.VirtualKey.Enter, 5)]
+	[InlineData(Windows.System.VirtualKey.GamepadDPadLeft, 5)]
+	[InlineData(Windows.System.VirtualKey.Home, -1)]              // the keyboard is not on a line
+	[InlineData(Windows.System.VirtualKey.End, 14)]
+	public void TheKeysTheListLeavesAlone(Windows.System.VirtualKey key, int at) =>
+		Assert.Null(EditorialSeasonsPanel.LineFor(key, at, count: 14, page: 5));
+
+	[Fact]
+	public void APageOfLines_IsThoseThatShowWhole()
+	{
+		Assert.Equal(5, EditorialSeasonsPanel.PageOf(EditorialSeasonsPanel.LinesCap(14, underWords: false)));
+		Assert.Equal(3, EditorialSeasonsPanel.PageOf(EditorialSeasonsPanel.LinesCap(14, underWords: true)));
+		Assert.Equal(1, EditorialSeasonsPanel.PageOf(20)); // never none: the key always moves
+		Assert.Equal(1, EditorialSeasonsPanel.PageOf(0));
+		// a page key never goes past an end, whatever the page
+		Assert.Equal(13, EditorialSeasonsPanel.LineFor(Windows.System.VirtualKey.PageDown, 12, 14, 50));
+		Assert.Equal(0, EditorialSeasonsPanel.LineFor(Windows.System.VirtualKey.PageUp, 1, 14, 0));
+	}
+
+	/// <summary>
+	/// m4: the list opened about centered on the season shown, at an offset mid-line: the first line showing was sliced under the
+	/// SEASONS heading. It rests on a line's top; only a line that shows whole nowhere else rests at the list's end.
+	/// </summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public void TheSeasonsList_OpensOnALinesTop_WithTheSeasonShownWholeInIt(bool underWords)
+	{
+		const double pitch = EditorialSeasonsPanel.Line + EditorialSeasonsPanel.LineGap;
+		var viewport = EditorialSeasonsPanel.LinesCap(14, underWords);
+		var scrollable = (2 * EditorialSeasonsPanel.RingRoom) + (14 * EditorialSeasonsPanel.Line) + (13 * EditorialSeasonsPanel.LineGap) - viewport;
+		for (var index = 0; index < 14; index++)
+		{
+			var to = EditorialSeasonsPanel.OpenOffset(index, viewport, scrollable);
+			var top = EditorialSeasonsPanel.RingRoom + (index * pitch);
+			Assert.InRange(to, 0, scrollable);
+			Assert.True(top >= to && top + EditorialSeasonsPanel.Line <= to + viewport, $"season {index + 1} is whole in view at {to}");
+			// on a line's top: no line is cut by the list's upper edge, not by a pixel (a multiple of the pitch left 1 px of the
+			// line before showing: the first run of the gate on this fix)
+			var onALine = Enumerable.Range(0, 14).All(i =>
+				EditorialSeasonsPanel.RingRoom + (i * pitch) >= to || EditorialSeasonsPanel.RingRoom + (i * pitch) + EditorialSeasonsPanel.Line <= to);
+			// the last line shows whole only at the list's end (the cap ends mid-line)
+			Assert.True(onALine || (index == 13 && to == scrollable), $"season {index + 1}: {to}");
+		}
+
+		// the hunt's show, season 12: lines 9 to 13 whole beside the words (it was at the list's end, 546, season 9 cut in half)
+		if (!underWords)
+		{
+			Assert.Equal((8 * pitch) + 1, EditorialSeasonsPanel.OpenOffset(11, viewport, scrollable));
+			Assert.Equal(546, scrollable);
+		}
+
+		Assert.Equal(0, EditorialSeasonsPanel.OpenOffset(11, 0, scrollable));  // not laid out
+		Assert.Equal(0, EditorialSeasonsPanel.OpenOffset(11, viewport, 0));    // nothing to scroll
+		Assert.Equal(0, EditorialSeasonsPanel.OpenOffset(-1, viewport, scrollable));
+	}
+
+	/// <summary>
+	/// m5: the seasons are made again whenever an episode changes (one marked watched). Each theme's strip or list goes to the
+	/// current season only when that is another season, at another width, or when the page is shown; seasons browsed with the
+	/// mouse stay where they are otherwise. The running app: then-1236-overlap.ps1, part seasonstay.
+	/// </summary>
+	[Fact]
+	public void TheSeasons_GoToTheCurrentOne_OnlyWhenItOrTheWidthChanges()
+	{
+		// Editorial's list
+		var panel = Source("Themes", "Editorial", "Controls", "EditorialSeasonsPanel.xaml.cs");
+		Assert.Contains("var reveal = !same || shown != _shownSeason;", panel);
+		Assert.Contains("FitLines(reveal);", panel);
+		Assert.Contains("Loaded += (_, _) => FitLines();", panel); // shown again: it goes there
+		var fit = panel[panel.IndexOf("private void FitLines(bool reveal = true)", StringComparison.Ordinal)..panel.IndexOf("private void ShowSelectedLine()", StringComparison.Ordinal)];
+		Assert.Contains("if (reveal)\n\t\t{\n\t\t\tDispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, ShowSelectedLine);", fit);
+
+		// Drive-in's tubes
+		var helper = Source("Controls", "CurrentInView.cs");
+		Assert.Contains("if (index < 0 || (!always && list![index].Dto.Id == shown))", helper);
+		Assert.Contains("Later(always: false); // the pills are made anew", helper);
+		Assert.Equal(2, helper.Split("Later(always: true);").Length - 1); // a new width, and the page shown
+
+		// Cinematic's tabs: the same tabs shown again go there only for another tab; tabs made anew always
+		var strip = Source("Themes", "Cinematic", "Controls", "CinematicTabStrip.cs");
+		var inPlace = strip[strip.IndexOf("public void SetTabs(", StringComparison.Ordinal)..strip.IndexOf("var focusedAt =", StringComparison.Ordinal)];
+		Assert.Contains("RevealSelectedLater(always: false);", inPlace);
+		Assert.Contains("RevealSelectedLater(); // 1.23.6", strip[strip.IndexOf("var focusedAt =", StringComparison.Ordinal)..]);
+		Assert.Contains("_revealedFor = KeyOf(button.Tab);", strip);
+	}
+
+	[Fact]
+	public void ACinematicTab_IsKnownByWhatItStandsFor_NotByItsWords()
+	{
+		var id = Guid.NewGuid();
+		var first = new FluentFin.Themes.Cinematic.Controls.CinematicTab("Season 12", "Season 12, 2 of 4 watched", true, new Jellyfin.Sdk.Generated.Models.BaseItemDto { Id = id });
+		// the same season made again, its words changed by the mark (3 of 4 watched)
+		var again = new FluentFin.Themes.Cinematic.Controls.CinematicTab("Season 12", "Season 12, 3 of 4 watched", true, new Jellyfin.Sdk.Generated.Models.BaseItemDto { Id = id });
+		var other = new FluentFin.Themes.Cinematic.Controls.CinematicTab("Season 12", "Season 12", true, new Jellyfin.Sdk.Generated.Models.BaseItemDto { Id = Guid.NewGuid() });
+		Assert.Equal(FluentFin.Themes.Cinematic.Controls.CinematicTabStrip.KeyOf(first), FluentFin.Themes.Cinematic.Controls.CinematicTabStrip.KeyOf(again));
+		Assert.NotEqual(FluentFin.Themes.Cinematic.Controls.CinematicTabStrip.KeyOf(first), FluentFin.Themes.Cinematic.Controls.CinematicTabStrip.KeyOf(other));
+		// a tab that stands for no item (the library's sections): its label
+		Assert.Equal("All", FluentFin.Themes.Cinematic.Controls.CinematicTabStrip.KeyOf(new FluentFin.Themes.Cinematic.Controls.CinematicTab("All", "All titles", true, "preset")));
+		Assert.Null(FluentFin.Themes.Cinematic.Controls.CinematicTabStrip.KeyOf(null));
 	}
 }

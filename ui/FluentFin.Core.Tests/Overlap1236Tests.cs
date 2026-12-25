@@ -51,6 +51,117 @@ public sealed class Overlap1236Tests
 		Assert.Equal(500, offset);
 	}
 
+	// ---- the release review's m3: no season cut to another season's number
+
+	/// <summary>Drive-in's 14 seasons as the app lays them out: a tube is 42 px, two are 82, 6 px between seasons.</summary>
+	private static List<(double Left, double Width)> Tubes()
+	{
+		var items = new List<(double Left, double Width)>();
+		var left = 0d;
+		for (var season = 1; season <= 14; season++)
+		{
+			var width = season < 10 ? 42d : 82d;
+			items.Add((left, width));
+			left += width + 6;
+		}
+
+		return items;
+	}
+
+	/// <summary>What shows of a season of two tubes cut by an edge of the view, if one is; 0 if none is.</summary>
+	private static double CutTwoTubes(List<(double Left, double Width)> items, double offset, double viewport)
+	{
+		foreach (var (left, width) in items.Where(i => i.Width > 60))
+		{
+			if (offset > left && offset < left + width)
+			{
+				return left + width - offset;
+			}
+
+			if (offset + viewport > left && offset + viewport < left + width)
+			{
+				return offset + viewport - left;
+			}
+		}
+
+		return 0;
+	}
+
+	[Theory]
+	[InlineData(386)] // the show's page at 1100 px: season 13 showed its first tube (38 px) and read as season 1
+	[InlineData(527)] // the season's page
+	public void Season12Of14_RestsWithNoSeasonCutToAnotherNumber(double viewport)
+	{
+		var items = Tubes();
+		var extent = items[^1].Left + items[^1].Width;
+		var (left, width) = items[11];
+		var plain = StripReveal.Offset(left, width, 0, viewport, extent);
+		Assert.Equal(38, CutTwoTubes(items, plain, viewport)); // what 1.23.6's first cut showed: all of one tube
+
+		var offset = StripReveal.Settle(plain, viewport, extent, items, 11);
+
+		Assert.Equal(plain - 13, offset); // the least move: 13 px back
+		Assert.True(StripReveal.IsInView(left, width, offset, viewport));
+		Assert.InRange(CutTwoTubes(items, offset, viewport), 1, StripReveal.CutShare * 42); // less than most of a tube
+	}
+
+	[Fact]
+	public void AtEveryWidth_AndEverySeason_TheStripRestsWithTheSeasonWhole_AndNoNumberCut()
+	{
+		var items = Tubes();
+		var extent = items[^1].Left + items[^1].Width;
+		var found = 0; // the cases with no such place
+		for (var viewport = 180d; viewport <= 860; viewport += 7)
+		{
+			for (var current = 0; current < items.Count; current++)
+			{
+				foreach (var from in new[] { 0d, extent - viewport })
+				{
+					var (left, width) = items[current];
+					var plain = StripReveal.Offset(left, width, from, viewport, extent);
+					var offset = StripReveal.Settle(plain, viewport, extent, items, current);
+					Assert.InRange(offset, 0, extent - viewport);
+					Assert.True(StripReveal.IsInView(left, width, offset, viewport), $"season {current + 1} at {viewport}");
+					// both edges: what shows of a season of two tubes cut by either is under most of a tube, or all but a pixel
+					bool Good(double at) => items.Where(i => i.Width > 60).All(i =>
+						(!(at > i.Left && at < i.Left + i.Width) || i.Left + i.Width - at is <= StripReveal.CutShare * 42 or >= 81)
+						&& (!(at + viewport > i.Left && at + viewport < i.Left + i.Width) || at + viewport - i.Left is <= StripReveal.CutShare * 42 or >= 81));
+					if (!Good(offset))
+					{
+						// left as it came only where no place nearby shows the season whole with no number cut (a strip so narrow that
+						// the last season fits it one way only)
+						found++;
+						Assert.Equal(plain, offset);
+						for (var by = -124d; by <= 124; by++)
+						{
+							var at = plain + by;
+							Assert.False(at >= 0 && at <= extent - viewport && StripReveal.IsInView(left, width, at, viewport) && Good(at), $"season {current + 1} at {viewport}: {at} would do");
+						}
+					}
+				}
+			}
+		}
+
+		// the exception, not the rule (157 as written: widths at which two seasons of two tubes are cut at both edges whatever the place)
+		Assert.True(found <= 2744 / 10, $"{found} of 2,744 cases have no such place");
+	}
+
+	[Fact]
+	public void AStripThatRestsWell_OrFits_OrIsNotLaidOut_IsLeftWhereItIs()
+	{
+		var items = Tubes();
+		var extent = items[^1].Left + items[^1].Width;
+		Assert.Equal(0, StripReveal.Settle(0, 900, extent, items, 3));       // it fits
+		Assert.Equal(120, StripReveal.Settle(120, 0, extent, items, 3));     // not laid out
+		Assert.Equal(120, StripReveal.Settle(120, 386, extent, [], 0));      // no items known
+		Assert.Equal(120, StripReveal.Settle(120, 386, extent, items, 99));  // no such season
+		// seasons 3 to 10 whole, the view's edges in the gaps: nothing to do
+		Assert.Equal(92, StripReveal.Settle(92, 426, extent, items, 5));
+		// seasons of one tube only: a cut tube is a cut tube
+		var ones = Enumerable.Range(0, 9).Select(i => (Left: i * 48d, Width: 42d)).ToList();
+		Assert.Equal(100, StripReveal.Settle(100, 200, 426, ones, 3));
+	}
+
 	[Fact]
 	public void TheStripMovesOnly_NeverTheKeyboard_AndIsLeftAloneWhileTheKeyboardIsInIt()
 	{
@@ -85,7 +196,7 @@ public sealed class Overlap1236Tests
 	// the hunt's measured cases: the words' right edge, the picture's width, the theme's reach
 	[InlineData(668, 975, WordsScrim.DriveInReach)]         // Drive-in's screen at 1920: 44 + 624 of 975
 	[InlineData(588, 884, WordsScrim.DriveInReach)]         // and at 1100
-	[InlineData(613, 1100, WordsScrim.CinematicReach)]      // Cinematic's film at 1100
+	[InlineData(613, 1100, WordsScrim.CinematicItemReach)]  // Cinematic's film at 1100
 	[InlineData(1020, 1100, WordsScrim.EditorialItemReach)] // Editorial's film at 1100
 	[InlineData(660, 988, WordsScrim.EditorialHeroReach)]   // Editorial's Home tile at 1100
 	public void TheScrimsHoldingPoint_LiesOnTheWordsRightEdge(double wordsRight, double surface, double reach)
@@ -114,20 +225,23 @@ public sealed class Overlap1236Tests
 	}
 
 	/// <summary>
-	/// Each reach is a point of its own gradient where the scrim still holds body text over a white picture: at least 70 % of the
-	/// scrim's near-black (white text on it is 4.5:1 from about 55 %, a line's dimmer kicker and facts from about 70 %). Read from the brushes, so a retuned gradient fails here
-	/// rather than on screen.
+	/// Each reach is a point of its own gradient where the scrim still holds its words over a white picture, and no darker than
+	/// that (the review's m1: a picture is shaded no more than its words need). The share of the scrim's near-black at each was
+	/// measured on screen (the gate overlap1236): a hero whose dim kicker can run the words' width needs about 73 %, an item page
+	/// set by its white title or description 51 to 65 %. Read from the brushes, so a retuned gradient or reach fails here rather
+	/// than on screen.
 	/// </summary>
 	[Theory]
-	[InlineData("Cinematic", "Cards.xaml", "CinematicHeroSideScrimBrush", WordsScrim.CinematicReach)]
-	[InlineData("Editorial", "Editorial.xaml", "EditorialItemScrimBrush", WordsScrim.EditorialItemReach)]
-	[InlineData("Editorial", "Editorial.xaml", "EditorialHeroScrimBrush", WordsScrim.EditorialHeroReach)]
-	public void EachReach_IsWhereItsScrimStillHoldsBodyText(string theme, string file, string key, double reach)
+	[InlineData("Cinematic", "Cards.xaml", "CinematicHeroSideScrimBrush", WordsScrim.CinematicReach, 0.70, 0.76)]
+	[InlineData("Cinematic", "Cards.xaml", "CinematicHeroSideScrimBrush", WordsScrim.CinematicItemReach, 0.49, 0.55)]
+	[InlineData("Editorial", "Editorial.xaml", "EditorialItemScrimBrush", WordsScrim.EditorialItemReach, 0.62, 0.68)]
+	[InlineData("Editorial", "Editorial.xaml", "EditorialHeroScrimBrush", WordsScrim.EditorialHeroReach, 0.55, 0.61)]
+	public void EachReach_IsWhereItsScrimStillHoldsItsWords_AndNoDarker(string theme, string file, string key, double reach, double least, double most)
 	{
 		var doc = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", theme, file));
 		// the dark theme's brush (the first with the key: Default / Dark)
 		var brush = doc.Descendants().First(e => (string?)e.Attribute(Xaml + "Key") == key && e.Name.LocalName == "LinearGradientBrush");
-		Assert.True(AlphaAt(brush, reach) >= 0.70, $"{key}: {AlphaAt(brush, reach):0.00} at {reach}");
+		Assert.InRange(AlphaAt(brush, reach), least, most);
 	}
 
 	[Fact]
@@ -136,7 +250,8 @@ public sealed class Overlap1236Tests
 		var doc = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", "DriveIn", "Controls", "OutdoorScreen.xaml"));
 		var scrim = doc.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "SideScrim");
 		var brush = scrim.Descendants().Single(e => e.Name.LocalName == "LinearGradientBrush");
-		Assert.True(AlphaAt(brush, WordsScrim.DriveInReach) >= 0.70, $"{AlphaAt(brush, WordsScrim.DriveInReach):0.00}");
+		// measured: the kicker 5.54:1 at 1100 here (about 62 %); at 0.50 (about 48 %) it was 5.38
+		Assert.InRange(AlphaAt(brush, WordsScrim.DriveInReach), 0.59, 0.66);
 	}
 
 	private static double AlphaAt(XElement brush, double offset)
@@ -169,7 +284,7 @@ public sealed class Overlap1236Tests
 		// the scrim element (named), its words and the picture both lie on, per theme
 		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Surface, FluentFin.Core.WordsScrim.DriveInReach);", Source("Themes", "DriveIn", "Controls", "OutdoorScreen.xaml.cs"));
 		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Root, FluentFin.Core.WordsScrim.CinematicReach);", Source("Themes", "Cinematic", "Controls", "CinematicHero.xaml.cs"));
-		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Stage, FluentFin.Core.WordsScrim.CinematicReach);", Source("Themes", "Cinematic", "Controls", "CinematicItemStage.xaml.cs"));
+		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Stage, FluentFin.Core.WordsScrim.CinematicItemReach);", Source("Themes", "Cinematic", "Controls", "CinematicItemStage.xaml.cs"));
 		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Backdrop, FluentFin.Core.WordsScrim.EditorialItemReach);", Source("Themes", "Editorial", "Controls", "EditorialItemHeader.xaml.cs"));
 		Assert.Contains("WordsScrimFollow.Follow(HeroSideScrim, HeroWords, HeroTile, FluentFin.Core.WordsScrim.EditorialHeroReach);", Source("Themes", "Editorial", "Views", "EditorialHomePage.xaml.cs"));
 

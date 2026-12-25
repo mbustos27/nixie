@@ -165,6 +165,8 @@
                     lines beside the words, three and a half under them), opened on the season shown. With no limit a show of 14
                     seasons made the panel 958 px tall and no episode was on the first screen. The 3 px around the lines is the
                     focus ring's room inside the scroller (taken back by its margin: the lines are where they were).
+                    The scroller is one Tab stop as the list is (TabFocusNavigation): a scroll viewer is a Tab scope of its own, and
+                    with the default Tab walked every line of a long show before it left the panel.
                 -->
                 <ScrollViewer
                     x:Name="LinesScroller"
@@ -172,6 +174,7 @@
                     HorizontalScrollBarVisibility="Disabled"
                     HorizontalScrollMode="Disabled"
                     IsTabStop="False"
+                    TabFocusNavigation="Once"
                     VerticalScrollBarVisibility="Auto"
                     VerticalScrollMode="Auto">
                     <StackPanel

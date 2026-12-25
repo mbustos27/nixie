@@ -49,7 +49,7 @@
                             x:Name="BarShade"
                             Fill="{ThemeResource GlassTitleBarSolidBrush}"
                             IsHitTestVisible="False"
-                            Opacity="0.88"
+                            Opacity="{ThemeResource GlassTitleBarShadeOpacity}"
                             Visibility="Collapsed" />
                         <Border
                             x:Name="BarGlass"

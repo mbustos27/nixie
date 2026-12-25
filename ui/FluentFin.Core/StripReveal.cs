@@ -34,6 +34,73 @@ public static class StripReveal
 		return Math.Clamp(Math.Min(at, left), 0, hidden);
 	}
 
+	/// <summary>
+	/// 1.23.6 (the release review's m3): <paramref name="offset"/> moved by the least that leaves no item cut to another item's
+	/// look at either edge of the viewport. Drive-in's seasons are tubes, one a digit: season 13 cut after its first tube read as
+	/// season 1. An item of more than one cell (the narrowest item is one cell) shows whole at an edge, or by less than most of a
+	/// cell (<see cref="CutShare"/>), which nobody reads as a number. Item <paramref name="current"/> stays whole in view; an
+	/// offset that has no such place nearby is returned as it came.
+	/// </summary>
+	public static double Settle(double offset, double viewport, double extent, IReadOnlyList<(double Left, double Width)> items, int current)
+	{
+		if (!(viewport > 0) || items.Count == 0 || current < 0 || current >= items.Count)
+		{
+			return offset;
+		}
+
+		var hidden = Math.Max(0, extent - viewport);
+		var cell = items.Min(i => i.Width);
+		if (!(cell > 0) || !(hidden > 0))
+		{
+			return offset;
+		}
+
+		bool Misleads(double edge, bool right)
+		{
+			foreach (var (left, width) in items)
+			{
+				if (width <= 1.5 * cell || edge <= left || edge >= left + width)
+				{
+					continue;
+				}
+
+				var shows = right ? edge - left : left + width - edge;
+				if (shows > CutShare * cell && shows < width - 1)
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+
+		bool Rests(double at) =>
+			at >= 0 && at <= hidden && IsInView(items[current].Left, items[current].Width, at, viewport) && !Misleads(at, right: false) && !Misleads(at + viewport, right: true);
+
+		if (Rests(offset))
+		{
+			return offset;
+		}
+
+		var reach = Math.Ceiling(items.Max(i => i.Width) + cell);
+		for (var by = 1d; by <= reach; by++)
+		{
+			foreach (var at in new[] { offset + by, offset - by })
+			{
+				var held = Math.Clamp(at, 0, hidden);
+				if (Rests(held))
+				{
+					return held;
+				}
+			}
+		}
+
+		return offset;
+	}
+
+	/// <summary>The most of one cell that may show of an item cut at the viewport's edge without its reading as a whole cell.</summary>
+	public const double CutShare = 0.6;
+
 	/// <summary>Whether the item is whole inside the viewport at <paramref name="offset"/> (what the page's reader sees).</summary>
 	public static bool IsInView(double left, double width, double offset, double viewport) =>
 		left >= offset - 0.5 && left + width <= offset + viewport + 0.5;
