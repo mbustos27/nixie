@@ -256,27 +256,28 @@ public sealed class Overlap1236Tests
 
 	/// <summary>
 	/// The second review: Drive-in's scrim, stretched whole, ran its fade over the wordless right part of the picture (the right
-	/// third's mean fell from 174 to 107 at 1920). Shaped, it is what it was under the words and ends just past them.
+	/// third's mean fell from 174 to 107 at 1920). Shaped, it is what it was under the words and eases out past them.
 	/// </summary>
 	[Theory]
 	[InlineData(0.685)] // 1920: the words end at 668 of 975
 	[InlineData(0.665)] // 1100 on the show's own screen
 	[InlineData(0.93)]  // 1100: words nearly as wide as the screen
-	public void DriveInsScrim_IsAsStrongUnderTheWordsAsItWasStretched_AndEndsJustPastThem(double share)
+	public void DriveInsScrim_IsAsStrongUnderTheWordsAsItWasStretched_AndEasesOutPastThem(double share)
 	{
-		var stops = WordsScrim.DriveInStops(share);
+		var offsets = WordsScrim.DriveInOffsets(share);
+		var alphas = WordsScrim.DriveInAlphas;
+		Assert.Equal(alphas.Count, offsets.Count);
 		double At(double x)
 		{
-			for (var i = 1; i < stops.Count; i++)
+			for (var i = 1; i < offsets.Count; i++)
 			{
-				if (x <= stops[i].Offset)
+				if (x <= offsets[i])
 				{
-					var (a, b) = (stops[i - 1], stops[i]);
-					return a.Alpha + ((b.Alpha - a.Alpha) * (x - a.Offset) / (b.Offset - a.Offset));
+					return alphas[i - 1] + ((alphas[i] - alphas[i - 1]) * (x - offsets[i - 1]) / (offsets[i] - offsets[i - 1]));
 				}
 			}
 
-			return stops[^1].Alpha;
+			return alphas[^1];
 		}
 
 		// the stretched scrim's strength at a point of the words: the drawn gradient at that point times the held point over the share
@@ -288,14 +289,19 @@ public sealed class Overlap1236Tests
 
 		for (var part = 0d; part <= 1; part += 0.05)
 		{
-			Assert.Equal(Stretched(part * share), At(part * share), 3); // under the words: point for point
+			Assert.InRange(Math.Abs(Stretched(part * share) - At(part * share)), 0, 0.005); // under the words: point for point
 		}
 
-		// past the words: nothing by 8 % of the screen further (never before the 68 % it always ended at), monotone
+		// past the words: nothing by the fade's length further (never before the 68 % it always ended at)
 		var end = Math.Max(0.68, share + WordsScrim.DriveInFade);
-		Assert.Equal(end, stops[^1].Offset, 6);
-		Assert.Equal(0, stops[^1].Alpha);
-		Assert.True(stops.Zip(stops.Skip(1)).All(p => p.First.Offset < p.Second.Offset && p.First.Alpha > p.Second.Alpha));
+		Assert.Equal(end, offsets[^1], 6);
+		Assert.Equal(0, alphas[^1]);
+		Assert.InRange(WordsScrim.DriveInFade, 0.18, 0.22); // the final review: long enough not to read as an edge
+		// the stops in order, and past the words each fall gentler than the one before (no band)
+		var falls = Enumerable.Range(2, 3).Select(i => (alphas[i] - alphas[i + 1]) / (offsets[i + 1] - offsets[i])).ToList();
+		Assert.True(offsets.Zip(offsets.Skip(1)).All(p => p.First < p.Second), string.Join(", ", offsets));
+		Assert.True(falls[0] > falls[1] && falls[1] > falls[2] && falls[2] > 0, string.Join(", ", falls));
+		Assert.True(falls[0] < 6, $"the first fall {falls[0]:0.0} per screen width (it was 14 with the 8 % fade that read as an edge)");
 		// the stretched scrim was still this strong where the shaped one is gone
 		Assert.True(Stretched(end) > 0.25 || end >= 1, $"{Stretched(end):0.00} at {end}");
 	}
@@ -307,14 +313,40 @@ public sealed class Overlap1236Tests
 	[InlineData(double.NaN)]
 	public void WordsThatEndInsideDriveInsScrim_GetItAsDrawn(double share)
 	{
-		Assert.Same(WordsScrim.DriveInAsDrawn, WordsScrim.DriveInStops(share));
-		// and as drawn is what the XAML draws
+		Assert.Same(WordsScrim.DriveInDrawnOffsets, WordsScrim.DriveInOffsets(share));
+	}
+
+	/// <summary>
+	/// The final review: the palette paints the scrim's stops by their place (PaletteTheme.Paint, from the colors it read when the
+	/// screen first loaded), so the XAML holds all six with their strengths and the code only moves them. A list rebuilt in code
+	/// got three stops' colors back by index on the next load (Home is a kept page: film, then Back), and the words' edge went clear.
+	/// </summary>
+	[Fact]
+	public void DriveInsScrim_HasItsSixStopsInTheXaml_OnTheLineTheThreeDrew_AndTheCodeOnlyMovesThem()
+	{
 		var doc = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", "DriveIn", "Controls", "OutdoorScreen.xaml"));
 		var brush = doc.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "SideScrim").Descendants().Single(e => e.Name.LocalName == "LinearGradientBrush");
-		foreach (var (offset, alpha) in WordsScrim.DriveInAsDrawn)
+		var stops = brush.Elements().Where(e => e.Name.LocalName == "GradientStop").ToList();
+		Assert.Equal(WordsScrim.DriveInAlphas.Count, stops.Count);
+		for (var i = 0; i < stops.Count; i++)
 		{
-			Assert.Equal(alpha, AlphaAt(brush, offset), 2);
+			var offset = double.Parse((string)stops[i].Attribute("Offset")!, System.Globalization.CultureInfo.InvariantCulture);
+			var color = (string)stops[i].Attribute("Color")!;
+			Assert.Equal(WordsScrim.DriveInDrawnOffsets[i], offset, 6);
+			Assert.Equal(WordsScrim.DriveInAlphas[i], Alpha(color), 6);
+			Assert.EndsWith("100409", color); // one color, six strengths
+			// on the three-stop line: 90 % at 0, 70 % at 0.42, clear at 0.68
+			var drawn = offset <= 0.42 ? 0.90 - (0.20 * offset / 0.42) : 0.70 * (1 - ((offset - 0.42) / 0.26));
+			Assert.InRange(Math.Abs(drawn - Alpha(color)), 0, 0.005);
 		}
+
+		var follow = Source("Controls", "WordsScrimFollow.cs");
+		var body = follow[follow.IndexOf("public static void FollowDriveIn(", StringComparison.Ordinal)..];
+		Assert.Contains("stops[i].Offset = offsets[i];", body);
+		Assert.DoesNotContain(".Clear()", body);
+		Assert.DoesNotContain(".Add(", body);
+		Assert.DoesNotContain("Color", body);
+		Assert.DoesNotContain("new Microsoft.UI.Xaml.Media.GradientStop", body);
 	}
 
 	private static double AlphaAt(XElement brush, double offset)

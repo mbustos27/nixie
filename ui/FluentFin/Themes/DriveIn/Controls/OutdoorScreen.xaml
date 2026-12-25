@@ -69,8 +69,16 @@
                     IsHitTestVisible="False">
                     <Border.Background>
                         <LinearGradientBrush StartPoint="0,0.5" EndPoint="1,0.5">
+                            <!--
+                                1.23.6: six stops, on the line the three drew (90 % at 0, 70 % at 0.42, clear at 0.68). Their strengths
+                                stay as written here; WordsScrimFollow.FollowDriveIn only moves them to the words (WordsScrim.DriveInOffsets),
+                                and the palette paints their colors by place, so the count and the order are fixed
+                            -->
                             <GradientStop Offset="0" Color="#E6100409" />
                             <GradientStop Offset="0.42" Color="#B3100409" />
+                            <GradientStop Offset="0.436" Color="#A8100409" />
+                            <GradientStop Offset="0.546" Color="#5C100409" />
+                            <GradientStop Offset="0.632" Color="#21100409" />
                             <GradientStop Offset="0.68" Color="#00100409" />
                         </LinearGradientBrush>
                     </Border.Background>

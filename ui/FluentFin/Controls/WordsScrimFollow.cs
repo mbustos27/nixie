@@ -71,11 +71,12 @@ internal static class WordsScrimFollow
 	/// <summary>
 	/// Drive-in's screen: the scrim keeps its place and its own gradient is shaped to the words (<see cref="WordsScrim.DriveInStops"/>),
 	/// so the wordless part of the picture past them is not shaded. <paramref name="brush"/> is the scrim's own, made in its XAML
-	/// for it alone; its color is kept, only where its stops lie and how strong they are change.
+	/// for it alone, with its six stops and their strengths; only where the stops lie changes here. Their colors are the
+	/// palette's to paint (PaletteTheme.FollowsDark writes them by place on every load and palette change), so no stop is ever
+	/// added, removed or recolored.
 	/// </summary>
 	public static void FollowDriveIn(Microsoft.UI.Xaml.Media.LinearGradientBrush brush, FrameworkElement words, FrameworkElement surface)
 	{
-		var color = brush.GradientStops.Count > 0 ? brush.GradientStops[0].Color : default;
 		double shown = double.NaN;
 		void Fit()
 		{
@@ -101,15 +102,20 @@ internal static class WordsScrimFollow
 				return;
 			}
 
-			shown = share;
-			brush.GradientStops.Clear();
-			foreach (var (offset, alpha) in WordsScrim.DriveInStops(share))
+			var offsets = WordsScrim.DriveInOffsets(share);
+			var stops = brush.GradientStops;
+			if (stops.Count != offsets.Count)
 			{
-				brush.GradientStops.Add(new Microsoft.UI.Xaml.Media.GradientStop
+				return; // not the six stops this shapes: left as drawn
+			}
+
+			shown = share;
+			for (var i = 0; i < offsets.Count; i++)
+			{
+				if (stops[i].Offset != offsets[i])
 				{
-					Offset = offset,
-					Color = Windows.UI.Color.FromArgb((byte)Math.Round(alpha * 255), color.R, color.G, color.B),
-				});
+					stops[i].Offset = offsets[i];
+				}
 			}
 		}
 

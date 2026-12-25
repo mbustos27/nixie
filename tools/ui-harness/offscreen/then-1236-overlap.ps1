@@ -78,6 +78,14 @@ public static class OfPx {
     foreach (var p in px) sum += Lum(p);
     return sum / px.Length;
   }
+  // the mean of a box: { luminance (0 to 1), red, green, blue (0 to 255) }, null for an empty one
+  public static double[] MeanColor(Bitmap bmp, int x, int y, int w, int h) {
+    var rect = Clamp(bmp, x, y, w, h);
+    if (rect.Width < 2 || rect.Height < 2) return null;
+    double l = 0, r = 0, g = 0, b = 0; var px = Pixels(bmp, rect);
+    foreach (var p in px) { l += Lum(p); r += (p >> 16) & 255; g += (p >> 8) & 255; b += p & 255; }
+    return new[] { l / px.Length, r / px.Length, g / px.Length, b / px.Length };
+  }
   public static void Crop(Bitmap bmp, int x, int y, int w, int h, string file) {
     var rect = Clamp(bmp, x, y, w, h);
     if (rect.Width < 2 || rect.Height < 2) return;
@@ -252,21 +260,76 @@ function Of-Words([string]$Page, [string]$Title) {
 }
 
 # The second review: Drive-in's scrim shades its words and no more of the picture than that. Over a white picture, the part of
-# the screen past the words (120 px clear of their box, as far as the last page dot, the title's own height) keeps the
+# the screen past the words and past the shade's fade (the 110 px up to the last page dot, the title's own height) keeps the
 # brightness it had in 1.23.5: 0.53 there and now, 0.28 with the scrim stretched whole. Only where there is such a part (at
 # 1100 px the words run nearly the screen's width).
-function Of-PastWords([string]$Title) {
+function Of-PastWords([string]$Title, [string]$Page = 'home') {
     $els = Of-Elements
     $head = @($els | Where-Object { $_.Type -eq 'Text' -and $_.Name -eq $Title -and $_.H -ge 24 -and $_.Y -ge 40 } | Sort-Object { - $_.H })[0]
     $pause = @($els | Where-Object { $_.Type -eq 'Button' -and "$($_.Name)" -match '^(Pause|Resume|Play) the feature rotation' })[0]
-    if (-not $head -or -not $pause) { Of-Check 'home: the title and the pause mark are there to place the picture past the words' $false "title: $([bool]$head), pause: $([bool]$pause)"; return }
+    if (-not $head -or -not $pause) { Of-Check "${Page}: the title and the pause mark are there to place the picture past the words" $false "title: $([bool]$head), pause: $([bool]$pause)"; return }
     $from = [int]($head.X + $head.W + 120); $to = [int]($pause.X + $pause.W + 150)
-    if ($to - $from -lt 100) { Say "overlap1236 ($ofTag, $($script:ofSize)) home: no wordless part of the screen to measure ($from to $to)"; return }
-    Of-Drawn 'past-words' {
+    if ($to - $from -lt 100) { Say "overlap1236 ($ofTag, $($script:ofSize)) ${Page}: no wordless part of the screen to measure ($from to $to)"; return }
+    $from = $to - 110   # past the shade's fade (19 % of the screen past the words): the far right of the picture
+    Of-Drawn "past-words-$Page" {
         param($bmp, $dx, $dy)
         $mean = [OfPx]::Mean($bmp, $from + $dx, [int]($head.Y - 100 + $dy), $to - $from, [int]($head.H + 100))
-        Of-Check 'home: the picture past the words is not shaded (a white picture keeps 0.45 of its light there)' ($mean -ge 0.45) ("mean luminance {0:N3} in x {1} to {2}, y {3} to {4}" -f $mean, $from, $to, [int]($head.Y - 100), [int]($head.Y + $head.H))
+        Of-Check "${Page}: the picture past the words is not shaded (a white picture keeps 0.45 of its light there)" ($mean -ge 0.45) ("mean luminance {0:N3} in x {1} to {2}, y {3} to {4}" -f $mean, $from, $to, [int]($head.Y - 100), [int]($head.Y + $head.H))
     }
+}
+
+# The final review: Drive-in's scrim has two owners, the words (where its stops lie) and the palette (their colors, written by
+# place on every load of the screen and on every palette change). Home is a kept page, so film then Back loads the screen again:
+# with stops rebuilt in code, the stop at the words' right edge got a clear stop's color back and the end of the words lost its
+# shade. So the shade is read where the words end (a box across the title's right edge, in the empty line above it), before
+# and after Back, and under another palette: { luminance, red, green, blue }, or $null.
+function Of-ShadeAtWordsEnd([string]$Title, [string]$Name) {
+    $head = @(Of-Elements | Where-Object { $_.Type -eq 'Text' -and $_.Name -eq $Title -and $_.H -ge 24 -and $_.Y -ge 40 } | Sort-Object { - $_.H })[0]
+    if (-not $head) { return $null }
+    $script:ofShade = $null
+    Of-Drawn $Name {
+        param($bmp, $dx, $dy)
+        $script:ofShade = [OfPx]::MeanColor($bmp, [int]($head.X + $head.W - 6 + $dx), [int]($head.Y - 34 + $dy), 16, 28)
+    }
+    $script:ofShade
+}
+function Of-ShadeText($m) { if ($m) { "luminance {0:N3}, rgb {1:N0},{2:N0},{3:N0}" -f $m[0], $m[1], $m[2], $m[3] } else { 'not read' } }
+# Settings > Appearance > Palette: the theme's palette number $Index picked (0: its own). Its name, '' when there is none.
+function Of-Palette([int]$Index) {
+    Open-Nav 'Settings'; Start-Sleep -Milliseconds 1500
+    $list = Wait-Until { Find-Ui -Name 'Palette' -Type 'List' -OffscreenToo } -Seconds 10 -PollMs 200
+    if (-not $list) { return '' }
+    $items = @($list.FindAll([System.Windows.Automation.TreeScope]::Children, [System.Windows.Automation.Condition]::TrueCondition) |
+            Where-Object { try { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.ListItem' } catch { $false } })
+    if ($items.Count -le $Index) { return '' }
+    try { ($items[$Index].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select() } catch { return '' }
+    Start-Sleep -Milliseconds 1500
+    "$($items[$Index].Current.Name)"
+}
+# Home's hero on the long film, its details opened from the hero and Back pressed: Home again, the same film on the screen
+function Of-FilmThenBack {
+    $more = [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "More info about $($ofFx.film.name)", '')
+    if (-not $more) { $more = [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, 'More info', '') }
+    if (-not $more) { return 'no More info on the hero' }
+    try { [void](Invoke-Element $more) } catch { return "More info: $($_.Exception.Message)" }
+    if (-not (Wait-Until { Of-OnFilm $ofFx.film.name } -Seconds 25 -PollMs 250)) { return 'the film did not open from the hero' }
+    Start-Sleep -Milliseconds 2500
+    G3-Back
+    if (-not (G3-Wait { G3-OnHome } 25)) { return 'Back did not come to Home' }
+    if (-not (Wait-Until { Find-Ui -Name $ofFx.film.name -Type 'Text' } -Seconds 50 -PollMs 200)) { return 'Home came back without the long film on its screen' }
+    Start-Sleep -Milliseconds 2500
+    ''
+}
+# the hero after film then Back: its words, the picture past them, and the shade at the words' end as it was before
+function Of-HeroAfterBack([string]$Page, $Before) {
+    $why = Of-FilmThenBack
+    Of-Check "${Page}: the film opens from the hero and Back comes to Home with it on the screen" ($why -eq '') $why
+    if ($why) { return }
+    Of-Words $Page $ofFx.film.name
+    Of-PastWords $ofFx.film.name $Page
+    $after = Of-ShadeAtWordsEnd $ofFx.film.name "shade-$Page"
+    $same = $Before -and $after -and [Math]::Abs($after[0] - $Before[0]) -le 0.03 -and [Math]::Abs($after[1] - $Before[1]) -le 4 -and [Math]::Abs($after[2] - $Before[2]) -le 4 -and [Math]::Abs($after[3] - $Before[3]) -le 4
+    Of-Check "${Page}: the shade at the words' end is as it was before the film and Back (strength and tint)" ([bool]$same) ("before: $(Of-ShadeText $Before); after: $(Of-ShadeText $after)")
 }
 
 # ---- bar: CL-1, CI-2 -----------------------------------------------------------------------------------------------------------
@@ -382,7 +445,8 @@ function Of-WholeInList([int]$N) {
     $s = Of-SeasonScroller
     if (-not $s) { return 'the seasons do not scroll here' }
     $it = @(Of-Seasons | Where-Object { $_.N -eq $N })[0]
-    if (-not $it) { return "no Season $N" }
+    # in the tree with an empty rectangle (not drawn: scrolled out of the list) is not the same as not in the tree
+    if (-not $it) { return $(if (Of-SeasonEl $N) { "Season $N has an empty rectangle (in the list, not drawn)" } else { "no Season $N" }) }
     if ($it.Off) { return 'off screen' }
     $full = Of-FullSize $N $s.Vertical
     $shown = if ($s.Vertical) { $it.H } else { $it.W }
@@ -451,7 +515,36 @@ foreach ($ofS in $ofSizes) {
             Start-Sleep -Milliseconds 1500
             if (Find-Ui -Name $ofFx.film.name -Type 'Text') {
                 Of-Words 'home' $ofFx.film.name
-                if ($ofTheme -eq 'DriveIn') { Of-PastWords $ofFx.film.name }
+                if ($ofTheme -eq 'DriveIn') {
+                    Of-PastWords $ofFx.film.name
+                    # the same again after film then Back (the screen loads again), and once under another palette
+                    $shade = Of-ShadeAtWordsEnd $ofFx.film.name 'shade-home'
+                    Of-HeroAfterBack 'home-back' $shade
+                    if ($script:ofSize -eq @($ofSizes)[0]) {
+                        $picked = Of-Palette 1
+                        Of-Check 'home-palette: another palette is picked in Settings' ([bool]$picked) "$picked"
+                        Open-Nav 'Home'; [void](G3-Wait { G3-OnHome } 25)
+                        if ($picked -and (Wait-Until { Find-Ui -Name $ofFx.film.name -Type 'Text' } -Seconds 50 -PollMs 200)) {
+                            Start-Sleep -Milliseconds 2500
+                            $tinted = Of-ShadeAtWordsEnd $ofFx.film.name 'shade-home-palette'
+                            $moved = if ($shade -and $tinted) { [Math]::Max([Math]::Max([Math]::Abs($tinted[1] - $shade[1]), [Math]::Abs($tinted[2] - $shade[2])), [Math]::Abs($tinted[3] - $shade[3])) } else { -1 }
+                            Of-Check "home-palette: the shade takes the palette's tint ('$picked')" ($moved -ge 2) ("the theme's own: $(Of-ShadeText $shade); '$picked': $(Of-ShadeText $tinted)")
+                            Of-HeroAfterBack 'home-palette-back' $tinted
+                            # the window narrowed and widened again under the palette: the scrim is shaped anew each time, and keeps
+                            # the palette's tint (stops rebuilt in code came back in the theme's own color until the next load)
+                            if (@($ofSizes).Count -gt 1) {
+                                [void](Set-GateSize @($ofSizes)[1]); Start-Sleep -Milliseconds 2500
+                                [void](Set-GateSize $script:ofSize); Start-Sleep -Milliseconds 2500
+                                $again = Of-ShadeAtWordsEnd $ofFx.film.name 'shade-home-palette-resized'
+                                $kept = $tinted -and $again -and [Math]::Abs($again[0] - $tinted[0]) -le 0.02 -and [Math]::Abs($again[1] - $tinted[1]) -le 2 -and [Math]::Abs($again[2] - $tinted[2]) -le 2 -and [Math]::Abs($again[3] - $tinted[3]) -le 2
+                                Of-Check "home-palette: the shade keeps the palette's tint when the window is narrowed and widened again" ([bool]$kept) ("before: $(Of-ShadeText $tinted); after: $(Of-ShadeText $again)")
+                            }
+                        }
+                        elseif ($picked) { Of-Check 'home-palette: Home shows the long film under the palette' $false 'no hero with it' }
+                        [void](Of-Palette 0)
+                        Open-Nav 'Home'; [void](G3-Wait { G3-OnHome } 25); Start-Sleep -Seconds 2
+                    }
+                }
             }
             else { Of-Check 'home: the hero stays on the long film to measure' $false 'it moved on' }
         }
@@ -648,9 +741,15 @@ foreach ($ofS in $ofSizes) {
         if ($last) {
             [void](Invoke-Element $last); Start-Sleep -Milliseconds 3500
             # read until it holds (10 s): one read right as the new season's page settles has missed the season's line (2 runs in 3)
-            $script:ofWhy = ''
-            [void](Wait-Until { $script:ofWhy = Of-WholeInList 14; $script:ofWhy -eq '' } -Seconds 10 -PollMs 500)
-            $why = $script:ofWhy
+            $script:ofWhy = ''; $script:ofReads = 0
+            [void](Wait-Until {
+                    $script:ofReads++
+                    $script:ofWhy = Of-WholeInList 14
+                    $sc = Of-SeasonScroller
+                    Say ("overlap1236 ($ofTag, $($script:ofSize)): the picked season, read {0}: {1}; the list at {2}; the keyboard on {3}" -f $script:ofReads, $(if ($script:ofWhy) { $script:ofWhy } else { 'whole in the list' }), $(if ($sc) { '{0:N1}%' -f (Of-ScrollerAt $sc) } else { 'no scroller' }), (Of-FocusText (Of-Focus)))
+                    $script:ofWhy -eq ''
+                } -Seconds 10 -PollMs 500)
+            $why = if ($script:ofWhy) { "$($script:ofWhy) after $($script:ofReads) reads" } else { '' }
             Of-Check 'a season picked while it is off screen is brought on screen (the current season changed)' ($why -eq '') $why
         }
     }

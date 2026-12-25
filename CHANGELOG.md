@@ -23,8 +23,8 @@ too.
   - Drive-in: a long episode name ends in "…" on a card, and all letters A to Z fit the library's letter row in a narrow window.
 - **Changed by this**
   - Where a title or description runs far across a picture, more of that picture is shaded than in 1.23.5. The shade is set to
-    the lightest that keeps the words readable over an all-white picture. On Drive-in's screen the shade ends just past the
-    words, so the rest of the picture keeps its brightness.
+    the lightest that keeps the words readable over an all-white picture. On Drive-in's screen the shade fades out past the
+    words, so the rest of the picture stays close to its brightness in 1.23.5.
   - Editorial: in a window under 1400 px wide, a show with 5 or 6 seasons now has a season list that scrolls (3.5 lines show);
     in a wider window the list scrolls from 7 seasons (5.5 lines show).
 - **Tests only**
