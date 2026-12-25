@@ -70,6 +70,14 @@ public static class OfPx {
     int x0 = Math.Max(0, x), y0 = Math.Max(0, y), x1 = Math.Min(bmp.Width, x + w), y1 = Math.Min(bmp.Height, y + h);
     return new Rectangle(x0, y0, Math.Max(0, x1 - x0), Math.Max(0, y1 - y0));
   }
+  // the mean luminance of a box (0 to 1), or -1 for an empty one
+  public static double Mean(Bitmap bmp, int x, int y, int w, int h) {
+    var rect = Clamp(bmp, x, y, w, h);
+    if (rect.Width < 2 || rect.Height < 2) return -1;
+    double sum = 0; var px = Pixels(bmp, rect);
+    foreach (var p in px) sum += Lum(p);
+    return sum / px.Length;
+  }
   public static void Crop(Bitmap bmp, int x, int y, int w, int h, string file) {
     var rect = Clamp(bmp, x, y, w, h);
     if (rect.Width < 2 || rect.Height < 2) return;
@@ -241,6 +249,24 @@ function Of-Words([string]$Page, [string]$Title) {
         }
     }
     Of-Check "${Page}: the words are there to measure" ($lines.Count -ge 2) "$($lines.Count) lines"
+}
+
+# The second review: Drive-in's scrim shades its words and no more of the picture than that. Over a white picture, the part of
+# the screen past the words (120 px clear of their box, as far as the last page dot, the title's own height) keeps the
+# brightness it had in 1.23.5: 0.53 there and now, 0.28 with the scrim stretched whole. Only where there is such a part (at
+# 1100 px the words run nearly the screen's width).
+function Of-PastWords([string]$Title) {
+    $els = Of-Elements
+    $head = @($els | Where-Object { $_.Type -eq 'Text' -and $_.Name -eq $Title -and $_.H -ge 24 -and $_.Y -ge 40 } | Sort-Object { - $_.H })[0]
+    $pause = @($els | Where-Object { $_.Type -eq 'Button' -and "$($_.Name)" -match '^(Pause|Resume|Play) the feature rotation' })[0]
+    if (-not $head -or -not $pause) { Of-Check 'home: the title and the pause mark are there to place the picture past the words' $false "title: $([bool]$head), pause: $([bool]$pause)"; return }
+    $from = [int]($head.X + $head.W + 120); $to = [int]($pause.X + $pause.W + 150)
+    if ($to - $from -lt 100) { Say "overlap1236 ($ofTag, $($script:ofSize)) home: no wordless part of the screen to measure ($from to $to)"; return }
+    Of-Drawn 'past-words' {
+        param($bmp, $dx, $dy)
+        $mean = [OfPx]::Mean($bmp, $from + $dx, [int]($head.Y - 100 + $dy), $to - $from, [int]($head.H + 100))
+        Of-Check 'home: the picture past the words is not shaded (a white picture keeps 0.45 of its light there)' ($mean -ge 0.45) ("mean luminance {0:N3} in x {1} to {2}, y {3} to {4}" -f $mean, $from, $to, [int]($head.Y - 100), [int]($head.Y + $head.H))
+    }
 }
 
 # ---- bar: CL-1, CI-2 -----------------------------------------------------------------------------------------------------------
@@ -423,7 +449,10 @@ foreach ($ofS in $ofSizes) {
             $pause = [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, 'Pause', '')
             if ($pause) { try { [void](Invoke-Element $pause) } catch { } }
             Start-Sleep -Milliseconds 1500
-            if (Find-Ui -Name $ofFx.film.name -Type 'Text') { Of-Words 'home' $ofFx.film.name }
+            if (Find-Ui -Name $ofFx.film.name -Type 'Text') {
+                Of-Words 'home' $ofFx.film.name
+                if ($ofTheme -eq 'DriveIn') { Of-PastWords $ofFx.film.name }
+            }
             else { Of-Check 'home: the hero stays on the long film to measure' $false 'it moved on' }
         }
         elseif ($ofTheme -ne 'Classic') {
