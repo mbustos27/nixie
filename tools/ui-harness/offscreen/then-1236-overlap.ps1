@@ -18,6 +18,7 @@ $script:g4DefaultId = 'overlap1236'
 . (Join-Path $PSScriptRoot '..\..\gate\checks\g2-common.ps1')
 . (Join-Path $PSScriptRoot '..\..\gate\checks\g3-common.ps1')
 . (Join-Path $PSScriptRoot '..\..\gate\checks\g4-common.ps1')
+. (Join-Path $PSScriptRoot 'chord-keys.ps1')
 
 $ofDir = Join-Path $Out 'overlap1236'
 New-Item -ItemType Directory -Force $ofDir | Out-Null
@@ -547,14 +548,25 @@ foreach ($ofS in $ofSizes) {
         # the D-pad walks the lines as the arrows do
         Of-KeyTo 'D-pad Up' 0xCB 13
         Of-KeyTo 'D-pad Down' 0xCC 14
-        # and none of it is a trap: Tab and Shift+Tab leave the list, and the D-pad leaves it from its first line
-        Key 0x09; Start-Sleep -Milliseconds 650
-        $f = Of-Focus
-        Of-Check 'the seasons: Tab leaves the list' ($f -and -not (Of-OnSeason $f)) (Of-FocusText $f)
+        # and none of it is a trap: Tab leaves the list for what comes after it and Shift+Tab for what comes before it, in one
+        # step each (the keys as a keyboard sends them, chord-keys.ps1: a posted Tab carries no Shift, and the first cut of
+        # this check pressed Tab twice)
+        CK-Key 'Tab'; Start-Sleep -Milliseconds 650
+        $after = Of-Focus
+        Of-Check 'the seasons: Tab leaves the list' ($after -and -not (Of-OnSeason $after)) (Of-FocusText $after)
         [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
-        Key 0x09 -Shift; Start-Sleep -Milliseconds 650
+        CK-Key 'Shift+Tab'; Start-Sleep -Milliseconds 650
+        $before = Of-Focus
+        Of-Check 'the seasons: Shift+Tab leaves the list' ($before -and -not (Of-OnSeason $before)) (Of-FocusText $before)
+        Of-Check 'the seasons: Shift+Tab goes to what is before the list, not to where Tab goes' ($before -and $after -and -not (Of-OnSeason $before) -and (Of-FocusText $before) -ne (Of-FocusText $after)) ("Shift+Tab: $(Of-FocusText $before); Tab: $(Of-FocusText $after)")
+        # the control before the list is one Tab from it, and the control after it one Shift+Tab: both come back into the list
+        CK-Key 'Tab'; Start-Sleep -Milliseconds 650
         $f = Of-Focus
-        Of-Check 'the seasons: Shift+Tab leaves the list' ($f -and -not (Of-OnSeason $f)) (Of-FocusText $f)
+        Of-Check 'the seasons: Tab from the control before the list comes into the list' ($f -and (Of-OnSeason $f)) (Of-FocusText $f)
+        CK-Key 'Tab'; Start-Sleep -Milliseconds 650
+        CK-Key 'Shift+Tab'; Start-Sleep -Milliseconds 650
+        $f = Of-Focus
+        Of-Check 'the seasons: Shift+Tab from the control after the list comes into the list' ($f -and (Of-OnSeason $f)) (Of-FocusText $f)
     }
 
     # where the D-pad goes from Editorial's season list, written down and not judged: at 1100 px no direction leaves the list

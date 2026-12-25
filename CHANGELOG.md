@@ -15,7 +15,7 @@ too.
   - The season you are watching is in view in the season list when the page opens (Drive-in, Cinematic, Editorial).
   - Seasons you scrolled to stay where they are when you mark an episode watched. The list moves to another season only when
     you pick one or the window's width changes.
-  - Drive-in: a season number at the edge of the strip is no longer cut so that it reads as another number.
+  - Drive-in: a season number at the edge of the strip is cut less often so that it reads as another number.
   - Editorial: a show with many seasons no longer pushes its episodes off the first screen. The season list scrolls on its own
     and opens on a whole line; Up, Down, Home, End, Page Up and Page Down move along it, and Tab leaves it.
 - **Also fixed**
@@ -32,7 +32,10 @@ too.
 **Not checked:** a 2K window and 150% scaling, high-contrast mode, the light theme beyond Classic's top bar, and a real server:
 this was verified on simulated servers with generated pictures, at 1920 and 1100 px wide.
 
-**Known issues:** Editorial: the keyboard's focus ring on the first card of a row is cut off at its top and left.
+**Known issues:**
+- Editorial: the keyboard's focus ring on the first card of a row is cut off at its top and left.
+- Drive-in: the first and last seasons of a long show can still show a cut number at some window widths.
+- Editorial: in a narrow window a gamepad's D-pad does not leave the season list (the same in 1.23.5). Tab does.
 
 ## 1.23.5 - 2026-12-24
 

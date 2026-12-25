@@ -18,6 +18,47 @@ public static class WordsScrim
 	/// <summary>Drive-in's screen (OutdoorScreen): its scrim is 70 % at 0.42 and clear at 0.68; about 62 % here. Set by the kicker (5.54:1 at 1100).</summary>
 	public const double DriveInReach = 0.45;
 
+	/// <summary>Drive-in's side scrim as its XAML draws it: where it is and how much of its near-black, left to right.</summary>
+	public static readonly IReadOnlyList<(double Offset, double Alpha)> DriveInAsDrawn = [(0, 0.90), (0.42, 0.70), (0.68, 0)];
+
+	/// <summary>
+	/// Drive-in's side scrim shaped to its words (the second review: stretched whole, its fade ran on over the wordless right
+	/// part of the picture, which went clearly dimmer). <paramref name="share"/> is the words' right edge as a share of the
+	/// screen's width. Under the words it is what the stretched scrim was, point for point (90 % at the left, 70 % at 93 % of the
+	/// words, 62 % at their end: the strengths the words were measured over); past them it fades to nothing within 8 % of the
+	/// screen's width, never before the 68 % where it has always ended. Words that end inside <see cref="DriveInReach"/> get the
+	/// scrim as drawn.
+	/// </summary>
+	public static IReadOnlyList<(double Offset, double Alpha)> DriveInStops(double share)
+	{
+		if (!(share > DriveInReach) || !double.IsFinite(share))
+		{
+			return DriveInAsDrawn;
+		}
+
+		var words = Math.Min(1, share);
+		var end = Math.Max(0.68, words + DriveInFade);
+		// the alpha the drawn gradient has at the held point: on the words' right edge, as the stretched scrim had it
+		var atEdge = 0.70 * (1 - ((DriveInHeld - 0.42) / (0.68 - 0.42)));
+		return
+		[
+			(0, 0.90),
+			(words * 0.42 / DriveInHeld, 0.70),
+			(words, atEdge),
+			(words + ((end - words) * 0.35), atEdge * 0.4), // eased: most of the fall right past the words, a soft foot
+			(end, 0),
+		];
+	}
+
+	/// <summary>
+	/// The point of the drawn gradient the shaped scrim puts on the words' right edge. A little inside <see cref="DriveInReach"/>:
+	/// shaped at 0.45 the kicker measured 5.46:1 at 1100 px (the stretched scrim's 5.54 at 0.45, and its 5.46 at 0.46).
+	/// </summary>
+	public const double DriveInHeld = 0.435;
+
+	/// <summary>How far past the words Drive-in's scrim fades out, as a share of the screen's width.</summary>
+	public const double DriveInFade = 0.08;
+
 	/// <summary>
 	/// Cinematic's hero (CinematicHeroSideScrimBrush): 78 % at 0.3, 62 % at 0.4; about 73 % here. Set by the kicker, which can run
 	/// the words' whole width (5.62:1 at 1100; 4.83:1 at 0.36).

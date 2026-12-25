@@ -67,4 +67,60 @@ internal static class WordsScrimFollow
 		surface.SizeChanged += (_, _) => FitTwice();
 		words.Loaded += (_, _) => FitTwice();
 	}
+
+	/// <summary>
+	/// Drive-in's screen: the scrim keeps its place and its own gradient is shaped to the words (<see cref="WordsScrim.DriveInStops"/>),
+	/// so the wordless part of the picture past them is not shaded. <paramref name="brush"/> is the scrim's own, made in its XAML
+	/// for it alone; its color is kept, only where its stops lie and how strong they are change.
+	/// </summary>
+	public static void FollowDriveIn(Microsoft.UI.Xaml.Media.LinearGradientBrush brush, FrameworkElement words, FrameworkElement surface)
+	{
+		var color = brush.GradientStops.Count > 0 ? brush.GradientStops[0].Color : default;
+		double shown = double.NaN;
+		void Fit()
+		{
+			var width = surface.ActualWidth;
+			if (!(width > 0) || !(words.ActualWidth > 0) || words.Visibility != Visibility.Visible)
+			{
+				return;
+			}
+
+			double right;
+			try
+			{
+				right = words.TransformToVisual(surface).TransformPoint(new Windows.Foundation.Point(words.ActualWidth, 0)).X;
+			}
+			catch (ArgumentException)
+			{
+				return; // not in the tree with the picture yet
+			}
+
+			var share = Math.Round(right / width, 3);
+			if (share == shown)
+			{
+				return;
+			}
+
+			shown = share;
+			brush.GradientStops.Clear();
+			foreach (var (offset, alpha) in WordsScrim.DriveInStops(share))
+			{
+				brush.GradientStops.Add(new Microsoft.UI.Xaml.Media.GradientStop
+				{
+					Offset = offset,
+					Color = Windows.UI.Color.FromArgb((byte)Math.Round(alpha * 255), color.R, color.G, color.B),
+				});
+			}
+		}
+
+		void FitTwice()
+		{
+			Fit();
+			words.DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, Fit);
+		}
+
+		words.SizeChanged += (_, _) => FitTwice();
+		surface.SizeChanged += (_, _) => FitTwice();
+		words.Loaded += (_, _) => FitTwice();
+	}
 }

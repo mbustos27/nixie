@@ -254,7 +254,7 @@
                 TintLuminosityOpacity="0.85"
                 TintOpacity="0.5" />
             <SolidColorBrush x:Key="GlassTitleBarSolidBrush" Color="#FCEAE8" />
-            <!--  1.23.6 (CL-1): the light bar has no room to give (its tabs measured 4.63:1 at this)  -->
+            <!--  1.23.6 (CL-1): the light bar has no room to give (its wordmark measured 4.63:1 at this; its tabs' lowest is 7.67:1)  -->
             <x:Double x:Key="GlassTitleBarShadeOpacity">0.88</x:Double>
             <SolidColorBrush x:Key="GlassTitleBarStrokeBrush" Color="#1F500723" />
             <SolidColorBrush x:Key="GlassTabUnderlineBrush" Color="#BC1E47" />

@@ -254,6 +254,69 @@ public sealed class Overlap1236Tests
 		Assert.InRange(AlphaAt(brush, WordsScrim.DriveInReach), 0.59, 0.66);
 	}
 
+	/// <summary>
+	/// The second review: Drive-in's scrim, stretched whole, ran its fade over the wordless right part of the picture (the right
+	/// third's mean fell from 174 to 107 at 1920). Shaped, it is what it was under the words and ends just past them.
+	/// </summary>
+	[Theory]
+	[InlineData(0.685)] // 1920: the words end at 668 of 975
+	[InlineData(0.665)] // 1100 on the show's own screen
+	[InlineData(0.93)]  // 1100: words nearly as wide as the screen
+	public void DriveInsScrim_IsAsStrongUnderTheWordsAsItWasStretched_AndEndsJustPastThem(double share)
+	{
+		var stops = WordsScrim.DriveInStops(share);
+		double At(double x)
+		{
+			for (var i = 1; i < stops.Count; i++)
+			{
+				if (x <= stops[i].Offset)
+				{
+					var (a, b) = (stops[i - 1], stops[i]);
+					return a.Alpha + ((b.Alpha - a.Alpha) * (x - a.Offset) / (b.Offset - a.Offset));
+				}
+			}
+
+			return stops[^1].Alpha;
+		}
+
+		// the stretched scrim's strength at a point of the words: the drawn gradient at that point times the held point over the share
+		double Stretched(double x)
+		{
+			var at = x * WordsScrim.DriveInHeld / share;
+			return at <= 0.42 ? 0.90 - (0.20 * at / 0.42) : 0.70 * (1 - ((at - 0.42) / 0.26));
+		}
+
+		for (var part = 0d; part <= 1; part += 0.05)
+		{
+			Assert.Equal(Stretched(part * share), At(part * share), 3); // under the words: point for point
+		}
+
+		// past the words: nothing by 8 % of the screen further (never before the 68 % it always ended at), monotone
+		var end = Math.Max(0.68, share + WordsScrim.DriveInFade);
+		Assert.Equal(end, stops[^1].Offset, 6);
+		Assert.Equal(0, stops[^1].Alpha);
+		Assert.True(stops.Zip(stops.Skip(1)).All(p => p.First.Offset < p.Second.Offset && p.First.Alpha > p.Second.Alpha));
+		// the stretched scrim was still this strong where the shaped one is gone
+		Assert.True(Stretched(end) > 0.25 || end >= 1, $"{Stretched(end):0.00} at {end}");
+	}
+
+	[Theory]
+	[InlineData(0.30)]
+	[InlineData(0.45)]
+	[InlineData(0)]
+	[InlineData(double.NaN)]
+	public void WordsThatEndInsideDriveInsScrim_GetItAsDrawn(double share)
+	{
+		Assert.Same(WordsScrim.DriveInAsDrawn, WordsScrim.DriveInStops(share));
+		// and as drawn is what the XAML draws
+		var doc = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", "DriveIn", "Controls", "OutdoorScreen.xaml"));
+		var brush = doc.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "SideScrim").Descendants().Single(e => e.Name.LocalName == "LinearGradientBrush");
+		foreach (var (offset, alpha) in WordsScrim.DriveInAsDrawn)
+		{
+			Assert.Equal(alpha, AlphaAt(brush, offset), 2);
+		}
+	}
+
 	private static double AlphaAt(XElement brush, double offset)
 	{
 		var stops = brush.Elements().Where(e => e.Name.LocalName == "GradientStop")
@@ -282,7 +345,7 @@ public sealed class Overlap1236Tests
 	public void EveryHeroAndItemHeader_FollowsItsWords_WithItsOwnScrim()
 	{
 		// the scrim element (named), its words and the picture both lie on, per theme
-		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Surface, FluentFin.Core.WordsScrim.DriveInReach);", Source("Themes", "DriveIn", "Controls", "OutdoorScreen.xaml.cs"));
+		Assert.Contains("WordsScrimFollow.FollowDriveIn((LinearGradientBrush)SideScrim.Background, Words, Surface);", Source("Themes", "DriveIn", "Controls", "OutdoorScreen.xaml.cs"));
 		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Root, FluentFin.Core.WordsScrim.CinematicReach);", Source("Themes", "Cinematic", "Controls", "CinematicHero.xaml.cs"));
 		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Stage, FluentFin.Core.WordsScrim.CinematicItemReach);", Source("Themes", "Cinematic", "Controls", "CinematicItemStage.xaml.cs"));
 		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Backdrop, FluentFin.Core.WordsScrim.EditorialItemReach);", Source("Themes", "Editorial", "Controls", "EditorialItemHeader.xaml.cs"));
