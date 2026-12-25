@@ -25,9 +25,20 @@ public static class CinematicIsland
 	private static readonly DependencyProperty TokenProperty =
 		DependencyProperty.RegisterAttached("Token", typeof(object), typeof(CinematicIsland), new PropertyMetadata(null));
 
+	private static readonly DependencyProperty ScrolledTokenProperty =
+		DependencyProperty.RegisterAttached("ScrolledToken", typeof(object), typeof(CinematicIsland), new PropertyMetadata(null));
+
 	/// <summary>Which glass shows: the dark one over a hero.</summary>
 	public static (Visibility Content, Visibility Hero) GlassFor(bool overHero) =>
 		overHero ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
+
+	/// <summary>
+	/// Nixie 1.23.6 (the overlap hunt's CI-2): the glass behind the window's three buttons shows over a page whose art runs under
+	/// the bar once that page has scrolled (its own top scrim has gone with it), never in the player. Over a page that starts
+	/// below the bar the buttons are in the app's theme on the page's ground and need none.
+	/// </summary>
+	public static Visibility CaptionGlassFor(bool overHero, bool pageScrolled, bool playerOpen) =>
+		overHero && pageScrolled && !playerOpen ? Visibility.Visible : Visibility.Collapsed;
 
 	/// <summary>Nixie 1.4.0: the island (its glass and its shadow) shows everywhere but in the player.</summary>
 	public static Visibility IslandFor(bool playerOpen) => playerOpen ? Visibility.Collapsed : Visibility.Visible;
@@ -92,6 +103,7 @@ public static class CinematicIsland
 		{
 			var token = chrome.RegisterPropertyChangedCallback(TopBarChrome.IsOverHeroProperty, (_, _) => Apply(chrome));
 			chrome.SetValue(TokenProperty, token);
+			chrome.SetValue(ScrolledTokenProperty, chrome.RegisterPropertyChangedCallback(TopBarChrome.IsPageScrolledProperty, (_, _) => Apply(chrome))); // 1.23.6
 			_chromes.Add(new WeakReference<TopBarChrome>(chrome));
 			WatchPlayer();
 			chrome.Loaded += (_, _) => Apply(chrome);
@@ -110,6 +122,11 @@ public static class CinematicIsland
 		{
 			chrome.UnregisterPropertyChangedCallback(TopBarChrome.IsOverHeroProperty, registered);
 			chrome.ClearValue(TokenProperty);
+			if (chrome.GetValue(ScrolledTokenProperty) is long scrolled)
+			{
+				chrome.UnregisterPropertyChangedCallback(TopBarChrome.IsPageScrolledProperty, scrolled);
+				chrome.ClearValue(ScrolledTokenProperty);
+			}
 		}
 	}
 
@@ -133,6 +150,11 @@ public static class CinematicIsland
 		if (chrome.FindDescendant<Grid>(g => g.Name == "Island") is { } island)
 		{
 			island.Visibility = IslandFor(PlayerOpen());
+		}
+
+		if (chrome.FindDescendant<Grid>(g => g.Name == "CaptionGlass") is { } caption)
+		{
+			caption.Visibility = CaptionGlassFor(chrome.IsOverHero, chrome.IsPageScrolled, PlayerOpen());
 		}
 
 		return true;
