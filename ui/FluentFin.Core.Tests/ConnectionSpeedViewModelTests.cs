@@ -156,6 +156,12 @@ public sealed class ConnectionSpeedViewModelTests
 
 		Assert.True(reads.TryPeek(out var first), "nothing was read");
 		Assert.True(first < TimeSpan.FromSeconds(3.5), $"the read ran {first}"); // a read alone may take 4 s
+		// and all the reads together: a further read begun in the check's last millisecond is cut at once, so it adds nothing to speak of.
+		// Every read has ended by now (they run one at a time, inside the check), each timed from inside itself; the bound is the same
+		// 3.5 s against about 1.5 s, so a busy machine does not reach it and reads that each took their own full time do
+		var all = reads.ToArray();
+		var together = TimeSpan.FromTicks(all.Sum(x => x.Ticks));
+		Assert.True(together < TimeSpan.FromSeconds(3.5), $"{all.Length} reads ran {together} together ({string.Join(", ", all)})");
 		Assert.True(result.BitsPerSecond > 0); // what was found in time is read
 	}
 

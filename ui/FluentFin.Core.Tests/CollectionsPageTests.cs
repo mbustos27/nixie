@@ -111,7 +111,7 @@ public sealed class CollectionsPageTests : IDisposable
 		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
 		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All));
 		await vm.Reading;
-		await vm.Pictures.Read;
+		await vm.Pictures.Read.WaitAsync(TimeSpan.FromSeconds(30));
 		Assert.True(silo.Asked.Count == 2, $"{silo.Asked.Count} rows {vm.Rows.Count} tiles {vm.Rows.Sum(x => x.Tiles.Sum(t => t.Mosaic.Count))} titles {vm.TitleRows.Count} {vm.State.Status}");
 		var tiles = vm.Rows.SelectMany(x => x.Tiles).Where(x => x.IsNixie).ToList();
 		var covers = tiles.Select(x => x.Mosaic).ToList();
@@ -125,11 +125,11 @@ public sealed class CollectionsPageTests : IDisposable
 		// the other, and a read under way when the page is left is cancelled
 		await index.Settled.WaitAsync(TimeSpan.FromSeconds(30));
 		await vm.OnNavigatedFrom();
-		await vm.Pictures.Read; // the last one begun: none begins once the page is left
+		await vm.Pictures.Read.WaitAsync(TimeSpan.FromSeconds(30)); // the last one begun: none begins once the page is left
 		Assert.Equal(2, silo.Asked.Count);
 		silo.Left = int.MaxValue;
 		await vm.Returned(null!, stale: false);
-		await vm.Pictures.Read;
+		await vm.Pictures.Read.WaitAsync(TimeSpan.FromSeconds(30));
 
 		Assert.Equal(titles.Order(), silo.Asked.Order()); // each once
 		Assert.Equal(tiles, vm.Rows.SelectMany(x => x.Tiles).Where(x => x.IsNixie)); // the same tiles
