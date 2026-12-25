@@ -647,7 +647,10 @@ foreach ($ofS in $ofSizes) {
         $last = Of-SeasonEl 14
         if ($last) {
             [void](Invoke-Element $last); Start-Sleep -Milliseconds 3500
-            $why = Of-WholeInList 14
+            # read until it holds (10 s): one read right as the new season's page settles has missed the season's line (2 runs in 3)
+            $script:ofWhy = ''
+            [void](Wait-Until { $script:ofWhy = Of-WholeInList 14; $script:ofWhy -eq '' } -Seconds 10 -PollMs 500)
+            $why = $script:ofWhy
             Of-Check 'a season picked while it is off screen is brought on screen (the current season changed)' ($why -eq '') $why
         }
     }
