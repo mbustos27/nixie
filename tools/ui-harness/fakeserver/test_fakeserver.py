@@ -1148,6 +1148,60 @@ class LongEpisodeTests(unittest.TestCase):
         self.assertEqual(plain.user, long.user)
 
 
+class OverlapTests(unittest.TestCase):
+    """The 1.23.6 overlap hunt: FAKESERVER_OVERLAP=1 adds its titles and changes nothing else; FAKESERVER_ART=detail's pictures."""
+
+    @staticmethod
+    def _lib(on):
+        old = os.environ.pop("FAKESERVER_OVERLAP", None)
+        try:
+            if on:
+                os.environ["FAKESERVER_OVERLAP"] = "1"
+            return library.Library("server", "user", 600)
+        finally:
+            os.environ.pop("FAKESERVER_OVERLAP", None)
+            if old is not None:
+                os.environ["FAKESERVER_OVERLAP"] = old
+
+    def test_its_titles_are_added_and_nothing_else_changes(self):
+        plain, more = self._lib(False), self._lib(True)
+        self.assertIsNone(plain.showcase()["overlap"])
+        fx = more.showcase()["overlap"]
+        for iid, item in plain.items.items():
+            self.assertEqual(item["Name"], more.items[iid]["Name"])
+            self.assertEqual(plain.user.get(iid), more.user.get(iid))
+        film = more.dto(more.items[fx["film"]["id"]], detail=True)
+        self.assertGreater(len(film["Name"]), 40)
+        self.assertGreater(len(film["Taglines"][0]), 200)
+        self.assertNotIn("Logo", film["ImageTags"])
+        self.assertTrue(film["BackdropImageTags"])
+        bare = more.dto(more.items[fx["bare"]["id"]], detail=True)
+        self.assertEqual((bare["BackdropImageTags"], "Logo" in bare["ImageTags"], "Primary" in bare["ImageTags"]), ([], False, True))
+        self.assertEqual(more.dto(more.items[fx["none"]["id"]])["ImageTags"], {})
+        self.assertIn("Logo", more.dto(more.items[fx["logo_light"]["id"]])["ImageTags"])
+        self.assertGreaterEqual(len(more.children[fx["series"]["id"]]), 12)
+        episode = more.dto(more.items[fx["episode"]["id"]])
+        self.assertNotIn("ParentLogoImageTag", episode)
+        self.assertEqual((episode["ParentIndexNumber"], episode["IndexNumber"]), (12, 3))
+        # the first two of Continue watching: the long film, then the long show's episode
+        self.assertEqual([i["Id"] for i in more.resume(2)["Items"]], [fx["film"]["id"], fx["episode"]["id"]])
+
+    def test_the_detail_pictures_say_their_kind_and_tone(self):
+        for hue, tone in (("Backdrop", "light"), ("Primary", "dark"), ("Still", "light"), ("Chapter", "dark")):
+            png = imagegen.render_detail(hue, tone, 101, 37)
+            self.assertEqual(imagegen.png_size(png), (101, 37))
+            raw = zlib.decompress(png[png.index(b"IDAT") + 4:png.index(b"IEND") - 8])
+            self.assertEqual(len(raw), 37 * (1 + 101 * 3))
+            self.assertEqual({tuple(raw[1 + 3 * x:4 + 3 * x]) for x in range(101)}, set(imagegen.detail_cells(hue, tone)))
+        old = imagegen.ART
+        try:
+            self.assertEqual(imagegen.set_art("detail"), "detail")
+            self.assertEqual(imagegen.art_key(), ":detail")
+            self.assertRaises(ValueError, imagegen.set_art, "loud")
+        finally:
+            imagegen.set_art(old)
+
+
 class RealShapeTests(unittest.TestCase):
     """Nixie 1.7.5 (the basics gate): FAKESERVER_REAL_SHAPE=1 adds real-shaped titles and changes nothing else."""
 

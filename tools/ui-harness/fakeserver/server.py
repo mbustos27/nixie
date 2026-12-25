@@ -67,7 +67,7 @@ subtitle tracks, media segments, trickplay, progress reports). Standard library 
   POST /__harness/titles {"add": [{"name", "library", "collection"}], "remove": ["name"]} (Nixie 1.8.1: films added, saved
   now, in a library made if it isn't there, "collection": null a mixed one; titles removed by name; LibraryChanged),
   POST /__harness/search {"mode": "stock" | "loose"} (1.5: search as 12.4's built-in provider, or any word as a plugin),
-  POST /__harness/art {"art": "white"|"black"|""} (Nixie 1.4.0: every image one flat colour from now on, as FAKESERVER_ART
+  POST /__harness/art {"art": "white"|"black"|"detail"|""} (Nixie 1.4.0: every image one flat colour from now on, as FAKESERVER_ART
   sets it at start; the image tags change with it, so a client that reads an item again asks for the new picture).
   POST /__harness/played {"series": id, "played": true} (sg-cw: the test user marks a series watched; answers its
   episodes), POST /__harness/lag {"stopped_ms": N} (sg-cw: Stopped reports applied N ms after they are answered).
@@ -803,7 +803,12 @@ class Server:
             sub = "Chapter %d" % ((index or 0) + 1)
         elif kind in ("Backdrop", "Thumb", "Banner", "Art"):
             sub = kind.upper()
-        data = imagegen.render(item["Id"] + kind, title, sub, w, h, alpha=kind == "Logo")
+        if imagegen.ART == "detail" and kind != "Logo":   # the overlap hunt's art: a checker whose hue is the picture's kind
+            hue = "Backdrop" if kind in ("Backdrop", "Art", "Banner") else "Chapter" if kind == "Chapter" else \
+                "Still" if kind == "Thumb" or item["kind"] in ("episode", "view") else "Primary"
+            data = imagegen.render_detail(hue, item.get("tone") or imagegen.tone_of(item["Id"]), w, h)
+        else:
+            data = imagegen.render(item["Id"] + kind, title, sub, w, h, alpha=kind == "Logo")
         with self.lock:
             self.image_cache[key] = data
             while len(self.image_cache) > 600:
@@ -1140,6 +1145,8 @@ class Server:
                     if outer.pictures_fail:
                         return self._json(503, None)
                     if outer.pictures_missing and outer.pictures_missing.search(item.get("Name") or ""):
+                        return self._json(404, None)
+                    if kind in (item.get("omit") or ()):   # the overlap hunt: a picture the item doesn't have is a 404, as Jellyfin's
                         return self._json(404, None)
                     # repo polish (showcase): a showcase item's own file, or 404: never a generated picture
                     if "art" in item:
