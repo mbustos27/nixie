@@ -293,14 +293,21 @@ public sealed class Overlap1236Tests
 		var style = theme.Descendants().Single(e => e.Name.LocalName == "Style" && (string?)e.Attribute(Xaml + "Key") == "PlayerTopBarStyle");
 		var brush = style.Descendants().Single(e => e.Name.LocalName == "LinearGradientBrush");
 		var night = (22.0, 6.0, 16.0); // #160610
-		// the episode's line sits about 60 % down the bar (24 px of padding, the title's line, then it): white text, 4.5:1
-		foreach (var at in new[] { 0.0, 0.3, 0.5, 0.6 })
+		// the title's line (white) sits in the bar's upper third, the episode's line (the dimmer ink of second lines, about
+		// #D2BFC1 as drawn) about half way down, under 24 px of padding and the title: each 4.5:1 over a white frame
+		var second = (210.0, 191.0, 193.0);
+		foreach (var at in new[] { 0.0, 0.2, 0.35 })
 		{
-			Assert.True(OnWhiteUnder((255, 255, 255), night, AlphaAt(brush, at)) >= 4.5, $"{at}: {OnWhiteUnder((255, 255, 255), night, AlphaAt(brush, at)):0.00}:1");
+			Assert.True(OnWhiteUnder((255, 255, 255), night, AlphaAt(brush, at)) >= 4.5, $"title at {at}: {OnWhiteUnder((255, 255, 255), night, AlphaAt(brush, at)):0.00}:1");
 		}
 
-		// it was 45 % there (3.0:1 on white)
-		Assert.True(OnWhiteUnder((255, 255, 255), night, 0x73 / 255.0) < 4.5);
+		foreach (var at in new[] { 0.4, 0.5, 0.55 })
+		{
+			Assert.True(OnWhiteUnder(second, night, AlphaAt(brush, at)) >= 4.5, $"episode at {at}: {OnWhiteUnder(second, night, AlphaAt(brush, at)):0.00}:1");
+		}
+
+		// it was 45 % at 0.6: the episode's line 2.6:1 on white half way down
+		Assert.True(OnWhiteUnder(second, night, 0.85 - ((0.5 / 0.6) * (0.85 - (0x73 / 255.0)))) < 3.0);
 		// still a scrim that fades into the video: its top and its end as they were
 		var stops = brush.Elements().Where(e => e.Name.LocalName == "GradientStop").Select(e => (string)e.Attribute("Color")!).ToList();
 		Assert.Equal("#D9160610", stops[0]);

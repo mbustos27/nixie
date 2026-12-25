@@ -627,11 +627,12 @@
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Offset="0" Color="#D9160610" />
                     <!--
-                        1.23.6 (the overlap hunt's ED-5): 65 % here, from 45 %. The bar's 24 px top padding puts the episode's
-                        line about here, and over bright video it was 2.8:1 (5.0 in Classic and Drive-in). Still a scrim that
-                        fades into the video: its top and its end are as they were.
+                        1.23.6 (the overlap hunt's ED-5): 75 % here, from 45 %. The bar's 24 px top padding puts the episode's
+                        line about half way down, and over bright video it was 2.8:1 (5.0 in Classic and Drive-in); its dimmer
+                        ink needs about 72 % over a white frame. Still a scrim that fades into the video: its top and its end
+                        are as they were.
                     -->
-                    <GradientStop Offset="0.6" Color="#A6160610" />
+                    <GradientStop Offset="0.6" Color="#BF160610" />
                     <GradientStop Offset="1" Color="#00160610" />
                 </LinearGradientBrush>
             </Setter.Value>
