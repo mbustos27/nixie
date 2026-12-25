@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.23.6 - 2026-12-25
+
+Fixes for words over pictures: titles, tabs and season lists stay readable and in view over a bright picture, in narrow windows
+too.
+
+- **Words over a bright picture**
+  - Titles and descriptions over a bright backdrop stay readable in narrow windows, and on Drive-in's screen at any size. The
+    shade behind them now reaches as far as the words do.
+  - Classic: the top bar's tabs stay readable when you scroll a movie or show page, in the dark and light themes.
+  - Cinematic: minimize, maximize and close stay visible on a scrolled page.
+  - Editorial: an episode's big number and the player's episode line stay readable over bright pictures.
+- **Shows with many seasons**
+  - The season you are watching is in view in the season list when the page opens (Drive-in, Cinematic, Editorial).
+  - Seasons you scrolled to stay where they are when you mark an episode watched. The list moves to another season only when
+    you pick one or the window's width changes.
+  - Drive-in: a season number at the edge of the strip is no longer cut so that it reads as another number.
+  - Editorial: a show with many seasons no longer pushes its episodes off the first screen. The season list scrolls on its own
+    and opens on a whole line; Up, Down, Home, End, Page Up and Page Down move along it, and Tab leaves it.
+- **Also fixed**
+  - See all pages open with the keyboard on the first card, not on Back.
+  - Drive-in: a long episode name ends in "…" on a card, and all letters A to Z fit the library's letter row in a narrow window.
+- **Changed by this**
+  - Where a title or description runs far across a picture, more of that picture is shaded than in 1.23.5. The shade is set to
+    the lightest that keeps the words readable over an all-white picture.
+  - Editorial: in a window under 1400 px wide, a show with 5 or 6 seasons now has a season list that scrolls (3.5 lines show);
+    in a wider window the list scrolls from 7 seasons (5.5 lines show).
+- **Tests only**
+  - The release build's tests that sometimes failed for no reason were made reliable. Nothing in the app changes by this.
+
+**Not checked:** a 2K window and 150% scaling, high-contrast mode, the light theme beyond Classic's top bar, and a real server:
+this was verified on simulated servers with generated pictures, at 1920 and 1100 px wide.
+
+**Known issues:** Editorial: the keyboard's focus ring on the first card of a row is cut off at its top and left.
+
 ## 1.23.5 - 2026-12-24
 
 One change for 1.23.4: Nixie's memory no longer grows with each page you open.
