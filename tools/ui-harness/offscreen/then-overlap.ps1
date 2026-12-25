@@ -347,9 +347,6 @@ if (-not $env:OV_PARTS -or $env:OV_PARTS -match '\bplayer\b') {
 # the player's top row with a long title: the long film, then the long show's long episode, at every size
 if (-not $env:OV_PARTS -or $env:OV_PARTS -match '\bplayerlong\b') {
     try {
-        $env:NIXIE_MATRIX_ONLY = 'helpers'
-        . (Join-Path $PSScriptRoot 'then-keys-matrix.ps1')
-        $env:NIXIE_MATRIX_ONLY = $null
         foreach ($what in 'film', 'episode') {
             $script:ovSize = $ovSizes[0]; [void](Set-GateSize $ovSizes[0])
             if ($what -eq 'film') { Ov-Film $ovFx.film }
@@ -364,6 +361,12 @@ if (-not $env:OV_PARTS -or $env:OV_PARTS -match '\bplayerlong\b') {
             $script:page = 'player'
             if (-not (Wait-Until { Find-Ui -Id 'PlayPauseButton' } -Seconds 40 -PollMs 300)) { throw 'the player showed no controls' }
             Start-Sleep -Seconds 4
+            # its helpers, once the player is open (over a page the file runs its browsing rows)
+            if (-not (Get-Command KM-SetPaused -ErrorAction SilentlyContinue)) {
+                $env:NIXIE_MATRIX_ONLY = 'helpers'
+                . (Join-Path $PSScriptRoot 'then-keys-matrix.ps1')
+                $env:NIXIE_MATRIX_ONLY = $null
+            }
             foreach ($s in $ovSizes) {
                 $script:ovSize = $s; [void](Set-GateSize $s)
                 KM-SetPaused $true; KM-OvMove; Start-Sleep -Milliseconds 900
