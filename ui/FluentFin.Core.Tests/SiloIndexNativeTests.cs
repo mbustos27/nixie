@@ -123,6 +123,7 @@ public sealed class SiloIndexNativeTests : IDisposable
 		using var again = Index(client, silo);
 		var saved = await again.SavedAsync();
 		Assert.Equal(490, saved!.Silo!.Facts.Count);
+		await again.Settled; // 1.23.6: nothing of this index is still being saved while its files are read (a loaded run found the save's own file open)
 		var files = Directory.GetFiles(Path.Combine(_folder, "LibraryIndex"), "*", SearchOption.AllDirectories).Select(File.ReadAllText).ToList();
 		Assert.Contains(files, x => x.Contains(SiloArtwork.TagOf(fake.PosterOf(7)), StringComparison.Ordinal)); // the key
 		Assert.DoesNotContain(files, x => x.Contains("sig=", StringComparison.Ordinal) || x.Contains("exp=", StringComparison.Ordinal));

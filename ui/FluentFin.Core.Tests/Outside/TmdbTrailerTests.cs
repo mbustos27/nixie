@@ -767,7 +767,8 @@ public sealed class TmdbTrailerTests
 
 	private static async Task WaitFor(Func<bool> condition)
 	{
-		for (var i = 0; i < 200 && !condition(); i++)
+		// 1.23.6: a deadline of 30 s, over as soon as it holds (it gave up after 200 naps, about 2 s)
+		for (var waited = System.Diagnostics.Stopwatch.StartNew(); !condition() && waited.Elapsed < TimeSpan.FromSeconds(30);)
 		{
 			await Task.Delay(10);
 		}

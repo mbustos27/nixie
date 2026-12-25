@@ -349,16 +349,17 @@ public sealed class PunchTests
 		var friendEp = IPEndPoint.Parse("198.51.100.50:6000");
 		var otherEp = IPEndPoint.Parse("198.51.100.51:6000");
 		net.Send(friendEp, me.Mapped, friend.Seal(FrameType.Keep, []));
-		await Task.Delay(100);
+		// 1.23.6: each frame waited for until it is taken (it was looked for 100 ms after it was sent)
+		await TestWaits.Until(() => Equals(puncher.Path, friendEp), "the friend's first frame");
 		Assert.Equal(friendEp, puncher.Path);
 		net.Send(otherEp, me.Mapped, RandomNumberGenerator.GetBytes(60)); // not made with the key: dropped, never answered
 		net.Send(friendEp, me.Mapped, friend.Seal(FrameType.Data, "from the friend"u8));
-		await Task.Delay(100);
+		await TestWaits.Until(() => heard.Count == 1, "the friend's message");
 		Assert.Equal(["from the friend"], heard);
 		Assert.Equal(friendEp, puncher.Path);
 		Assert.Empty(net.SentTo(otherEp.Address));
 		net.Send(otherEp, me.Mapped, friend.Seal(FrameType.Data, "from the other"u8)); // made with the key: the friend, from a new address
-		await Task.Delay(100);
+		await TestWaits.Until(() => heard.Count == 2 && Equals(puncher.Path, otherEp), "the message from the new address");
 		Assert.Equal(["from the friend", "from the other"], heard);
 		Assert.Equal(otherEp, puncher.Path);
 	}

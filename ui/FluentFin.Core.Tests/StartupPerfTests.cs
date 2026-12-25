@@ -52,13 +52,14 @@ public sealed class StartupPerfTests : IAsyncLifetime
 			ServerId = "fake-server",
 			User = new UserDto { Id = Guid.NewGuid(), Name = "alice" },
 		});
+		// the plugins and views do not wait for the probe (sign-in asks them together with the capabilities, home-perf).
+		// 1.23.6: waited for (they were looked for 200 ms in, and a loaded run had not sent them yet); the probe is still held here
+		await TestWaits.Until(() => _server.ApiRequests.Any(x => x.Path.Equals("/Plugins", StringComparison.OrdinalIgnoreCase))
+			&& _server.ApiRequests.Any(x => x.Path.Equals("/UserViews", StringComparison.OrdinalIgnoreCase)), "the plugins and the views asked while the probe is held");
 		await Task.Delay(200);
 
 		Assert.DoesNotContain(_server.ApiRequests, x => x.Path.Equals("/Sessions/Capabilities/Full", StringComparison.OrdinalIgnoreCase));
 		Assert.False(signIn.IsCompleted);
-		// the plugins and views do not wait for the probe (sign-in asks them together with the capabilities, home-perf)
-		Assert.Contains(_server.ApiRequests, x => x.Path.Equals("/Plugins", StringComparison.OrdinalIgnoreCase));
-		Assert.Contains(_server.ApiRequests, x => x.Path.Equals("/UserViews", StringComparison.OrdinalIgnoreCase));
 
 		prepared.SetResult();
 		await signIn.WaitAsync(TimeSpan.FromSeconds(10));

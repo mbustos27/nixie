@@ -385,7 +385,8 @@ public sealed class SiloNativeSessionTests : IDisposable
 
 	private static async Task Until(Func<bool> condition)
 	{
-		for (var i = 0; i < 300 && !condition(); i++)
+		// 1.23.6: a deadline of 30 s, over as soon as it holds (it gave up after 300 naps, about 3 s)
+		for (var waited = System.Diagnostics.Stopwatch.StartNew(); !condition() && waited.Elapsed < TimeSpan.FromSeconds(30);)
 		{
 			await Task.Delay(10);
 		}

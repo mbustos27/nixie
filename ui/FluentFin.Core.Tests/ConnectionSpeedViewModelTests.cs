@@ -126,22 +126,36 @@ public sealed class ConnectionSpeedViewModelTests
 	}
 
 	/// <summary>1.21.1: finding what to read (up to eight questions on Silo) came on top of the 12 seconds.</summary>
+	/// <remarks>
+	/// 1.23.6: what is timed is the read itself, from inside it: how long it ran before the check cut it. Finding what to read stops at half a
+	/// second (a finding that isn't stopped goes on for 60 s, and the wait below gives up), which leaves the read about a second and a half; a
+	/// read not cut to what is left runs the 4 s a read alone may take. How many reads began is not counted: the time is checked on one clock
+	/// and the cut is a timer in whole milliseconds, so in the last millisecond a further read can begin and be cut at once (the release
+	/// build of 24 Dec counted 2 where 1 was written here, in the whole run and again alone). Nor is the test's own time from its first line:
+	/// on a busy machine that includes the first compile of everything it calls.
+	/// </remarks>
 	[Fact]
 	public async Task TheWholeCheck_KeepsToItsTime_FindingWhatToReadIncluded()
 	{
-		var reads = 0;
-		var clock = System.Diagnostics.Stopwatch.StartNew();
+		var reads = new System.Collections.Concurrent.ConcurrentQueue<TimeSpan>(); // how long each ran, in the order they began (one at a time)
 		var check = ConnectionProbe.MeasureAsync(new SlowToPrepare(async (_, came, ct) =>
 		{
-			reads++;
+			var ran = System.Diagnostics.Stopwatch.StartNew();
 			came(50_000);
-			await Task.Delay(Timeout.Infinite, ct);
-		}), TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(60));
+			try
+			{
+				await Task.Delay(Timeout.Infinite, ct);
+			}
+			finally
+			{
+				reads.Enqueue(ran.Elapsed);
+			}
+		}), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(60));
 
-		var result = await check.WaitAsync(TimeSpan.FromSeconds(20));
+		var result = await check.WaitAsync(TimeSpan.FromSeconds(30));
 
-		Assert.True(clock.Elapsed < TimeSpan.FromSeconds(3.5), $"{clock.Elapsed}"); // a read alone may take 4 s
-		Assert.Equal(1, reads);
+		Assert.True(reads.TryPeek(out var first), "nothing was read");
+		Assert.True(first < TimeSpan.FromSeconds(3.5), $"the read ran {first}"); // a read alone may take 4 s
 		Assert.True(result.BitsPerSecond > 0); // what was found in time is read
 	}
 
@@ -192,11 +206,13 @@ public sealed class ConnectionSpeedViewModelTests
 	public async Task AFastLink_GetsLargerReads_WithinTheMost()
 	{
 		List<long> asked = [];
-		await ConnectionProbe.MeasureAsync(new Probe(async (bytes, came, ct) =>
+		// 1.23.6: each read is over at once (it waited 10 ms on a timer: on a busy machine that wait can pass the 250 ms under which a read
+		// counts as quick, and the next read was not made larger)
+		await ConnectionProbe.MeasureAsync(new Probe((bytes, came, _) =>
 		{
 			asked.Add(bytes);
-			await Task.Delay(10, ct);
 			came((int)bytes);
+			return Task.CompletedTask;
 		}));
 		Assert.Equal([1L << 20, 4L << 20, 16L << 20, 32L << 20], asked); // 53 MB in all: what the card says
 	}

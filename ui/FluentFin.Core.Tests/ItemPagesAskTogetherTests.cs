@@ -84,8 +84,8 @@ public sealed class ItemPagesAskTogetherTests
 		var vm = new EpisodeViewModel(_client.Object, commands);
 
 		var opening = vm.OnNavigatedTo(episode);
-		await Task.Delay(50);
-		Assert.Equal(1, Asked(nameof(IJellyfinClient.GetItems), SeasonId));
+		// 1.23.6: waited for (it was looked for 50 ms in). The episode's own answer is still held here, so the season was asked with it, not after it
+		await TestWaits.Until(() => Asked(nameof(IJellyfinClient.GetItems), SeasonId) == 1, "the season asked beside the episode");
 
 		held.SetResult(episode);
 		await opening;

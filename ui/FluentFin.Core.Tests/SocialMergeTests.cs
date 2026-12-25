@@ -144,8 +144,8 @@ public sealed class SocialMergeTests : IDisposable
 
 		var page = sam.Page();
 		await page.RemoveFriendCommand.ExecuteAsync(bob.Me.Id);
-		await Until(() => !sams.Session.IsActive);
-		Assert.Equal((false, false, "The watch party ended: you removed Bob from your friends."), (sams.Session.IsActive, sams.Flow.HostsOneClick, sams.Session.Status));
+		await WatchRelayTests.Ended(sams.Session, "The watch party ended: you removed Bob from your friends."); // 1.23.6: over and its line, waited for together
+		Assert.False(sams.Flow.HostsOneClick);
 		Assert.Equal("Removed Bob, with what they sent.", page.Notice);
 
 		await Until(() => bobs.Flow.Pending is null); // Bob's card goes with it
@@ -173,9 +173,10 @@ public sealed class SocialMergeTests : IDisposable
 		var removed = hostRemoves ? "Bob" : "Sam";
 		var page = remover.Page();
 		await page.RemoveFriendCommand.ExecuteAsync(other.Me.Id);
-		await Ticking(() => !sams.Session.IsActive && !bobs.Session.IsActive, sams, bobs);
+		// 1.23.6: each party over and its line in, waited for together (a party that ends writes that it is over, then its line)
+		await WatchRelayTests.Ended(removers.Session, $"The watch party ended: you removed {removed} from your friends.", sams.Session, bobs.Session);
+		await Ticking(() => !others.Session.IsActive && others.Session.Status.Contains("left", StringComparison.Ordinal), sams, bobs);
 		Assert.Equal((false, false), (sams.Session.IsActive, bobs.Session.IsActive));
-		Assert.Equal($"The watch party ended: you removed {removed} from your friends.", removers.Session.Status);
 		Assert.Contains("left", others.Session.Status, StringComparison.Ordinal);
 		Assert.DoesNotContain("removed", others.Session.Status, StringComparison.OrdinalIgnoreCase);
 		Assert.False(sams.Flow.HostsOneClick);
@@ -266,7 +267,7 @@ public sealed class SocialMergeTests : IDisposable
 
 		await pc.Inbox.SetEnabledAsync(false);
 		Assert.Equal((false, "The watch party ended: you turned the friend inbox off."), (mine.Session.IsActive, mine.Session.Status)); // as the switch's own call returns
-		await Ticking(() => !others.Session.IsActive, sams, bobs);
+		await Ticking(() => !others.Session.IsActive && others.Session.Status.Contains("left", StringComparison.Ordinal), sams, bobs); // 1.23.6: over and its line, together
 		Assert.False(others.Session.IsActive);
 		Assert.Contains("left", others.Session.Status, StringComparison.Ordinal);
 		Assert.DoesNotContain("inbox", others.Session.Status, StringComparison.OrdinalIgnoreCase); // the friend is told what anyone is told

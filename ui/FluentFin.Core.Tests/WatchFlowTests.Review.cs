@@ -163,8 +163,7 @@ public sealed partial class WatchFlowTests
 		Assert.True(bob.Session.IsActive && !bob.Session.IsConnected, Show(bob));
 
 		_relay.Release();
-		await Ticking(() => !bob.Session.IsActive, bob);
-		Assert.Equal("Sam took the invite back.", bob.Session.Status);
+		await Ended(bob, "Sam took the invite back.", bob); // 1.23.6: over and its line, waited for together
 	}
 
 	/// <summary>An "off" for another invite of the same friend's ends nothing: not the card that waits, not a Join under way.</summary>
@@ -235,8 +234,7 @@ public sealed partial class WatchFlowTests
 		}
 		else
 		{
-			await Ticking(() => !bob.Session.IsActive, bob);
-			Assert.Equal("Sam took the invite back.", bob.Session.Status);
+			await Ended(bob, "Sam took the invite back.", bob); // 1.23.6
 		}
 	}
 
@@ -320,8 +318,7 @@ public sealed partial class WatchFlowTests
 
 		bob.Flow.NotNow();
 		await Until(() => bob.Flow.Pending?.From == "Casey"); // and the second, who would have had no answer and no card
-		await Ticking(() => !sam.Session.IsActive, sam);
-		Assert.Equal("Bob can't join right now.", sam.Session.Status);
+		await Ended(sam, "Bob can't join right now.", sam); // 1.23.6
 		Assert.Null(await bob.Flow.JoinAsync());
 		await Together(casey, bob);
 	}

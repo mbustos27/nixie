@@ -122,7 +122,8 @@ public sealed class WatchParty1201Tests
 
 	private static async Task Until(Func<bool> done, WatchTogetherSession host, WatchTogetherSession guest)
 	{
-		for (var i = 0; i < 100 && !done(); i++)
+		// 1.23.6: a deadline of 30 s, over as soon as it holds (it gave up after 100 naps, about 3 s)
+		for (var waited = System.Diagnostics.Stopwatch.StartNew(); !done() && waited.Elapsed < TimeSpan.FromSeconds(30);)
 		{
 			host.Tick();
 			guest.Tick();

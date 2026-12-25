@@ -77,10 +77,11 @@ public sealed class ItemPageRefreshTests
 
 	private static async Task WaitUntil(Func<bool> condition, string what)
 	{
+		// 1.23.6: 30 s, over as soon as it holds (5 s ran out once in a loaded run of the whole suite)
 		var watch = System.Diagnostics.Stopwatch.StartNew();
 		while (!condition())
 		{
-			Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "timed out: " + what);
+			Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), "timed out: " + what);
 			await Task.Delay(10);
 		}
 	}
@@ -180,8 +181,13 @@ public sealed class ItemPageRefreshTests
 		var calls = () => _client.Invocations.Count(i => i.Method.Name == nameof(IJellyfinClient.GetItems) && ((BaseItemDto)i.Arguments[0]).Id == id);
 		var before = calls();
 
+		// 1.23.6: the second change once the first one's refresh has asked for its list. In the app both refreshes go on in the window's
+		// thread, in the order of the changes; a test has no such thread, and with the two changes back to back the second refresh could ask
+		// first and take the answer named "older" here: the newer answer then came for the older refresh and was rightly dropped, and the
+		// wait for it ran out (once in a loaded run)
 		var series = new BaseItemDto { Id = SeriesId, Type = BaseItemDto_Type.Series, Name = "Lost" };
 		await Commands().SetWatched(series, true);
+		await WaitUntil(() => calls() == before + 1, "the first list refresh");
 		await Commands().SetWatched(series, false);
 		await WaitUntil(() => calls() == before + 2, "two list refreshes");
 		List<BaseItemDto> newList = [.. _episodes[id].Take(2)];
@@ -213,6 +219,7 @@ public sealed class ItemPageRefreshTests
 		// also read its list, for the Undo)
 		var series = new BaseItemDto { Id = SeriesId, Type = BaseItemDto_Type.Series, Name = "Lost" };
 		await Commands().SetWatched(series, true);
+		await WaitUntil(() => calls() == before + 1, "the first list refresh"); // 1.23.6: in the order of the changes, as in the app (see the test above)
 		await Commands().SetWatched(series, false);
 		await WaitUntil(() => calls() == before + 2, "two list refreshes");
 		List<BaseItemDto> newList = [.. _episodes[id].Take(2)];

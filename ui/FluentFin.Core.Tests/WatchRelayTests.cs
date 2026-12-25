@@ -88,7 +88,9 @@ public sealed class WatchRelayTests
 
 		room.DropAll();
 		await Until(() => room.Opened == 4);
-		for (var i = 0; i < 100 && states.IsEmpty; i++)
+		// 1.23.6: until one arrives, by the clock (it gave up after 100 sends: both ends open the room again and say hello first, which a busy machine stretches)
+		var waited = System.Diagnostics.Stopwatch.StartNew();
+		for (var i = 0; states.IsEmpty && waited.Elapsed < TimeSpan.FromSeconds(30); i++)
 		{
 			await host.SendStateAsync(new LinkState(200 + i, true, 1, "tmdb:603", 6 + i * TimeSpan.TicksPerMinute));
 			await Task.Delay(20);
@@ -126,6 +128,9 @@ public sealed class WatchRelayTests
 		var leaver = other.Relay().Guest(Secret, "Alex", TimeSpan.FromSeconds(10));
 		leaver.Start();
 		Assert.True(await patient.AcceptAsync(CancellationToken.None));
+		// 1.23.6: the party is on at the leaver's end too. The host is in a moment before the friend is (it has the friend's first sealed frame; the
+		// friend has yet to get the host's), and one who leaves in that moment has no party to say goodbye to: the host then waits out its 45 s
+		await Until(() => leaver.IsConnected);
 		leaver.Dispose();
 		await Until(() => patient.EndReason is not null);
 		Assert.Equal(RelayText.Left, patient.EndReason);
@@ -191,9 +196,8 @@ public sealed class WatchRelayTests
 		using var _h = host;
 		using var _g = guest;
 		await ExchangeAsync(host, guest, oneClick: false);
-		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
-		Assert.Equal(PunchText.Failed, host.Status);
-		Assert.Equal(PunchText.GuestTimedOut, guest.Status);
+		await Ended(host, PunchText.Failed, host, guest);
+		await Ended(guest, PunchText.GuestTimedOut, host, guest);
 		Assert.Equal(0, room.Opened);
 	}
 
@@ -209,9 +213,8 @@ public sealed class WatchRelayTests
 		using var _h = host;
 		using var _g = guest;
 		await ExchangeAsync(host, guest, oneClick: false);
-		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
-		Assert.Equal(PunchText.Failed, host.Status);
-		Assert.Equal(PunchText.GuestTimedOut, guest.Status);
+		await Ended(host, PunchText.Failed, host, guest);
+		await Ended(guest, PunchText.GuestTimedOut, host, guest);
 		Assert.Equal(0, room.Opened);
 	}
 
@@ -223,9 +226,8 @@ public sealed class WatchRelayTests
 		using var _h = host;
 		using var _g = guest;
 		await ExchangeAsync(host, guest);
-		await Until(() => !host.IsActive && !guest.IsActive, host, guest);
-		Assert.Equal(PartyText.CouldNotConnect("Alex"), host.Status);
-		Assert.Equal(PartyText.CouldNotConnect("Sam"), guest.Status);
+		await Ended(host, PartyText.CouldNotConnect("Alex"), host, guest);
+		await Ended(guest, PartyText.CouldNotConnect("Sam"), host, guest);
 	}
 
 	[Fact]
@@ -271,9 +273,13 @@ public sealed class WatchRelayTests
 		Assert.Null(host.TakeAnswer(guest.AnswerCode!));
 	}
 
+	/// <summary>
+	/// Waits for <paramref name="done"/>, ticking the parties meanwhile. 1.23.6: over as soon as it holds, and a wait that never holds fails here
+	/// (it gave up after 250 naps and said nothing: the lines after it then failed for it, or passed on what was there).
+	/// </summary>
 	internal static async Task Until(Func<bool> done, params WatchTogetherSession[] sessions)
 	{
-		for (var i = 0; i < 250 && !done(); i++)
+		for (var waited = System.Diagnostics.Stopwatch.StartNew(); !done() && waited.Elapsed < TimeSpan.FromSeconds(30);)
 		{
 			foreach (var s in sessions)
 			{
@@ -282,6 +288,29 @@ public sealed class WatchRelayTests
 
 			await Task.Delay(30);
 		}
+
+		Assert.True(done(), "what the test waits for never came (30 s)");
+	}
+
+	/// <summary>
+	/// The party is over on this side and its last line is <paramref name="line"/>. 1.23.6: a party that ends writes that it is over, then its
+	/// line (WatchTogetherSession.Leave, both under its lock); a test that waited for "over" alone and then read the line could look between
+	/// the two, and saw a party over with the line it had before.
+	/// </summary>
+	internal static async Task Ended(WatchTogetherSession session, string line, params WatchTogetherSession[] ticking)
+	{
+		for (var waited = System.Diagnostics.Stopwatch.StartNew(); (session.IsActive || session.Status != line) && waited.Elapsed < TimeSpan.FromSeconds(30);)
+		{
+			foreach (var s in ticking)
+			{
+				s.Tick();
+			}
+
+			await Task.Delay(30);
+		}
+
+		Assert.False(session.IsActive, "the party never ended (30 s)");
+		Assert.Equal(line, session.Status);
 	}
 
 	internal sealed class FakePlayer : IWatchPlayer

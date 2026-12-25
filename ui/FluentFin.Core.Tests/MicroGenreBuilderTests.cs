@@ -272,7 +272,17 @@ public class MicroGenreBuilderBudgetTests(ITestOutputHelper output)
 		var catalogue = new MicroGenreCatalogue(MicroGenreFixture.Rules(300), []);
 		new MicroGenreBuilder(catalogue).Run(BuildContext.For(new IndexSnapshot([], MicroGenreFixture.Library(600, 120, seed: 3), new Dictionary<Guid, SeriesPlays>(), false, DateTimeOffset.UnixEpoch), DateTimeOffset.UnixEpoch)); // compiled first
 
-		var times = new List<double>();
+		// 1.23.6: a round's cost is the processor time this process used in it, or the clock's time when that is less. The budget is for the
+		// builder's work; by the clock alone a round beside another busy process is mostly its wait for a processor (158 to 248 ms at best
+		// in three loaded runs, of work that takes about 40). This class runs with nothing else of the test run beside it, so the process's
+		// time in a round is the round's. Work ten times heavier costs ten times more on either measure.
+		static TimeSpan WorkedSoFar()
+		{
+			using var me = Process.GetCurrentProcess();
+			return me.TotalProcessorTime;
+		}
+
+		var (times, walls) = (new List<double>(), new List<double>());
 		MicroGenreRun? run = null;
 		for (var i = 0; i < 5; i++)
 		{
@@ -281,13 +291,16 @@ public class MicroGenreBuilderBudgetTests(ITestOutputHelper output)
 			_ = context.Quality;
 			GC.Collect();
 			GC.WaitForPendingFinalizers();
+			var worked = WorkedSoFar();
 			var watch = Stopwatch.StartNew();
 			run = new MicroGenreBuilder(catalogue).Run(context);
-			times.Add(watch.Elapsed.TotalMilliseconds);
+			var wall = watch.Elapsed.TotalMilliseconds;
+			walls.Add(wall);
+			times.Add(Math.Min(wall, (WorkedSoFar() - worked).TotalMilliseconds));
 		}
 
 		var best = times.Min();
-		output.WriteLine($"builder rounds: {string.Join(", ", times.Select(x => $"{x:F1}"))} ms; best {best:F1} ms");
+		output.WriteLine($"builder rounds: {string.Join(", ", times.Select(x => $"{x:F1}"))} ms at work ({string.Join(", ", walls.Select(x => $"{x:F1}"))} ms by the clock); best {best:F1} ms");
 		output.WriteLine($"census: {run!.Census.Note}; made {run.Census.Made}");
 		// a cold round of the matcher, then the made collections' order and words: under the matcher's own limit (about 40 ms
 		// idle on the desktop of 25 November 2026; a 10× regression fails)

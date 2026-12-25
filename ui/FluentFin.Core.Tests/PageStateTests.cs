@@ -559,7 +559,7 @@ public sealed class PageStateTests : IDisposable
 		var watch = System.Diagnostics.Stopwatch.StartNew();
 		while (!condition())
 		{
-			Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), "timed out");
+			Assert.True(watch.Elapsed < TimeSpan.FromSeconds(30), "timed out"); // 1.23.6: 30 s, over as soon as it holds (5 s ran out in a loaded run of the whole suite, in a class that waits the same way)
 			await Task.Delay(10);
 		}
 	}
