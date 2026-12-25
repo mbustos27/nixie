@@ -420,7 +420,8 @@ public sealed class SeasonSwitchTests
 
 	private static async Task WaitFor(Func<bool> condition)
 	{
-		for (var waited = 0; !condition() && waited < 100; waited++)
+		// 1.23.6: a deadline of 30 s, over as soon as it holds (it gave up after 100 naps, about 2 s)
+		for (var waited = System.Diagnostics.Stopwatch.StartNew(); !condition() && waited.Elapsed < TimeSpan.FromSeconds(30);)
 		{
 			await Task.Delay(20);
 		}

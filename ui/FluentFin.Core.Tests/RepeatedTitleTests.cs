@@ -162,6 +162,9 @@ public sealed class RepeatedTitleTests : IDisposable
 		var home = new HomeViewModel(_client.Object, _messages, Commands(), _homeCache);
 		await home.OnNavigatedTo(new object());
 		Assert.True(home.State.IsLoaded);
+		// 1.23.6: this library's one row is the week's Spotlight, and Home's first rows never wait for it: made in time it is among them, else
+		// it comes in after them (as designed; on a busy machine Home was loaded with no row yet, and the line below read an empty list)
+		await home.SpotlightLater.WaitAsync(TimeSpan.FromSeconds(30));
 		// 1.8 (P1-1): Home's two are the lineup's: Acclaimed, or the week's Spotlight and a theme (stream s's Spotlight joins)
 		Assert.Contains(home.NixieRows, r => r.Collection.Kind is SmartCollectionKind.HighlyRated or SmartCollectionKind.Keyword or SmartCollectionKind.Spotlight);
 	}

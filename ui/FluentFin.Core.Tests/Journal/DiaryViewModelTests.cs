@@ -451,7 +451,7 @@ public sealed class DiaryViewModelTests : IDisposable
 
 	private static async Task WaitFor(Func<bool> condition)
 	{
-		var until = DateTime.UtcNow.AddSeconds(5);
+		var until = DateTime.UtcNow.AddSeconds(30); // 1.23.6: 30 s, over as soon as it holds (5 s ran out in a loaded run of the whole suite, in a class that waits the same way)
 		while (!condition())
 		{
 			Assert.True(DateTime.UtcNow < until, "timed out");

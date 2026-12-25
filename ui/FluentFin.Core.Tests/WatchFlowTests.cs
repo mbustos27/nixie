@@ -162,6 +162,12 @@ public sealed partial class WatchFlowTests : IDisposable
 
 	private static Task Ticking(Func<bool> done, params Pc[] pcs) => WatchRelayTests.Until(done, [.. pcs.Select(p => p.Session)]);
 
+	/// <summary>
+	/// 1.23.6: the party is over for <paramref name="pc"/> and its last line is <paramref name="line"/>. Waited for together: a party that ends writes
+	/// that it is over, then its line, and a look between the two saw it over with the line it had ("Watching with Bob.", once in a loaded run).
+	/// </summary>
+	private static Task Ended(Pc pc, string line, params Pc[] ticking) => WatchRelayTests.Ended(pc.Session, line, [.. ticking.Select(p => p.Session)]);
+
 	/// <summary>Both are in, and the host's line says so (the line follows the link by a moment).</summary>
 	private static Task Together(Pc host, Pc guest) =>
 		Ticking(() => host.Session.IsConnected && guest.Session.IsConnected && host.Session.Status.Contains("atching with"), host, guest);
@@ -242,8 +248,7 @@ public sealed partial class WatchFlowTests : IDisposable
 
 		// Leave tells the other side why
 		bob.Session.Leave(null);
-		await Ticking(() => !sam.Session.IsActive, sam);
-		Assert.Equal("The watch party ended: Bob left.", sam.Session.Status);
+		await Ended(sam, "The watch party ended: Bob left.", sam);
 	}
 
 	/// <summary>The room has no goodbye of its own (its "gone" is the relay's word, and ends nothing): the one who leaves says so under the party's keys.</summary>
@@ -260,8 +265,8 @@ public sealed partial class WatchFlowTests : IDisposable
 		await Together(sam, bob);
 		var (leaves, stays) = hostLeaves ? (sam, bob) : (bob, sam);
 		leaves.Session.Leave(null);
-		await Ticking(() => !stays.Session.IsActive, stays);
-		Assert.Equal(("You left the watch party.", $"The watch party ended: {(hostLeaves ? "Sam" : "Bob")} left."), (leaves.Session.Status, stays.Session.Status));
+		Assert.Equal("You left the watch party.", leaves.Session.Status); // its own Leave: over as the call returns
+		await Ended(stays, $"The watch party ended: {(hostLeaves ? "Sam" : "Bob")} left.", stays);
 		Assert.DoesNotContain(_room.Seen, f => f.Contains("\"bye\"") || f.Contains('{')); // sealed like every frame (the word in quotes: three letters alone turn up in base64 by chance)
 	}
 
@@ -745,10 +750,10 @@ public sealed partial class WatchFlowTests : IDisposable
 			Assert.Equal(["Connecting to Sam", "Watching with Sam"], guest);
 
 			sam.Session.Leave(null); // Leave on the chip: the party ends on both sides, each is told why, and both chips go
-			await Ticking(() => !bob.Session.IsActive, bob);
+			await Ended(bob, "The watch party ended: Sam left.", bob);
 			await Until(() => host.Count == 3 && guest.Count == 3);
 			Assert.Equal(("", ""), (host.Last(), guest.Last()));
-			Assert.Equal(("You left the watch party.", "The watch party ended: Sam left."), (sam.Session.Status, bob.Session.Status));
+			Assert.Equal("You left the watch party.", sam.Session.Status);
 		}
 
 		// a party joined before the player opened has its chip at once; leaving the player takes the chip, not the party

@@ -7,6 +7,7 @@ namespace FluentFin.Core.Tests;
 /// <summary>
 /// Nixie 1.22: franchises on a server that names none (<see cref="TitleSeries"/>). A wrong group is a failure; a missed one is counted.
 /// </summary>
+[Collection(TimedAloneCollection.Name)] // 1.23.6: its 25,000 titles are timed against 2 s; beside the parallel classes of a loaded full run they took 2,150 ms
 public sealed class TitleSeries122Tests(ITestOutputHelper output)
 {
 	private static readonly DateTimeOffset Now = new(2026, 12, 21, 20, 0, 0, TimeSpan.FromHours(-8));

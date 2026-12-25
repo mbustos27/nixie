@@ -628,8 +628,7 @@ public sealed class Collections190Tests : IDisposable
 			TextMatches.Put(new TextMatches("k", "f", DateTimeOffset.UtcNow, new Dictionary<Guid, string[]?> { [Guid.NewGuid()] = ["tv-space"] }));
 			TextMatches.Say();
 			await page.Vm.Returned(new CollectionsPlace(CollectionsSection.MadeByNixie), stale: false);
-			await Task.Delay(600);
-			Assert.True(Volatile.Read(ref made) > before, "Back after new summary matches showed the page made from the old ones");
+			await TestWaits.Until(() => Volatile.Read(ref made) > before, "Back after new summary matches to make the page again (it showed the page made from the old ones)"); // 1.23.6: it was looked for 600 ms later
 
 			// and Back with nothing new since: the page as it was, nothing made again
 			await page.Vm.OnNavigatedFrom();

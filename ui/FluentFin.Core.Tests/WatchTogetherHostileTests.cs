@@ -399,8 +399,14 @@ public sealed class WatchTogetherHostileTests : IDisposable
 		guest.Player = player;
 		Assert.Null(await guest.JoinAsync((invite with { Port = port }).ToCode(), "Alex", new CancellationTokenSource(TimeSpan.FromSeconds(10)).Token));
 		await sent.Task.WaitAsync(TimeSpan.FromSeconds(10));
-		await Task.Delay(300);
-		guest.Tick(); // the player's seek throws a TimeoutException, which no catch list names
+		// 1.23.6: ticked until the state sent has come (it was ticked once, 300 ms after it was sent, and a loaded run had not read it yet)
+		await TestWaits.Until(
+			() =>
+			{
+				guest.Tick(); // the player's seek throws a TimeoutException, which no catch list names
+				return guest.Role == WatchRole.None;
+			},
+			"the tick whose seek throws");
 		Assert.Equal(WatchRole.None, guest.Role);
 		Assert.Equal("The watch party ended: something went wrong.", guest.Status);
 	}

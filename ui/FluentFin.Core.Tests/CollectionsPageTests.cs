@@ -118,8 +118,16 @@ public sealed class CollectionsPageTests : IDisposable
 		var titles = vm.TitleRows.SelectMany(x => x.Items).Select(x => x.Dto.Id!.Value).Concat(covers.SelectMany(x => x).Select(x => x.Id!.Value)).Distinct().ToList();
 		Assert.True(titles.Count > 2);
 
-		silo.Left = int.MaxValue;
+		// 1.23.6: the page is left, and the read it had on its way is over, before Silo has reads to give again. The index goes on behind
+		// the page (its people, the week's Spotlight) and each of its news starts a read of the blank posters; a test has no window thread,
+		// so that read could be between its ask and its answer as the page was left: with reads to give by then it asked for the rest, and
+		// Back asked for the same ones beside it (each id twice, once in a loaded run). In the app both are the window thread's, one after
+		// the other, and a read under way when the page is left is cancelled
+		await index.Settled.WaitAsync(TimeSpan.FromSeconds(30));
 		await vm.OnNavigatedFrom();
+		await vm.Pictures.Read; // the last one begun: none begins once the page is left
+		Assert.Equal(2, silo.Asked.Count);
+		silo.Left = int.MaxValue;
 		await vm.Returned(null!, stale: false);
 		await vm.Pictures.Read;
 

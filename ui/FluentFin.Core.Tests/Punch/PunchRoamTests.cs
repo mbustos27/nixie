@@ -149,14 +149,24 @@ public sealed class PunchRoamTests
 		var heard = new List<string>();
 		host.Message += m => { lock (heard) { heard.Add(System.Text.Encoding.UTF8.GetString(m)); } };
 
+		// 1.23.6: each frame waited for until it is taken (it was looked for 100 ms after it was sent)
 		net.HostPort.Enqueue(G1, friend.Seal(FrameType.Data, "one"u8));
-		await Task.Delay(100);
+		await TestWaits.Until(() => Equals(host.Path, G1) && Heard() == 1, "the first frame");
 		Assert.Equal(G1, host.Path);
 
 		var second = friend.Seal(FrameType.Data, "two"u8);
 		net.HostPort.Enqueue(G2, second);
-		await Task.Delay(100);
+		await TestWaits.Until(() => Equals(host.Path, G2) && Heard() == 2, "the frame from the new address");
 		Assert.Equal(G2, host.Path); // an authenticated frame from a new address: the friend moved
+
+		int Heard()
+		{
+			lock (heard)
+			{
+				return heard.Count;
+			}
+		}
+
 
 		net.HostPort.Enqueue(G1, second); // a copy of it, from where the friend was: a replay
 		net.HostPort.Enqueue(IPEndPoint.Parse("192.0.2.77:1234"), RandomNumberGenerator.GetBytes(60)); // a stranger
