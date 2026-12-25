@@ -199,7 +199,7 @@ function CtHeaderBoxes($Els, [double]$GridTop, [bool]$Held = $true) {
     foreach ($t in @($head | Where-Object { $_.Type -eq 'TabItem' })) {
         if (($t.X + $t.W) -gt $faded) { [void]$boxes.Add((CtBox $t "section '$($t.Name)' (under the overflow fade)" 3 0 $false)) } else { [void]$boxes.Add((CtBox $t "section '$($t.Name)'" 3 0 $Held)) }
     }
-    foreach ($b in @($head | Where-Object { ($_.Type -eq 'Button' -or $_.Type -eq 'CheckBox' -or $_.Type -eq 'Hyperlink') -and $_.Enabled -and $letters -notcontains $_ -and $_.W -ge 24 -and "$($_.Name)".Trim() -and $_.Name -notmatch '^Slide \d' })) {
+    foreach ($b in @($head | Where-Object { ($_.Type -eq 'Button' -or $_.Type -eq 'CheckBox' -or $_.Type -eq 'Hyperlink') -and $_.Enabled -and $letters -notcontains $_ -and $_.W -ge 24 -and "$($_.Name)".Trim() -and $_.Name -notmatch '^(Slide|Feature) \d' })) {
         [void]$boxes.Add((CtBox $b "button '$($b.Name -replace ',.*$', '')'" 3 0 $Held))
     }
     $boxes
@@ -236,6 +236,7 @@ if ($env:CT_DUMP) { Dump-Tree "$ctTag-home" }
 # themes' are reported. Nixie 1.23.6 (the overlap hunt's DI-2 and ED-1: a hero's title lost over a light picture, and no check
 # held it outside Cinematic): every theme's are held in Dark over white art, the case their side scrims now follow the words
 # for (WordsScrim). The lines' ends, at 1920 and 1100 wide with a long title, are the basics gate's (then-1236-overlap.ps1).
+# Drive-in's feature dots are left out as Cinematic's slides are: drawn marks, not words (an idle one is 4.4:1).
 $ctHeroHeld = $ctLayout -eq 'Cinematic' -or ($ctMode -eq 'Dark' -and $ctArt -eq 'white')
 CtPage 'home' (@(CtBarBoxes $ctEls) + @(CtHeaderBoxes $ctEls (CtGridTop $ctEls) $ctHeroHeld))
 
