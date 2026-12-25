@@ -1,6 +1,6 @@
 # Nixie roadmap
 
-Updated 2026-12-24, 3:16 PM PT: **1.23.4 is released** (3:16 PM PT, tag v1.23.4, built on GitHub from f1d75c3c). Six desktop releases since the entry below: 1.22.0, then 1.23.0 to 1.23.4. Each passed an independent review, the full tests, a hash check and a Defender scan before it went out.
+Updated 2026-12-24, 6:15 PM PT: **1.23.5 is released** (6:13 PM PT, tag v1.23.5, built on GitHub from 89a0fb06). Seven desktop releases since the entry below: 1.22.0, then 1.23.0 to 1.23.5. Each passed an independent review, the full tests, a hash check and a Defender scan before it went out.
 
 - **1.22.0 (12-22, 12:20 PM PT):** better Collections, easier subtitles, safer sign-in away from home.
 - **1.23.0 (12-23, 3:54 AM PT):** friends you can see online, Watch together in one click, a tidier Settings, less memory used.
@@ -9,12 +9,18 @@ Updated 2026-12-24, 3:16 PM PT: **1.23.4 is released** (3:16 PM PT, tag v1.23.4,
 - **1.23.3 (12-24, 2:22 AM PT):** Up next is no longer empty on Silo profiles that mix next episodes into Continue watching (the owner: "why is up next always empty", then "do what's recommended"). Next episodes go to Up next; Continue watching keeps what is part-way through. This reverses 1.12.3's "match Silo".
 - **1.23.4 (12-24, 3:16 PM PT):** the friend inbox comes back after sleep in more cases; Home on Silo says "Some of Home couldn't be loaded" again when one row fails; logs mask tokens and play ids in cut-off lines, escaped JSON and nested quotes.
 
-**Next, 1.23.5 (assembled, not built):** memory. Measured cause: Windows' default heap kept memory Nixie had already freed; nothing was leaking. One manifest line asks for the newer heap: no growth with each page opened, and about 100 to 200 MB less held after an evening of plays.
+- **1.23.5 (12-24, 6:13 PM PT, the latest):** memory. Measured cause: Windows' default heap kept memory Nixie had already freed; nothing was leaking. One manifest line asks for the newer heap: no growth with each page opened. On the real package, six 20-minute 4K HEVC 10-bit plays (three software-decoded, three with d3d11va): memory returned to its starting level after each play, and Nixie rested at 415 to 462 MB after a play against 520 to 529 MB on 1.23.4. No crash or hang. Software decoding is what every user runs (the backend sets it). The way back: 1.23.4 stays on the releases page.
+- **Seen in that run, not explained:** two window stalls (1.3 s and 1.7 s) and dropped frames in the minutes after the PC's monitor switched off during a play. No 1.23.4 play ran through a display change, so there is nothing to compare with. Queued: the same play through a display change on both versions.
+- **The first 1.23.5 build failed on GitHub** on a timing test (`ConnectionSpeedViewModelTests`, unrelated to the change); the second passed. Stream `wip/1236-test-races` makes the timing-flaky tests reliable.
 
-- **Held until:** long 4K plays pass on the real package. Hardware-decoded video has never run on this heap; if it cannot be tested off-screen, the owner plays one 4K HDR film first.
-- **The way back:** 1.23.4 stays on the releases page.
+**Nixie for TV, 12-24 evening: both branches merged into `wip/tv-next` and walked on the owner's TV** (the owner: "tv is free"; a separate test copy, pages and menus only, nothing played). No TV release matches desktop 1.23.x yet.
 
-**Nixie for TV: two branches finished and reviewed, not merged, nothing run on a TV.** No TV release matches desktop 1.23.x yet.
+- **Works on the box, three themes:** Up next fills on Silo; the card menu's "Go to Season N" lands on the season with the episode focused in under 2.5 s; the trail's Left, Right, Down and Back.
+- **Found on the box (the owner: "really review all uiux choices", "review overlapping images and text"):** in Drive-in the billboard picture covers the episode page's title, metadata and description, and a long show title runs under it; "Go to show" lands with focus on the favorite heart; in Editorial the episode page once opened with focus on the show crumb, not Resume; the trail is small and its last crumb nearly invisible; Remove in the card menu is drawn like the focused button; empty badges after the quality badge. Fixes in progress on `wip/tv-next`.
+- **Why no check saw the overlap:** the fake servers serve no pictures. Rule from now on: fixtures carry backdrops, and a check fails when text meets a framed picture. The same hunt runs on desktop, four themes (`wip/1236-overlap-hunt`).
+- **Owner's rule, 12-24:** on the live server a test copy only opens pages and menus; it never plays or changes watch state.
+
+The two source branches:
 
 - **Up next on Silo** (`wip/tv-silo-upnext`): the same split as desktop 1.23.3, the rewatching switch, at most one more page read for Home and the launcher.
 - **From an episode to its season and show** (`wip/tv-episode-trail`; the owner, 12-24: "tv needs better ways to get to the season from an episode and subsequently the whole show"): a trail on the episode page, Show › Season › Episode, each one press; "Go to Season 2" and "Go to show" in the card menu on Home and See all. The season is 2 presses away (no way before), the show 3 (4 to 5 before). The season opens with that episode focused.
