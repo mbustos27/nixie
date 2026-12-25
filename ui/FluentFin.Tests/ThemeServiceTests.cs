@@ -341,9 +341,10 @@ public sealed class ThemeServiceTests
 		Assert.Null(((ILayoutTheme)classic).CreateOptions());
 		Assert.Empty(ThemeContract.KeyProblems(classic, SourceLoader));
 
-		// its top bar sets nothing over TopBarChrome's default style, which is 1.2.0's bar
+		// its top bar sets nothing of the look over TopBarChrome's default style, which is 1.2.0's bar. 1.23.6 (the overlap hunt's
+		// CL-1): it says one thing of its behavior, that its bar takes its look over content once the page scrolls under it
 		var bar = ThemeContract.DefinedKeys(classic.Dictionary, SourceLoader)[ThemeContract.TopBarStyleKey];
-		Assert.Empty(bar.Elements());
+		Assert.Equal(["ContentWhenScrolled"], bar.Elements().Select(e => (string?)e.Attribute("Property")));
 	}
 
 	// ---- the shared parts that follow the theme ----

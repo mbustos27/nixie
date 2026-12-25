@@ -233,8 +233,10 @@ Open-Nav 'Home'; CtSettle 4000
 $ctEls = CtElements
 if ($env:CT_DUMP) { Dump-Tree "$ctTag-home" }
 # the hero's words and actions over its art: Cinematic's are held (its controls on art: the UX review's C-M2), the other
-# themes' are reported
-$ctHeroHeld = $ctLayout -eq 'Cinematic'
+# themes' are reported. Nixie 1.23.6 (the overlap hunt's DI-2 and ED-1: a hero's title lost over a light picture, and no check
+# held it outside Cinematic): every theme's are held in Dark over white art, the case their side scrims now follow the words
+# for (WordsScrim). The lines' ends, at 1920 and 1100 wide with a long title, are the basics gate's (then-1236-overlap.ps1).
+$ctHeroHeld = $ctLayout -eq 'Cinematic' -or ($ctMode -eq 'Dark' -and $ctArt -eq 'white')
 CtPage 'home' (@(CtBarBoxes $ctEls) + @(CtHeaderBoxes $ctEls (CtGridTop $ctEls) $ctHeroHeld))
 
 # ---- the Movies library, 1920 and 1100 wide ------------------------------------------------------------------------------
