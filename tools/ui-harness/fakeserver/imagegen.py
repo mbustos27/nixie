@@ -87,8 +87,12 @@ _B83 = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz#$%*+,-.:;
 # it: FAKESERVER_ART=white or black (or POST /__harness/art {"art": ...} while running); unset or "": the items' own art.
 # Logos keep their title (title art, not a backdrop).
 FLAT_ART = {"white": (255, 255, 255), "black": (0, 0, 0)}
+# "detail" (the 1.23.6 overlap hunt): a fine checker in every picture and no title in it, very light for one half of the items
+# and very dark for the other (an item may say which: its "tone"). Its hue is the picture's kind (DETAIL_HUES), so a screenshot
+# tells what is under a word: a backdrop, a poster, a still or thumb, a chapter picture. offscreen\then-overlap.ps1 reads it.
+ART_MODES = tuple(FLAT_ART) + ("detail",)
 ART = (os.environ.get("FAKESERVER_ART") or "").strip().lower()
-if ART not in FLAT_ART:
+if ART not in ART_MODES:
     ART = ""
 
 
@@ -96,8 +100,8 @@ def set_art(art):
     """The art from now on ("white", "black", or "" for the items' own); a ValueError for anything else."""
     global ART
     art = (art or "").strip().lower()
-    if art and art not in FLAT_ART:
-        raise ValueError("art: white, black or empty")
+    if art and art not in ART_MODES:
+        raise ValueError("art: white, black, detail or empty")
     ART = art
     return ART
 
@@ -107,8 +111,37 @@ def art_key():
     return ":" + ART if ART else ""
 
 
+# the picture's kind -> which channels its detail's colored cells keep: magenta, green, cyan, yellow
+DETAIL_HUES = {"Backdrop": (1, 0, 1), "Primary": (0, 1, 0), "Still": (0, 1, 1), "Chapter": (1, 1, 0)}
+
+
+def detail_cells(hue, tone):
+    """The two cells of the detail checker for a kind's hue ("Backdrop", ...) and a tone ("light" or "dark")."""
+    keep = DETAIL_HUES[hue]
+    if tone == "light":
+        return (255, 255, 255), tuple(255 if k else 130 for k in keep)
+    return (0, 0, 0), tuple(110 if k else 0 for k in keep)
+
+
+def tone_of(key):
+    return "light" if hashlib.md5(key.encode("utf-8")).digest()[5] % 2 else "dark"
+
+
+def render_detail(hue, tone, width, height, cell=6):
+    """PNG bytes: the checker, `cell` pixels a side in the size it is sent at, so the detail stays fine on a small card too."""
+    width, height = max(1, int(width)), max(1, int(height))
+    a, b = (bytes(c) for c in detail_cells(hue, tone))
+    pair = width // (2 * cell) + 1
+    even = b"\x00" + ((a * cell + b * cell) * pair)[:width * 3]
+    odd = b"\x00" + ((b * cell + a * cell) * pair)[:width * 3]
+    return _png(width, height, b"".join(odd if (y // cell) % 2 else even for y in range(height)), 3)
+
+
 def palette(key):
     """Two colours (top, bottom) and an ink colour, the same for every image of one item."""
+    if ART == "detail":
+        flat = (225, 215, 225) if tone_of(key) == "light" else (25, 18, 25)
+        return flat, flat, flat
     if ART:
         return FLAT_ART[ART], FLAT_ART[ART], FLAT_ART[ART]
     h = hashlib.md5(key.encode("utf-8")).digest()
@@ -150,7 +183,7 @@ def render(key, title, subtitle, width, height, alpha=False):
     """PNG bytes, width x height: the item's gradient, a band in the lower part, the title (and a smaller subtitle).
     alpha: RGBA with a transparent background (logos)."""
     width, height = max(1, int(width)), max(1, int(height))
-    if ART and not alpha:
+    if ART in FLAT_ART and not alpha:
         return _png(width, height, (b"\x00" + bytes(FLAT_ART[ART]) * width) * height, 3)
     top, bottom, ink = palette(key)
     if alpha:

@@ -25,6 +25,7 @@ public sealed partial class ItemGridPage : Page
 		_grid = new CardGrid(GridScroller, GridList, GridRepeater);
 		_grid.ForwardWheel(GridRoot);
 		Loaded += (_, _) => RestorePlace();
+		Loaded += (_, _) => FocusOnArrival();
 		GridScroller.ScrollCompleted += (_, e) =>
 		{
 			if (e.CorrelationId != _returnScroll)
@@ -40,11 +41,78 @@ public sealed partial class ItemGridPage : Page
 	protected override void OnNavigatedTo(NavigationEventArgs e)
 	{
 		_comingBack = e.NavigationMode is NavigationMode.Back or NavigationMode.Forward;
+		_arrivalFocus = !_comingBack;
 		base.OnNavigatedTo(e);
+	}
+
+	// ---- Nixie 1.23.6 (the overlap hunt's ALL-1): See all opened with the keyboard on the top bar's Back (Enter went back to the
+	// row). It opens on its first card, as a library and a person's page do, by the app's one arrival rule (ArrivalFocus: never
+	// after the user moved, nor after R or a theme switch). Back to the grid is RestorePlace's: the card that was left.
+
+	private bool _arrivalFocus;
+	private bool _waitingForCards;
+
+	private void FocusOnArrival()
+	{
+		if (!_arrivalFocus)
+		{
+			return;
+		}
+
+		if (ViewModel.Items.Count == 0)
+		{
+			// a grid that opens empty and reads its cards (the watch history): once the first ones are there
+			if (!_waitingForCards)
+			{
+				_waitingForCards = true;
+				ViewModel.Items.CollectionChanged += OnCardsCame;
+			}
+
+			return;
+		}
+
+		_arrivalFocus = false;
+		Services.UiDispatch.Enqueue(DispatcherQueue, "the See all grid's arrival focus", () =>
+		{
+			if (!IsLoaded || ViewModel.Items.Count == 0)
+			{
+				return;
+			}
+
+			Services.ArrivalFocus.TryTake(this, "the first card", () =>
+			{
+				// the grid lays its cards out first and the card is taken from those (PersonItemsPage, BH-140-M3)
+				UpdateLayout();
+				return _grid.FocusIndex(0, FocusState.Keyboard);
+			});
+		}, Microsoft.UI.Dispatching.DispatcherQueuePriority.Low);
+	}
+
+	private void OnCardsCame(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
+	{
+		if (ViewModel.Items.Count > 0)
+		{
+			StopWaitingForCards();
+			if (IsLoaded)
+			{
+				FocusOnArrival();
+			}
+		}
+	}
+
+	private void StopWaitingForCards()
+	{
+		if (_waitingForCards)
+		{
+			_waitingForCards = false;
+			ViewModel.Items.CollectionChanged -= OnCardsCame;
+		}
 	}
 
 	protected override void OnNavigatedFrom(NavigationEventArgs e)
 	{
+		StopWaitingForCards();
+		_arrivalFocus = false;
 		ViewModel.LeftAt(_grid.LastItem as BaseItemViewModel, GridScroller.VerticalOffset);
 		base.OnNavigatedFrom(e);
 	}

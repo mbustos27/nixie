@@ -291,7 +291,7 @@ def _art_bytes(outer, path):
         return None, None
     kind = {"poster": "Primary", "backdrop": "Backdrop", "logo": "Logo", "still": "Primary" if item["kind"] == "episode" else "Thumb",
             "thumb": "Thumb", "profile": "Primary"}.get(what)
-    if not kind:
+    if not kind or kind in (item.get("omit") or ()):
         return None, None
     if "art" in item:
         f = showcase_mod.art_file(item, kind)

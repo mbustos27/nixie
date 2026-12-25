@@ -249,6 +249,13 @@ public partial class TitleBarViewModel : ObservableObject, ITitleBarViewModel
 	public partial bool IsContentUnderBar { get; set; }
 
 	/// <summary>
+	/// 1.23.6 (the overlap hunt's CL-1): the page shown has scrolled away from its top, so what passes under the bar is the page's
+	/// text and cards, not a hero's artwork (Controls.TopBarChrome.IsPageScrolled). Set by the shell, false on every new page.
+	/// </summary>
+	[ObservableProperty]
+	public partial bool IsPageScrolled { get; set; }
+
+	/// <summary>
 	/// The title bar's Back: signed in, and not on a player page that has a Back of its own (Nixie's player controls do;
 	/// mpv's own controls and the other players have none, so there it stays).
 	/// </summary>

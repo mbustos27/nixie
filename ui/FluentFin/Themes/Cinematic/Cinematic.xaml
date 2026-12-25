@@ -95,6 +95,28 @@
                                     CornerRadius="8" />
                             </Grid>
                         </Grid>
+                        <!--
+                            Nixie 1.23.6 (the overlap hunt's CI-2): the window's Minimize, Maximize and Close sit beside the island on
+                            the bare page. At a hero's top the page's own top scrim is behind them; once the page scrolls that scrim
+                            goes with it, and over a light picture the white glyphs fell to 1.05:1. A second, small island of the same
+                            dark glass behind the three buttons then, in the bar (it does not scroll): x from 134 to 4 px inside the
+                            window's right edge, the island's own height. CinematicIsland shows it only over a scrolled hero page.
+                        -->
+                        <Grid
+                            x:Name="CaptionGlass"
+                            Width="130"
+                            Margin="0,2,4,2"
+                            HorizontalAlignment="Right"
+                            IsHitTestVisible="False"
+                            RequestedTheme="Dark"
+                            Visibility="Collapsed">
+                            <Border Background="{ThemeResource CinematicIslandHeroBrush}" CornerRadius="8" />
+                            <Border Background="{ThemeResource CinematicIslandHeroSheenBrush}" CornerRadius="8" />
+                            <Border
+                                BorderBrush="{ThemeResource CinematicIslandHeroRimBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8" />
+                        </Grid>
                     </Grid>
                 </ControlTemplate>
             </Setter.Value>

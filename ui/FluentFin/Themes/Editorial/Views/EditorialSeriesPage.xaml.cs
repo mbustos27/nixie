@@ -71,6 +71,7 @@ public sealed partial class EditorialSeriesPage : Page
 		Header.IsNarrow = narrow;
 		Body.Margin = new Thickness(narrow ? 40 : 56, 8, narrow ? 40 : 56, 56);
 		SeasonsPanel.Width = narrow ? double.NaN : Math.Clamp(width * 0.29, 480, 560);
+		SeasonsPanel.IsUnderWords = narrow; // 1.23.6 (ED-2): a shorter list where the panel is above the episodes
 		SimilarShelf.IsNarrow = narrow;
 	}
 

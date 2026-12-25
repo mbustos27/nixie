@@ -68,6 +68,7 @@ public sealed partial class ShellPage : Page
 		// the player's waits for the playback to start). The shell going (Log out, Switch user) shows them again.
 		NavigationFrame.Navigated += OnFrameNavigated;
 		Unloaded += (_, _) => _titleBar.OnPageShown(null);
+		Unloaded += (_, _) => _scrollWatch?.Follow(null); // 1.23.6: the shell going lets the page's scroller go
 
 		// Seaglass 1.1.4 (interaction audit, item 16): a page a tab opens is a switch of section (PageTransition's refresh);
 		// anything else opened is a drill in, Back a drill out
@@ -367,7 +368,12 @@ public sealed partial class ShellPage : Page
 		// 1.13 (clear): the once-only hint below both
 		HintBar.Margin = UpdateBarTop(HintBar.IsOpen, _titleBar.IsVisible && !UpdateBarOpen && !SiloUpgradeBar.IsOpen, extendsUnder) is { } hintTop ? new Thickness(16, hintTop, 16, 0) : new Thickness(0);
 		_titleBar.IsContentUnderBar = _titleBar.IsVisible && extendsUnder;
+		// 1.23.6 (the overlap hunt's CL-1): whether that page has scrolled away from its top; a page below the bar is not followed
+		_scrollWatch ??= new TopBarScrollWatch(scrolled => _titleBar.IsPageScrolled = scrolled);
+		_scrollWatch.Follow(extendsUnder && !_gone ? NavigationFrame.Content : null);
 	}
+
+	private TopBarScrollWatch? _scrollWatch;
 
 	/// <summary>
 	/// The update bar's top margin: 8 below the top bar, or below where the bar sits over a page that runs under it; none while

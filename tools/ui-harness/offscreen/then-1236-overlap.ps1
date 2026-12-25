@@ -1,0 +1,453 @@
+# Nixie 1.23.6, the permanent checks of the text-over-picture hunt's findings (tools\gate\manifest\overlap1236.psd1), in the theme
+# the run is in. What a reader sees, from the window's own pixels and the UI Automation tree:
+#   words   DI-2, CI-1, ED-1: the hero's and the long film's words over a white picture, to the end of every line (3:1 the title,
+#           4.5:1 the rest), at 1920 and 1100 wide. Dark mode (the words on art are light there in every theme).
+#   bar     CL-1, CI-2: the top bar's tabs (4.5:1) and the window's buttons (3:1) while a long show's page scrolls under the bar.
+#   season  SEASON-1, ED-2: on a 14-season show the current season is on screen among the seasons, the keyboard still on Play;
+#           after a resize too; a walk along the seasons with the keyboard is not pulled back; Editorial's first episode is on
+#           the first screen at 1920x1080.
+#   letters DI-3: # and A to Z are all on screen at 1100 wide.
+#   seeall  ALL-1: See all opens with the keyboard on its first card (opened by the keyboard and by Invoke), and Back goes Home.
+# Fake server only:
+#   $env:NIXIE_LAYOUT='DriveIn'; $env:NIXIE_THEME='Dark'; $env:FAKESERVER_ART='white'; $env:FAKESERVER_OVERLAP='1'
+#   $env:FAKESERVER_REAL_SHAPE='1'; $env:FAKESERVER_LONG_EPISODE='1'; [$env:OF_PARTS='words,bar']
+#   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then offscreen\then-1236-overlap.ps1
+# Output: <Out>\overlap1236\*.png (the window at each measure, and a crop of each label that failed) and measures.json.
+# Dot-sourced by drive.ps1: every name here starts with of / Of-. ASCII only.
+$script:g4DefaultId = 'overlap1236'
+. (Join-Path $PSScriptRoot '..\..\gate\checks\g2-common.ps1')
+. (Join-Path $PSScriptRoot '..\..\gate\checks\g3-common.ps1')
+. (Join-Path $PSScriptRoot '..\..\gate\checks\g4-common.ps1')
+
+$ofDir = Join-Path $Out 'overlap1236'
+New-Item -ItemType Directory -Force $ofDir | Out-Null
+$ofTheme = if ($env:NIXIE_LAYOUT) { $env:NIXIE_LAYOUT } else { 'Classic' }
+$ofMode = if ($env:NIXIE_THEME) { $env:NIXIE_THEME } else { 'Dark' }
+$ofArt = if ($env:FAKESERVER_ART) { $env:FAKESERVER_ART.ToLowerInvariant() } else { 'own' }
+$ofTag = "$($ofTheme.ToLowerInvariant())-$($ofMode.ToLowerInvariant())"
+$ofSizes = @($(if ($env:OF_SIZES) { $env:OF_SIZES } else { '1920x1080,1100x900' }) -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$ofFx = $fixture.overlap
+if (-not $ofFx) { throw 'overlap1236: run with FAKESERVER_OVERLAP=1' }
+$ofSeason = [int]$ofFx.episode.season
+$ofRows = New-Object System.Collections.ArrayList
+$script:ofSize = ''
+
+if (-not ('OfPx' -as [type])) {
+    Add-Type -ReferencedAssemblies System.Drawing, UIAutomationClient, UIAutomationTypes, WindowsBase, System.Core @"
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows.Automation;
+public static class OfPx {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  // the window as drawn (every layer composited); where its top left corner is on the screen
+  public static Bitmap Grab(IntPtr h, out int left, out int top) {
+    RECT r; GetWindowRect(h, out r); left = r.L; top = r.T;
+    var bmp = new Bitmap(r.R - r.L, r.B - r.T, PixelFormat.Format32bppArgb);
+    using (var g = Graphics.FromImage(bmp)) { var hdc = g.GetHdc(); try { PrintWindow(h, hdc, 2); } finally { g.ReleaseHdc(hdc); } }
+    return bmp;
+  }
+  public static int[] Client(IntPtr h) { RECT r; GetClientRect(h, out r); var p = new POINT(); ClientToScreen(h, ref p); return new[] { p.X, p.Y, r.R - r.L, r.B - r.T }; }
+  static double Lin(int v) { double c = v / 255.0; return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4); }
+  public static double Lum(int argb) { return 0.2126 * Lin((argb >> 16) & 255) + 0.7152 * Lin((argb >> 8) & 255) + 0.0722 * Lin(argb & 255); }
+  static int[] Pixels(Bitmap bmp, Rectangle rect) {
+    var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+    var px = new int[rect.Width * rect.Height];
+    try { for (int j = 0; j < rect.Height; j++) Marshal.Copy(data.Scan0 + j * data.Stride, px, j * rect.Width, rect.Width); }
+    finally { bmp.UnlockBits(data); }
+    return px;
+  }
+  static Rectangle Clamp(Bitmap bmp, int x, int y, int w, int h) {
+    int x0 = Math.Max(0, x), y0 = Math.Max(0, y), x1 = Math.Min(bmp.Width, x + w), y1 = Math.Min(bmp.Height, y + h);
+    return new Rectangle(x0, y0, Math.Max(0, x1 - x0), Math.Max(0, y1 - y0));
+  }
+  public static void Crop(Bitmap bmp, int x, int y, int w, int h, string file) {
+    var rect = Clamp(bmp, x, y, w, h);
+    if (rect.Width < 2 || rect.Height < 2) return;
+    using (var crop = bmp.Clone(rect, PixelFormat.Format32bppArgb)) crop.Save(file, ImageFormat.Png);
+  }
+  // the project's label measure (then-140-contrast.ps1): the ground is the median of the box's edge, the ink the pixel farthest
+  // from it. { ratio, ink luminance, ground luminance }, null for an empty box.
+  public static double[] Label(Bitmap bmp, int x, int y, int w, int h) {
+    var rect = Clamp(bmp, x, y, w, h);
+    if (rect.Width < 4 || rect.Height < 4) return null;
+    var px = Pixels(bmp, rect);
+    var edge = new List<double>();
+    for (int j = 0; j < rect.Height; j++) for (int i = 0; i < rect.Width; i++)
+      if (i == 0 || j == 0 || i == rect.Width - 1 || j == rect.Height - 1) edge.Add(Lum(px[j * rect.Width + i]));
+    edge.Sort();
+    double ground = edge[edge.Count / 2], far = -1, ink = ground;
+    foreach (var p in px) { double l = Lum(p); if (Math.Abs(l - ground) > far) { far = Math.Abs(l - ground); ink = l; } }
+    double hi = Math.Max(ink, ground), lo = Math.Min(ink, ground);
+    return new[] { (hi + 0.05) / (lo + 0.05), ink, ground };
+  }
+  // A line of words over a picture, to its end. The ink is the lightest pixel of the box's left third, where every theme's scrim
+  // is deepest and the line starts; the line is held to the last column of its box with a pixel of the ink's own lightness (its
+  // last glyph, or a ground as light as the ink: both are the reader's). For every 24 px up to there the ground is the 20th percentile of that stretch (glyphs cover less of a stretch than the rest), and the result is the
+  // lowest contrast of the ink against a stretch's ground. Over a white picture with no scrim the ground under the line's end is
+  // as light as the ink or lighter, and the ratio is about 1: what a reader sees.
+  // { lowest ratio, ink luminance, ground luminance there, x of that stretch in the bitmap, the ratio at the line's start }.
+  public static double[] Words(Bitmap bmp, int x, int y, int w, int h) {
+    var rect = Clamp(bmp, x, y, w, h);
+    if (rect.Width < 8 || rect.Height < 6) return null;
+    var px = Pixels(bmp, rect);
+    var lum = new double[px.Length];
+    int third = Math.Min(rect.Width, Math.Max(48, rect.Width / 3));
+    double ink = 0;
+    for (int k = 0; k < px.Length; k++) { lum[k] = Lum(px[k]); if (k % rect.Width < third && lum[k] > ink) ink = lum[k]; }
+    double tol = Math.Max(0.03, 0.12 * ink);
+    int last = -1;
+    for (int i = 0; i < rect.Width; i++) for (int j = 0; j < rect.Height; j++) if (Math.Abs(ink - lum[j * rect.Width + i]) <= tol) { last = i; break; }
+    if (last < 0) return null;
+    double worst = double.MaxValue, worstGround = 0, start = -1; int worstX = rect.X;
+    var part = new List<double>();
+    for (int a = 0; a <= last; a += 12) {
+      int b = Math.Min(rect.Width, a + 24);
+      if (b - a < 12 && a > 0) break;
+      part.Clear();
+      for (int i = a; i < b; i++) for (int j = 0; j < rect.Height; j++) part.Add(lum[j * rect.Width + i]);
+      part.Sort();
+      double ground = part[part.Count / 5];
+      double ratio = (Math.Max(ink, ground) + 0.05) / (Math.Min(ink, ground) + 0.05);
+      if (start < 0) start = ratio;
+      if (ratio < worst) { worst = ratio; worstGround = ground; worstX = rect.X + a; }
+    }
+    return new[] { worst, ink, worstGround, worstX, start };
+  }
+  static string Q(string s) {
+    var b = new StringBuilder("\"");
+    foreach (var ch in s ?? "") { if (ch == '"' || ch == '\\') b.Append('\\').Append(ch); else if (ch < 32 || ch > 126) b.AppendFormat("\\u{0:x4}", (int)ch); else b.Append(ch); }
+    return b.Append('"').ToString();
+  }
+  // the raw tree (what a theme keeps from Narrator too): i, p(arent), t(ype), n(ame), id, r(ect in screen pixels, null when it
+  // has none), o(ffscreen), e(nabled)
+  public static string Raw(IntPtr h) {
+    Exception last = null;
+    for (int attempt = 0; attempt < 4; attempt++) {
+      try {
+        var c = new CacheRequest { TreeScope = TreeScope.Subtree, TreeFilter = Automation.RawViewCondition, AutomationElementMode = AutomationElementMode.None };
+        foreach (var p in new AutomationProperty[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty, AutomationElement.AutomationIdProperty,
+            AutomationElement.IsEnabledProperty, AutomationElement.IsOffscreenProperty, AutomationElement.BoundingRectangleProperty }) c.Add(p);
+        AutomationElement root; using (c.Activate()) root = AutomationElement.FromHandle(h);
+        var rows = new List<string>(); Add(root, -1, rows);
+        return "[" + string.Join(",\n", rows) + "]";
+      } catch (Exception ex) { last = ex; System.Threading.Thread.Sleep(200 + 200 * attempt); }
+    }
+    throw new InvalidOperationException("the raw tree could not be read: " + last.Message, last);
+  }
+  static void Add(AutomationElement e, int parent, List<string> rows) {
+    var c = e.Cached; var r = c.BoundingRectangle; int me = rows.Count;
+    rows.Add(string.Format("{{\"i\":{0},\"p\":{1},\"t\":{2},\"n\":{3},\"id\":{4},\"r\":{5},\"o\":{6},\"e\":{7}}}", me, parent,
+      Q(c.ControlType == null ? "" : c.ControlType.ProgrammaticName.Replace("ControlType.", "")), Q(c.Name), Q(c.AutomationId),
+      r.IsEmpty || double.IsInfinity(r.X) ? "null" : string.Format(System.Globalization.CultureInfo.InvariantCulture, "[{0:0.#},{1:0.#},{2:0.#},{3:0.#}]", r.X, r.Y, r.Width, r.Height),
+      c.IsOffscreen ? 1 : 0, c.IsEnabled ? 1 : 0));
+    foreach (AutomationElement k in e.CachedChildren) Add(k, me, rows);
+  }
+}
+"@
+}
+
+function Of-Check([string]$What, [bool]$Ok, [string]$Detail = '') { Check "$(G4-Id) ($ofTag, $($script:ofSize)): $What" $Ok $Detail }
+function Of-Part([string]$Name, [scriptblock]$Body) {
+    if ($env:OF_PARTS -and @($env:OF_PARTS -split ',' | ForEach-Object { $_.Trim() }) -notcontains $Name) { return }
+    Say "overlap1236: part $Name at $($script:ofSize)"
+    try { & $Body; Of-Check "part $Name ran to its end" $true }
+    catch { Of-Check "part $Name ran to its end" $false "$($_.Exception.Message) @ $($_.InvocationInfo.ScriptLineNumber)" }
+    try { G2-CloseFlyouts } catch { }
+}
+function Of-Win { $c = [OfPx]::Client($script:hwnd); [pscustomobject]@{ Left = $c[0]; Top = $c[1]; Width = $c[2]; Height = $c[3] } }
+# every element on screen, its box in the window's client pixels
+function Of-Elements {
+    $win = Of-Win
+    @([OffscreenUi]::All($script:hwnd, $script:ui.Id) | ForEach-Object {
+            try {
+                $c = $_.Current
+                if ($c.IsOffscreen) { return }
+                $r = $c.BoundingRectangle
+                if ($r.IsEmpty -or $r.Width -lt 4 -or $r.Height -lt 4) { return }
+                [pscustomobject]@{ E = $_; Name = "$($c.Name)"; Id = $c.AutomationId; Type = $c.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+                    Enabled = $c.IsEnabled; X = $r.Left - $win.Left; Y = $r.Top - $win.Top; W = $r.Width; H = $r.Height }
+            } catch { }
+        })
+}
+function Of-Focus { $f = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id); if ($f) { $f | ConvertFrom-Json } }
+function Of-FocusText($f) { if ($f) { "$($f.type) '$("$($f.name)" -replace '^(.{40}).+$', '$1...')' #$($f.automationId)" } else { 'nothing' } }
+# the window as drawn, kept as <Out>\overlap1236\<tag>-<size>-<name>.png; $Use gets the bitmap and the client area's offset in it
+function Of-Drawn([string]$Name, [scriptblock]$Use) {
+    [void](Resolve-WindowsMinimize "overlap1236 $Name")
+    $left = 0; $top = 0
+    $bmp = [OfPx]::Grab($script:hwnd, [ref]$left, [ref]$top)
+    try {
+        $win = Of-Win
+        $bmp.Save((Join-Path $ofDir ("{0}-{1}-{2}.png" -f $ofTag, $script:ofSize, (Safe-Name $Name))), [System.Drawing.Imaging.ImageFormat]::Png)
+        & $Use $bmp ($win.Left - $left) ($win.Top - $top)
+    }
+    finally { $bmp.Dispose() }
+}
+function Of-Row([string]$Page, [string]$Label, [double]$Min, $Ratio, [string]$Detail) {
+    [void]$ofRows.Add([pscustomobject][ordered]@{ theme = $ofTheme; mode = $ofMode; art = $ofArt; size = $script:ofSize; page = $Page; label = $Label; min = $Min
+            ratio = $(if ($null -ne $Ratio) { [Math]::Round([double]$Ratio, 2) }); detail = $Detail })
+}
+
+function Of-OnFilm([string]$Name) { [bool](Wait-ItemPage $Name 0.3) -and [bool][OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "Mark $Name as ", '') }
+function Of-OpenFilm {
+    Open-Nav 'Home'; Start-Sleep -Milliseconds 700
+    Open-Library $fixture.movie.library
+    Start-Sleep -Milliseconds 1500
+    Open-Card $ofFx.film.name
+    if (-not (Wait-Until { Of-OnFilm $ofFx.film.name } -Seconds 25 -PollMs 250)) { throw 'the long film did not open' }
+    Start-Sleep -Milliseconds 3500
+}
+function Of-OnSeries { [bool][OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "Mark $($ofFx.series.name) as ", '') }
+function Of-OpenSeries {
+    Open-Nav 'Home'; Start-Sleep -Milliseconds 700
+    Open-Library $fixture.series.library
+    Start-Sleep -Milliseconds 1500
+    Open-Card $ofFx.series.name
+    if (-not (Wait-Until { Of-OnSeries } -Seconds 25 -PollMs 250)) { throw 'the long show did not open' }
+    Start-Sleep -Milliseconds 3500
+}
+
+# ---- words: DI-2, CI-1, ED-1 ---------------------------------------------------------------------------------------------------
+# The lines of the words that start where the title starts (the kicker, the title, the facts, the overview), each to its end.
+function Of-Words([string]$Page, [string]$Title) {
+    $els = Of-Elements
+    $win = Of-Win
+    $head = @($els | Where-Object { $_.Type -eq 'Text' -and $_.Name -eq $Title -and $_.H -ge 24 -and $_.Y -ge 40 } | Sort-Object { - $_.H })[0]
+    if (-not $head) { Of-Check "${Page}: the title is drawn to measure" $false "no text '$Title'"; return }
+    $lines = @($els | Where-Object { $_.Type -eq 'Text' -and $_.Name.Trim() -and [Math]::Abs($_.X - $head.X) -le 6 -and $_.Y -ge ($head.Y - 140) -and $_.Y -le ($head.Y + $head.H + 190) -and $_.W -ge 20 })
+    Of-Drawn "words-$Page" {
+        param($bmp, $dx, $dy)
+        foreach ($l in $lines) {
+            $isTitle = [object]::ReferenceEquals($l, $head)
+            $min = if ($isTitle -or $l.H -ge 44) { 3.0 } else { 4.5 }   # large text (WCAG 1.4.3): 3:1
+            $label = if ($isTitle) { 'the title' } else { "'$(($l.Name -replace '\s+', ' ').Trim() -replace '^(.{26}).+$', '$1...')'" }
+            $m = [OfPx]::Words($bmp, [int]($l.X + $dx), [int]($l.Y + $dy), [int][Math]::Min($l.W, $win.Width - $l.X), [int]$l.H)
+            if (-not $m) { Say "overlap1236 ($ofTag, $($script:ofSize)) ${Page}: $label has no ink to measure"; continue }
+            $detail = "{0:N2}:1 at x {1} (ground {2:N3}, ink {3:N3}; {4:N2}:1 where the line starts); box {5},{6} {7}x{8}" -f $m[0], [int]($m[3] - $dx), $m[2], $m[1], $m[4], [int]$l.X, [int]$l.Y, [int]$l.W, [int]$l.H
+            Of-Row $Page $label $min $m[0] $detail
+            $ok = $m[0] -ge $min
+            if (-not $ok) { [OfPx]::Crop($bmp, [int]($l.X + $dx), [int]($l.Y + $dy), [int]$l.W, [int]$l.H, (Join-Path $ofDir ("{0}-{1}-low-{2}-{3}.png" -f $ofTag, $script:ofSize, $Page, (Safe-Name $label).Substring(0, [Math]::Min(30, (Safe-Name $label).Length))))) }
+            Of-Check "${Page}: $label keeps $($min):1 to the end of its line over a white picture" $ok $detail
+        }
+    }
+    Of-Check "${Page}: the words are there to measure" ($lines.Count -ge 2) "$($lines.Count) lines"
+}
+
+# ---- bar: CL-1, CI-2 -----------------------------------------------------------------------------------------------------------
+function Of-Bar([string]$Page) {
+    $worst = @{}
+    $seen = 0
+    $own = $null
+    foreach ($pct in 0, 8, 16, 24, 32, 40, 50, 60, 70, 80, 90, 100) {
+        $at = [OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, $pct)
+        # a page that fits its window has nothing to scroll under the bar: it is measured once, as it stands
+        if ($at -lt 0 -and $pct -gt 0) { Say "overlap1236 ($ofTag, $($script:ofSize)): $Page does not scroll here; its bar is measured at rest"; break }
+        Start-Sleep -Milliseconds 1300
+        $els = @(Of-Elements | Where-Object { ($_.Y + $_.H / 2) -lt 48 -and $_.Y -ge -2 })
+        # the bar's own tabs are those there before the page scrolls; a page's own tabs pass under the bar later (Cinematic's seasons)
+        if ($null -eq $own) { $own = @($els | Where-Object { $_.Type -eq 'TabItem' } | ForEach-Object { $_.Name }) }
+        Of-Drawn "bar-$Page-$pct" {
+            param($bmp, $dx, $dy)
+            foreach ($e in $els) {
+                $label = $null; $min = 4.5; $inset = 3; $band = 22
+                if ($e.Type -eq 'TabItem') { if ($own -notcontains $e.Name) { continue }; $label = "tab '$($e.Name -replace ('\s*' + [char]0x25BE), '')'" }
+                elseif ($e.Id -eq 'Wordmark') { $label = 'the wordmark'; $inset = 2; $band = 26 }
+                elseif ($e.Type -eq 'Button' -and $e.Name -match '^(Minimize|Maximize|Restore|Close)$') { $label = "the window's $($e.Name)"; $min = 3.0; $inset = 8; $band = 0 }
+                if (-not $label) { continue }
+                $x = $e.X + $inset; $y = $e.Y + $inset; $w = $e.W - 2 * $inset; $h = $e.H - 2 * $inset
+                if ($band -gt 0 -and $h -gt $band) { $y = $e.Y + ($e.H - $band) / 2; $h = $band }
+                $m = [OfPx]::Label($bmp, [int]($x + $dx), [int]($y + $dy), [int]$w, [int]$h)
+                if (-not $m) { continue }
+                $script:ofBarSeen++
+                Of-Row "$Page@$pct" $label $min $m[0] ''
+                if (-not $worst.ContainsKey($label) -or $m[0] -lt $worst[$label].Ratio) {
+                    $worst[$label] = [pscustomobject]@{ Ratio = $m[0]; Min = $min; At = $pct; Box = @([int]($x + $dx), [int]($y + $dy), [int]$w, [int]$h) }
+                    if ($m[0] -lt $min) { [OfPx]::Crop($bmp, [int]($e.X + $dx) - 30, [int]$dy, [int]$e.W + 60, 48, (Join-Path $ofDir ("{0}-{1}-low-bar-{2}-{3}.png" -f $ofTag, $script:ofSize, $Page, (Safe-Name $label)))) }
+                }
+            }
+        }
+    }
+    [void][OffscreenUi]::ScrollPage($script:hwnd, $script:ui.Id, 0); Start-Sleep -Milliseconds 700
+    foreach ($label in @($worst.Keys | Sort-Object)) {
+        $w = $worst[$label]
+        Of-Check "${Page}, scrolled: $label keeps $($w.Min):1 at every place of the page" ($w.Ratio -ge $w.Min) ("{0:N2}:1 at its lowest ({1}% down)" -f $w.Ratio, $w.At)
+    }
+    Of-Check "${Page}: the bar's tabs and the window's buttons are there to measure" (@($worst.Keys | Where-Object { $_ -like 'tab *' }).Count -ge 1 -and @($worst.Keys | Where-Object { $_ -like "the window's *" }).Count -ge 3) (($worst.Keys | Sort-Object) -join '; ')
+}
+$script:ofBarSeen = 0
+
+# ---- season: SEASON-1, ED-2 -----------------------------------------------------------------------------------------------------
+function Of-SeasonEl([int]$Season) { G3-SeasonTab $Season }
+function Of-InView($El) {
+    if (-not $El) { return $null }
+    try {
+        $c = $El.Current
+        if ($c.IsOffscreen) { return 'off screen' }
+        $r = $c.BoundingRectangle
+        if ($r.IsEmpty) { return 'no rectangle' }
+        $win = Of-Win
+        if ($r.Left -lt $win.Left - 1 -or $r.Right -gt $win.Left + $win.Width + 1 -or $r.Top -lt $win.Top + 47 -or $r.Bottom -gt $win.Top + $win.Height + 1) { return "outside the window ($([int]($r.Left - $win.Left)),$([int]($r.Top - $win.Top)) $([int]$r.Width)x$([int]$r.Height))" }
+        ''
+    } catch { "gone ($($_.Exception.Message))" }
+}
+function Of-SeasonShown([string]$Page) {
+    $tab = Wait-Until { Of-SeasonEl $ofSeason } -Seconds 12 -PollMs 250
+    if (-not $tab) { Of-Check "${Page}: Season $ofSeason is among the seasons" $false 'no such tab, pill or line'; return $null }
+    $why = Of-InView $tab
+    Of-Check "${Page}: the current season (Season $ofSeason of 14) is on screen among the seasons" ($why -eq '') $why
+    $tab
+}
+
+foreach ($ofS in $ofSizes) {
+    $script:ofSize = $ofS
+    [void](Set-GateSize $ofS)
+    Start-Sleep -Milliseconds 1200
+    $ofWide = [int]($ofS -split 'x')[0]
+
+    Of-Part 'words' {
+        if ($ofMode -ne 'Dark') { Say "overlap1236: the words are measured in Dark (light words on art); this run is $ofMode"; return }
+        if ($ofArt -ne 'white') { throw 'the words are measured over a white picture: run with FAKESERVER_ART=white' }
+        Open-Nav 'Home'; [void](G3-Wait { G3-OnHome } 25); Start-Sleep -Seconds 3
+        # Home's hero, on the long film (its first feature; the rotation comes back to it): Classic has none
+        $hero = Wait-Until { Find-Ui -Name $ofFx.film.name -Type 'Text' } -Seconds $(if ($ofTheme -eq 'Classic') { 4 } else { 50 }) -PollMs 200
+        if ($hero) {
+            $pause = [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, 'Pause', '')
+            if ($pause) { try { [void](Invoke-Element $pause) } catch { } }
+            Start-Sleep -Milliseconds 1500
+            if (Find-Ui -Name $ofFx.film.name -Type 'Text') { Of-Words 'home' $ofFx.film.name }
+            else { Of-Check 'home: the hero stays on the long film to measure' $false 'it moved on' }
+        }
+        elseif ($ofTheme -ne 'Classic') {
+            # a hero of the theme's own picks (Cinematic's slides): its first one, whatever it is
+            $slide = [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, 'Slide 1 of ', '')
+            $name = if ($slide) { "$($slide.Current.Name)" -replace '^Slide 1 of \d+:\s*', '' } else { '' }
+            if ($name) {
+                try { [void](Invoke-Element $slide) } catch { }
+                Start-Sleep -Milliseconds 2200
+                Of-Words 'home' $name
+            }
+            else { Of-Check 'home: the hero shows the long film, or its first slide' $false "no '$($ofFx.film.name)' and no slide on Home" }
+        }
+        Of-OpenFilm
+        Of-Words 'film' $ofFx.film.name
+    }
+
+    Of-Part 'bar' {
+        Of-OpenSeries
+        Of-Bar 'series'
+        Of-OpenFilm
+        Of-Bar 'film'
+    }
+
+    Of-Part 'season' {
+        Of-OpenSeries
+        $tab = Of-SeasonShown 'series'
+        $f = Of-Focus
+        Of-Check 'series: the keyboard is still on Play (bringing the season into view took no focus)' ($f -and $f.automationId -eq 'PlayButton') (Of-FocusText $f)
+        Shot "$ofTag-$ofS-series"
+        if ($ofTheme -eq 'Editorial' -and $ofS -eq '1920x1080') {
+            # ED-2: the first episode of the season shown is on the first screen
+            $row = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem))) |
+                    Where-Object { $_.Cached.Name -match "^S$ofSeason E1\b" })[0]
+            $why = if ($row) { Of-InView $row } else { 'no row' }
+            Of-Check "series: the first episode of Season $ofSeason is on the first screen (the Seasons panel leaves it room)" ($why -eq '') $why
+        }
+        if ($tab) {
+            # another width and back, on the same page
+            $other = if ($ofWide -ge 1500) { '1100x900' } else { '1920x1080' }
+            [void](Set-GateSize $other); Start-Sleep -Milliseconds 1500
+            $why = Of-InView (Of-SeasonEl $ofSeason)
+            Of-Check "series: still on screen after the window went to $other" ($why -eq '') $why
+            [void](Set-GateSize $ofS); Start-Sleep -Milliseconds 1500
+            $why = Of-InView (Of-SeasonEl $ofSeason)
+            Of-Check "series: and after it came back to $ofS" ($why -eq '') $why
+            # the keyboard along the seasons: three to the left (up, in Editorial's list); the strip follows the keyboard, and is
+            # not pulled back to the current season. (Classic's seasons wrap onto rows: nothing scrolls there.)
+            if ($ofTheme -ne 'Classic') {
+                $tab = Of-SeasonEl $ofSeason
+                [void][OffscreenUi]::SetFocus($tab); Start-Sleep -Milliseconds 500
+                $key = if ($ofTheme -eq 'Editorial') { 0x26 } else { 0x25 }
+                foreach ($k in 1..3) { Key $key; Start-Sleep -Milliseconds 350 }
+                Start-Sleep -Milliseconds 900
+                $f = Of-Focus
+                $want = $ofSeason - 3
+                $on = $f -and "$($f.name)" -match "^Season $want(,|$)"
+                Of-Check "series: three keys along the seasons put the keyboard on Season $want" ([bool]$on) (Of-FocusText $f)
+                if ($on) {
+                    $why = Of-InView (Of-SeasonEl $want)
+                    Of-Check "series: Season $want, where the keyboard is, is on screen (the strip is not pulled back)" ($why -eq '') $why
+                }
+            }
+        }
+        # the season's own page
+        $link = Wait-Until { Find-Ui -Name "Season $ofSeason details" -Type 'Hyperlink' -OffscreenToo } -Seconds 6 -PollMs 250
+        if (-not $link) {
+            $t = Of-SeasonEl $ofSeason
+            if ($t) { [void](Invoke-Element $t); Start-Sleep -Milliseconds 1500 }
+            $link = Wait-Until { Find-Ui -Name "Season $ofSeason details" -Type 'Hyperlink' -OffscreenToo } -Seconds 8 -PollMs 250
+        }
+        if ($link) {
+            [void](Invoke-Element $link)
+            if (Wait-Until { [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "Mark Season $ofSeason of ", '') } -Seconds 25 -PollMs 250) {
+                Start-Sleep -Milliseconds 3500
+                [void](Of-SeasonShown 'season')
+                $f = Of-Focus
+                Of-Check 'season: the keyboard is still on Play' ($f -and $f.automationId -eq 'PlayButton') (Of-FocusText $f)
+                Shot "$ofTag-$ofS-season"
+            }
+            else { Of-Check "season: Season $ofSeason's page opens" $false 'no Mark Season button' }
+        }
+        else { Say "overlap1236: no 'Season $ofSeason details' link in $ofTheme (its season page is not checked)" }
+    }
+
+    Of-Part 'letters' {
+        if ($ofWide -gt 1200) { return }
+        Open-Nav 'Home'; Start-Sleep -Milliseconds 700
+        Open-Library $fixture.movie.library
+        if (-not (Wait-Until { Find-MediaCard $ofFx.film.name } -Seconds 25 -PollMs 300)) { throw 'the Movies library did not load' }
+        Start-Sleep -Milliseconds 2500
+        $win = Of-Win
+        $tree = [OfPx]::Raw($script:hwnd) | ConvertFrom-Json
+        # a letter is a text of one character (# or A to Z) inside the A to Z row: a row of at least 20 of them on one line
+        $texts = @($tree | Where-Object { $_.t -eq 'Text' -and $_.n -cmatch '^[#A-Z]$' })
+        $line = @($texts | Where-Object { $_.r } | Group-Object { [int]($_.r[1] / 4) } | Sort-Object Count -Descending)[0]
+        $y = if ($line) { [double]$line.Group[0].r[1] } else { -1 }
+        $on = @($texts | Where-Object { $_.r -and -not $_.o -and [Math]::Abs($_.r[1] - $y) -le 6 -and $_.r[0] -ge $win.Left -and ($_.r[0] + $_.r[2]) -le ($win.Left + $win.Width) } | ForEach-Object { $_.n } | Sort-Object -Unique)
+        $all = @('#') + @(65..90 | ForEach-Object { [string][char]$_ })
+        $missing = @($all | Where-Object { $on -cnotcontains $_ })
+        Of-Check 'the library: # and A to Z are all on screen' ($missing.Count -eq 0) $(if ($missing.Count) { "not on screen: $($missing -join ' ')" } else { "$($on.Count) letters" })
+        Shot "$ofTag-$ofS-library"
+    }
+
+    Of-Part 'seeall' {
+        if ($ofTheme -eq 'Editorial') { Say 'overlap1236: Editorial''s first See all opens a collection, not the grid (not checked here)'; return }
+        foreach ($how in 'Invoke', 'Enter') {
+            Open-Nav 'Home'; [void](G3-Wait { G3-OnHome } 25); Start-Sleep -Seconds 2
+            $link = Find-Ui -Id 'SeeAllButton' -OffscreenToo
+            if (-not $link) { throw 'no See all on Home' }
+            if ($how -eq 'Enter') { [void][OffscreenUi]::SetFocus($link); Start-Sleep -Milliseconds 500; Key 0x0D }
+            else { [void](Invoke-Element $link) }
+            if (-not (Wait-Until { -not (Find-Ui -Id 'SeeAllButton' -OffscreenToo) } -Seconds 20 -PollMs 250)) { throw "See all did not open ($how)" }
+            Start-Sleep -Milliseconds 2500
+            $f = Of-Focus
+            Of-Check "See all (opened by $how): the keyboard is on a card, not on the top bar's Back" ($f -and $f.type -eq 'ListItem') (Of-FocusText $f)
+            if ($how -eq 'Invoke') { Shot "$ofTag-$ofS-seeall" }
+            G3-Back
+            Of-Check "See all (opened by $how): Back goes Home" (G3-Wait { (G3-OnHome) -and (Find-Ui -Id 'SeeAllButton' -OffscreenToo) } 15) ''
+        }
+    }
+}
+
+$ofRows | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $ofDir 'measures.json') -Encoding utf8
+$ofLow = @($ofRows | Where-Object { $null -ne $_.ratio -and $_.ratio -lt $_.min })
+Say ("overlap1236 ($ofTag): {0} measures, {1} under their floor; the lowest: {2}" -f $ofRows.Count, $ofLow.Count,
+    (($ofRows | Where-Object { $null -ne $_.ratio } | Sort-Object ratio | Select-Object -First 4 | ForEach-Object { "$($_.size) $($_.page) $($_.label) $($_.ratio)" }) -join '; '))

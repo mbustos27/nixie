@@ -76,7 +76,7 @@ public sealed partial class TopBarChrome : Control
 		set => SetValue(HeroInLightProperty, value);
 	}
 
-	/// <summary>Raised when <see cref="HeroInLight"/> changes (a theme switch restyled the chrome): the bar decides its look again.</summary>
+	/// <summary>Raised when <see cref="HeroInLight"/> or <see cref="ContentWhenScrolled"/> changes (a theme switch restyled the chrome): the bar decides its look again.</summary>
 	public event EventHandler? HeroInLightChanged;
 
 	/// <summary>
@@ -87,6 +87,66 @@ public sealed partial class TopBarChrome : Control
 	public static bool ShowsHero(bool underBar, bool heroInLight, bool appIsLight) => underBar && (heroInLight || !appIsLight);
 	// end 1.4.0 contrast
 
+	// 1.23.6 (the overlap hunt's CL-1 and CI-2): the page under the bar has scrolled
+	/// <summary>The page's scroll offset past which the bar counts it as scrolled, and the one under which it is at its top again.</summary>
+	public const double ScrolledAt = 8, AtTopUnder = 2;
+
+	/// <summary>
+	/// Whether a page at <paramref name="offset"/> has scrolled under the bar: past <see cref="ScrolledAt"/>, and from then on until
+	/// it is back within <see cref="AtTopUnder"/> of its top (<paramref name="was"/>: no flicker at one offset).
+	/// </summary>
+	public static bool IsScrolledUnder(double offset, bool was) => offset > (was ? AtTopUnder : ScrolledAt);
+
+	public static readonly DependencyProperty IsPageScrolledProperty =
+		DependencyProperty.Register(nameof(IsPageScrolled), typeof(bool), typeof(TopBarChrome), new PropertyMetadata(false, (d, _) => ((TopBarChrome)d).ShowScrollState(true)));
+
+	/// <summary>
+	/// Whether the page under the bar has scrolled away from its top (the shell follows the page's own scroller). Over a page whose
+	/// art runs under the bar the hero look suits only the art: once the page scrolls, its text and cards pass under the bar.
+	/// Classic drops to its look over content then (<see cref="ContentWhenScrolled"/>); Cinematic puts a glass plate behind the
+	/// window's buttons, which sit beside its island on the bare page (CinematicIsland).
+	/// </summary>
+	public bool IsPageScrolled
+	{
+		get => (bool)GetValue(IsPageScrolledProperty);
+		set => SetValue(IsPageScrolledProperty, value);
+	}
+
+	public static readonly DependencyProperty ContentWhenScrolledProperty =
+		DependencyProperty.Register(nameof(ContentWhenScrolled), typeof(bool), typeof(TopBarChrome), new PropertyMetadata(false, (d, _) =>
+		{
+			((TopBarChrome)d).ShowScrollState(false);
+			((TopBarChrome)d).HeroInLightChanged?.Invoke(d, EventArgs.Empty);
+		}));
+
+	/// <summary>
+	/// Whether the bar takes its look over content (OverContent, its parts in the app's theme) once a page that runs under it has
+	/// scrolled: false by default. A theme's TopBarStyle sets it true when its hero look is a scrim that only suits artwork:
+	/// Classic's, where a scrolled item page's title, season buttons and episode pictures showed through the tabs (1.16:1), and in
+	/// the light theme the tabs kept the dark theme's white text over the page's light ground. A theme whose bar is a plate of its
+	/// own over a hero (Drive-in's sky bar, Cinematic's island) leaves it false. Raises <see cref="HeroInLightChanged"/> too.
+	/// </summary>
+	public bool ContentWhenScrolled
+	{
+		get => (bool)GetValue(ContentWhenScrolledProperty);
+		set => SetValue(ContentWhenScrolledProperty, value);
+	}
+
+	/// <summary><see cref="ShowsHero(bool, bool, bool)"/>, for a page that may have scrolled under a bar that drops its hero look then.</summary>
+	public static bool ShowsHero(bool underBar, bool heroInLight, bool appIsLight, bool scrolled, bool contentWhenScrolled) =>
+		ShowsHero(underBar && !(scrolled && contentWhenScrolled), heroInLight, appIsLight);
+
+	/// <summary>
+	/// The state of the template's "ScrollStates" for a page that has scrolled under a bar that takes its look over content then:
+	/// "PageUnderGlass" (the default template shades the page under its glass: over content the bar's glass has only the window's
+	/// ground behind it, and a page's own white pictures passing under it washed the tabs out), else "PageBelow". A theme's
+	/// template without the group is left as it is.
+	/// </summary>
+	public static string ScrollStateFor(bool scrolled, bool contentWhenScrolled) => scrolled && contentWhenScrolled ? "PageUnderGlass" : "PageBelow";
+
+	private void ShowScrollState(bool useTransitions) => VisualStateManager.GoToState(this, ScrollStateFor(IsPageScrolled, ContentWhenScrolled), useTransitions);
+	// end 1.23.6
+
 	/// <summary>Whether the theme's ornament is drawn: never over the player.</summary>
 	public static bool ShowsOrnament(bool overPlayer) => !overPlayer;
 
@@ -95,6 +155,7 @@ public sealed partial class TopBarChrome : Control
 		base.OnApplyTemplate();
 		_ornament = GetTemplateChild(OrnamentPart) as UIElement;
 		ShowState(false);
+		ShowScrollState(false);
 		ShowOrnament();
 	}
 

@@ -29,7 +29,28 @@
                                     </VisualState.Setters>
                                 </VisualState>
                             </VisualStateGroup>
+                            <!--
+                                Nixie 1.23.6 (the overlap hunt's CL-1): a page whose art runs under the bar has scrolled, and the
+                                bar is glass again (where the theme asks for its look over content then): the page's own pictures and words pass under
+                                it now, which the window's ground never did. BarShade, the bar's own color under the glass, takes
+                                them down to about that ground, so the glass still shows them moving and the tabs keep their
+                                contrast (a white picture under the glass alone left "Home" at 1.3:1).
+                            -->
+                            <VisualStateGroup x:Name="ScrollStates">
+                                <VisualState x:Name="PageBelow" />
+                                <VisualState x:Name="PageUnderGlass">
+                                    <VisualState.Setters>
+                                        <Setter Target="BarShade.Visibility" Value="Visible" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
+                        <Rectangle
+                            x:Name="BarShade"
+                            Fill="{ThemeResource GlassTitleBarSolidBrush}"
+                            IsHitTestVisible="False"
+                            Opacity="0.88"
+                            Visibility="Collapsed" />
                         <Border
                             x:Name="BarGlass"
                             Background="{ThemeResource GlassTitleBarBrush}"

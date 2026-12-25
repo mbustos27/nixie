@@ -69,6 +69,7 @@ public sealed partial class EditorialSeasonPage : Page
 		Header.IsNarrow = narrow;
 		Body.Margin = new Thickness(narrow ? 40 : 56, 8, narrow ? 40 : 56, 56);
 		SeasonsPanel.Width = narrow ? double.NaN : Math.Clamp(width * 0.29, 480, 560);
+		SeasonsPanel.IsUnderWords = narrow; // 1.23.6 (ED-2): a shorter list where the panel is above the episodes
 	}
 
 	/// <summary>Another season of the series: its own page (as the shared season page's pills do).</summary>

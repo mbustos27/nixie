@@ -73,6 +73,21 @@
                     </LinearGradientBrush>
                 </Border.Background>
             </Border>
+            <!--
+                Nixie 1.23.6 (the overlap hunt's ED-4): the number's own corner of that foot. The foot alone is 25 % at the number's
+                top (it is 64 px tall on a 190 px still), and over a light still the peach number was 1.19:1 there. A soft dark
+                corner from the lower left, the foot's own black, deep enough under the whole number (3:1, large text) and gone
+                before the still's middle.
+            -->
+            <Border
+                x:Name="NumberFade"
+                Width="190"
+                Height="150"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Bottom"
+                AutomationProperties.AccessibilityView="Raw"
+                Background="{ThemeResource EditorialStillNumberFadeBrush}"
+                IsHitTestVisible="False" />
             <TextBlock
                 x:Name="NumberText"
                 Margin="14,0,0,2"

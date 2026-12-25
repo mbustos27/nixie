@@ -30,7 +30,8 @@
                 HorizontalAlignment="Right"
                 VerticalAlignment="Top"
                 Stretch="UniformToFill" />
-            <Border Background="{ThemeResource EditorialItemScrimBrush}" />
+            <!--  1.23.6 (ED-1): follows the words' right edge (WordsScrimFollow): in a narrow window they ran past it  -->
+            <Border x:Name="SideScrim" Background="{ThemeResource EditorialItemScrimBrush}" />
             <Border Background="{ThemeResource EditorialItemFadeBrush}" />
         </Grid>
 

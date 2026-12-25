@@ -108,7 +108,7 @@ public sealed partial class TitleBarControl : UserControl
 			{
 				QueueRelayout();
 			}
-			else if (e.PropertyName is nameof(TitleBarViewModel.IsContentUnderBar))
+			else if (e.PropertyName is nameof(TitleBarViewModel.IsContentUnderBar) or nameof(TitleBarViewModel.IsPageScrolled))
 			{
 				ShowBackground();
 			}
@@ -657,7 +657,10 @@ public sealed partial class TitleBarControl : UserControl
 
 		// Nixie 1.4.0 (the review's DI-B1): a theme whose bar keeps its daytime look over a hero (TopBarChrome.HeroInLight
 		// false: Drive-in) shows it there in the light theme, the bar's parts in the app's theme
-		var under = TopBarChrome.ShowsHero(ViewModel.IsContentUnderBar, BarChrome.HeroInLight, AppIsLight());
+		// 1.23.6 (the overlap hunt's CL-1): once the page has scrolled, a bar whose hero look is a scrim (Classic's) takes its look
+		// over content: the page's text passed under the tabs, both readable at once (TopBarChrome.ContentWhenScrolled)
+		BarChrome.IsPageScrolled = ViewModel.IsPageScrolled;
+		var under = TopBarChrome.ShowsHero(ViewModel.IsContentUnderBar, BarChrome.HeroInLight, AppIsLight(), ViewModel.IsPageScrolled, BarChrome.ContentWhenScrolled);
 		BarChrome.IsOverHero = under; // Nixie 1.3.0: the chrome's state (TopBarChrome: OverContent or OverHero), in the theme's look
 		RequestedTheme = under ? ElementTheme.Dark : ElementTheme.Default;
 	}

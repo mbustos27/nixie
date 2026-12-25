@@ -366,11 +366,76 @@ class Library:
         # Nixie 1.23.1 (the Up next pass): FAKESERVER_LONG_EPISODE=1 gives the showcase series' S1 E6 a name that runs past two lines
         # of a board (the player's Up next names it near the end of S1 E5); the fixture's "long_episode" says which. Nothing else changes.
         self.long_episode = self._long_episode() if os.environ.get("FAKESERVER_LONG_EPISODE") else None
+        # The 1.23.6 overlap hunt: FAKESERVER_OVERLAP=1 adds the titles that show text over pictures and cut text (_overlap); last, with
+        # random sources of its own, so the rest of the fixture is unchanged
+        self.overlap = self._overlap() if os.environ.get("FAKESERVER_OVERLAP") else None
         # Nixie 1.21 (what's new): FAKESERVER_WHATSNEW=1 dates a few titles around today, for the calendar (_whats_new)
         self.whats_new = self._whats_new() if os.environ.get("FAKESERVER_WHATSNEW") else None
 
     LONG_EPISODE_NAME = ("The Night the Harbor Lights Went Out and Nobody on the Northern Shore Could Say for Certain Whether "
                          "the Lighthouse Keeper's Unreasonably Long Letter Had Ever Reached the Mainland at All")
+
+    # The overlap hunt's titles (FAKESERVER_OVERLAP=1). Every generated film and show has a logo and a backdrop, so no page ever drew a
+    # long title in words, and none was without a picture. Names start with "A R", "A S", "A T": the first page of their library.
+    OVERLAP_FILM = "A Remarkably Long Road Back to the Northern Lighthouse at Kestrel Bay"
+    OVERLAP_TAGLINE = ("Some roads are longer on the way home than they ever were on the way out, and the people who wait at the end of "
+                       "them have been counting every single mile, every winter, and every letter that never arrived, since the day "
+                       "the ferry left without saying when it might be coming back.")
+    OVERLAP_BARE = "A Room Without a Backdrop"
+    OVERLAP_NONE = "A Room Without Any Picture"
+    OVERLAP_LOGO_LIGHT = "A Snow Field at Noon"
+    OVERLAP_LOGO_DARK = "A Shore at Midnight"
+    OVERLAP_SERIES = "A Thoroughly Complete Account of the Harbor Signal Company"
+    OVERLAP_SEASONS, OVERLAP_EPISODES, OVERLAP_AT = 14, 4, (12, 3)
+
+    def _overlap(self):
+        saved, self.rng = self.rng, random.Random(1236)
+        try:
+            movies, shows = _id("view", "Movies"), _id("view", "Shows")
+
+            def film(name, tone, omit=(), **more):
+                fid = _id("movie", "Movies", name)
+                item = self._common(fid, "movie", name, movies, movies, self.now - datetime.timedelta(days=700), 2018, ["Adventure", "Drama", "Mystery"], "PG-13")
+                item.update(tone=tone, omit=tuple(omit), overview=item["overview"] + " " + self.OVERLAP_TAGLINE, **more)
+                self.items[fid] = item
+                self.children[movies].append(fid)
+                return item
+            long_film = film(self.OVERLAP_FILM, "light", ("Logo",), tagline=self.OVERLAP_TAGLINE)
+            bare = film(self.OVERLAP_BARE, "light", ("Logo", "Backdrop", "Thumb", "Banner"))
+            none = film(self.OVERLAP_NONE, "light", ("Logo", "Backdrop", "Thumb", "Banner", "Primary"))
+            snow = film(self.OVERLAP_LOGO_LIGHT, "light")
+            shore = film(self.OVERLAP_LOGO_DARK, "dark")
+            self.children[movies].sort(key=lambda i: self.sort_name(self.items[i]))
+
+            names = ["The Night the Signal Lamps Were Lit Twice and Nobody at the Company Would Say Why", "Lanterns",
+                     "What the Second Clerk Wrote in the Margin of the Harbor Company's Oldest Ledger", "The Ferry"]
+            self._series(shows, "Shows", self.OVERLAP_SERIES, self.now - datetime.timedelta(days=3000), 2009, None,
+                         seasons=self.OVERLAP_SEASONS, episodes=self.OVERLAP_EPISODES, episode_name=lambda e: names[(e - 1) % len(names)])
+            self.children[shows].sort(key=lambda i: self.sort_name(self.items[i]))
+            sid = _id("series", "Shows", self.OVERLAP_SERIES)
+            self.items[sid].update(tone="light", omit=("Logo",), tagline=self.OVERLAP_TAGLINE)
+            at, current = 0, None
+            for s, season_id in enumerate(self.children[sid], 1):
+                self.items[season_id]["tone"] = "light"
+                for e, eid in enumerate(self.children[season_id], 1):
+                    self.items[eid]["tone"] = "light"
+                    if (s, e) < self.OVERLAP_AT:
+                        at += 1
+                        self._ud(eid).update(played=True, play_count=1, position=0, last_played=self.now - datetime.timedelta(days=2, minutes=-at))
+                    elif (s, e) == self.OVERLAP_AT:
+                        current = self.items[eid]
+                        self._ud(eid).update(played=False, position=int(self.runtime * 0.4), last_played=self.now - datetime.timedelta(minutes=5))
+            # the first of Continue watching: the long film, then the long show's episode, then the film with no backdrop
+            for item, minutes in ((long_film, 2), (bare, 8), (none, 10)):
+                self._ud(item["Id"]).update(played=False, position=int(self.runtime * 0.3), last_played=self.now - datetime.timedelta(minutes=minutes))
+
+            def ref(item):
+                return {"id": item["Id"], "name": item["Name"]}
+            season = self.items[current["season"]]
+            return {"film": ref(long_film), "bare": ref(bare), "none": ref(none), "logo_light": ref(snow), "logo_dark": ref(shore),
+                    "series": ref(self.items[sid]), "season": ref(season), "episode": dict(ref(current), season=self.OVERLAP_AT[0], index=self.OVERLAP_AT[1])}
+        finally:
+            self.rng = saved
 
     def _long_episode(self):
         """Nixie 1.23.1: the showcase series' sixth episode of its first season, renamed (`LONG_EPISODE_NAME`); its fixture entry."""
@@ -1120,6 +1185,7 @@ class Library:
                         if self.items[v]["Name"] == "Archive"],
                 # season speed: the big series (FAKESERVER_BIG_SERIES), None when off
                 "big_series": self.big_series_fixture(),
+                "overlap": self.overlap,   # the overlap hunt's titles (FAKESERVER_OVERLAP), null when off
                 "long_episode": self.long_episode,   # Nixie 1.23.1: null unless FAKESERVER_LONG_EPISODE
                 # Nixie 1.7.5 (the basics gate): the real-shaped titles (FAKESERVER_REAL_SHAPE), None when off
                 "real_shape": self.real_shape_fixture(),
@@ -1239,6 +1305,8 @@ class Library:
             tags.update(Logo=_tag(iid, "Logo"), Thumb=_tag(iid, "Thumb"), Banner=_tag(iid, "Banner"))
         if kind == "boxset":   # UXCAP
             tags.update(Thumb=_tag(iid, "Thumb"))
+        for gone in item.get("omit") or ():   # the overlap hunt: an item without some of its pictures
+            tags.pop(gone, None)
         return tags
 
     def dto(self, item, detail=False):
@@ -1340,6 +1408,12 @@ class Library:
     def _showcase_images(self, item, d):
         """repo polish (showcase): an item of the showcase manifest advertises only the pictures it has files for (its own,
         and its series' for a season or an episode), so the app never asks for a generated one. Others are unchanged."""
+        if "Backdrop" in (item.get("omit") or ()):   # the overlap hunt
+            d["BackdropImageTags"] = []
+            d["ImageBlurHashes"].pop("Backdrop", None)
+        if "Logo" in ((self.items.get(item.get("series") or "") or {}).get("omit") or ()):
+            d.pop("ParentLogoItemId", None)
+            d.pop("ParentLogoImageTag", None)
         if "art" not in item:
             return d
         art = item["art"]

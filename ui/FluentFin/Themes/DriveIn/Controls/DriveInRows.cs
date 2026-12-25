@@ -159,7 +159,7 @@ public static class DriveInRows
 		public Border? Chip;
 		public NixieReadout? ChipTubes;
 		public TextBlock? ChipUnit;
-		public StackPanel? Code;
+		public Grid? Code;
 		public NixieReadout? CodeTubes;
 		public TextBlock? CodeName;
 		public TextBlock? Subtitle;
@@ -240,7 +240,13 @@ public static class DriveInRows
 					TextWrapping = TextWrapping.NoWrap,
 					Style = (Style)Application.Current.Resources["GlassMetaTextBlockStyle"],
 				};
-				dress.Code = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };
+				// Nixie 1.23.6 (the overlap hunt's DI-1): the tubes and the name in a grid (the tubes' width, then the room left).
+				// Side by side in a StackPanel the name had no limit to its width, so its ellipsis never came: a long episode
+				// name was cut mid-letter at the card's edge (the Coming up sign had the same until 1.23.1)
+				dress.Code = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 2, 0, 0) };
+				dress.Code.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+				dress.Code.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+				Grid.SetColumn(dress.CodeName, 1);
 				dress.Code.Children.Add(dress.CodeTubes);
 				dress.Code.Children.Add(dress.CodeName);
 				area.Children.Add(dress.Code);

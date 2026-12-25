@@ -1,0 +1,333 @@
+using System.Xml.Linq;
+
+namespace FluentFin.Core.Tests;
+
+/// <summary>
+/// Nixie 1.23.6 (the text-over-picture hunt): the rules behind its fixes that are plain arithmetic or plain XAML. SEASON-1: a
+/// strip of seasons rests with the current one on screen (<see cref="StripReveal"/>). DI-2, CI-1, ED-1: a side scrim follows its
+/// words' right edge (<see cref="WordsScrim"/>). The running app: tools\ui-harness\offscreen\then-1236-overlap.ps1.
+/// </summary>
+public sealed class Overlap1236Tests
+{
+	private static readonly XNamespace Xaml = "http://schemas.microsoft.com/winfx/2006/xaml";
+
+	private static string Source(params string[] parts) =>
+		File.ReadAllText(Path.Combine([HomeAndLibraryXamlTests.RepoRoot, "FluentFin", .. parts])).Replace("\r\n", "\n");
+
+	// ---- SEASON-1
+
+	[Fact]
+	public void TheHuntsCase_Season12Of14_IsBroughtOnScreen_WithRoomEitherSide()
+	{
+		// 14 tabs of 96 px and 6 px gaps in a 620 px strip: season 12 starts at 1122, the strip showed 0 to 620
+		const double tab = 96, gap = 6, viewport = 620;
+		var extent = (14 * tab) + (13 * gap);
+		var left = 11 * (tab + gap);
+		Assert.False(StripReveal.IsInView(left, tab, 0, viewport));
+
+		var offset = StripReveal.Offset(left, tab, 0, viewport, extent);
+
+		Assert.True(StripReveal.IsInView(left, tab, offset, viewport));
+		// the least move: the tab at the right, its neighbor's edge after it
+		Assert.Equal(left + tab + StripReveal.Peek - viewport, offset);
+		Assert.InRange(offset, 0, extent - viewport);
+	}
+
+	[Theory]
+	// left, width, offset, viewport, extent, expected
+	[InlineData(0, 96, 0, 620, 1422, 0)]            // the first season: the strip's start
+	[InlineData(204, 96, 0, 620, 1422, 0)]          // in view with room: nothing moves
+	[InlineData(204, 96, 400, 620, 1422, 160)]      // left of the view: back, with room before it
+	[InlineData(1326, 96, 0, 620, 1422, 802)]       // the last season: the strip's end (no room past it to keep)
+	[InlineData(300, 96, 0, 620, 500, 0)]           // a strip that fits never moves
+	[InlineData(300, 96, 50, 0, 1422, 50)]          // not laid out yet: left alone
+	public void TheStripsOffset(double left, double width, double offset, double viewport, double extent, double expected) =>
+		Assert.Equal(expected, StripReveal.Offset(left, width, offset, viewport, extent));
+
+	[Fact]
+	public void AnItemWiderThanTheStrip_ShowsFromItsLeftEdge()
+	{
+		var offset = StripReveal.Offset(left: 500, width: 300, offset: 0, viewport: 200, extent: 2000);
+		Assert.Equal(500, offset);
+	}
+
+	[Fact]
+	public void TheStripMovesOnly_NeverTheKeyboard_AndIsLeftAloneWhileTheKeyboardIsInIt()
+	{
+		var helper = Source("Controls", "CurrentInView.cs");
+		// no focus, and no bring-into-view (which scrolls the page as well)
+		Assert.DoesNotContain(".Focus(", helper);
+		Assert.DoesNotContain("StartBringIntoView", helper);
+		Assert.Contains("scroller.ChangeView(to, null, null, disableAnimation: true);", helper);
+		Assert.Contains("|| HasKeyboard(scroller))", helper);
+
+		// Drive-in's tubes on both pages, Cinematic's season tabs on both pages; the library's sections and the player's tabs not
+		foreach (var page in new[] { "DriveInSeriesPage.xaml.cs", "DriveInSeasonPage.xaml.cs" })
+		{
+			Assert.Contains("FluentFin.Controls.CurrentInView.Keep(this, ViewModel, SeasonTubesScroller, SeasonTubes);", Source("Themes", "DriveIn", "Views", page));
+		}
+
+		foreach (var page in new[] { "CinematicSeriesPage.xaml", "CinematicSeasonPage.xaml" })
+		{
+			Assert.Contains("x:Name=\"SeasonTabs\" AutomationProperties.Name=\"Seasons\" KeepsSelectedInView=\"True\"", Source("Themes", "Cinematic", "Views", page));
+		}
+
+		var views = Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin");
+		var keepers = Directory.EnumerateFiles(views, "*.xaml", SearchOption.AllDirectories)
+			.Where(f => !f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar) && !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar))
+			.Count(f => File.ReadAllText(f).Contains("KeepsSelectedInView=\"True\"", StringComparison.Ordinal));
+		Assert.Equal(2, keepers);
+	}
+
+	// ---- DI-2, CI-1, ED-1
+
+	[Theory]
+	// the hunt's measured cases: the words' right edge, the picture's width, the theme's reach
+	[InlineData(668, 975, WordsScrim.DriveInReach)]         // Drive-in's screen at 1920: 44 + 624 of 975
+	[InlineData(588, 884, WordsScrim.DriveInReach)]         // and at 1100
+	[InlineData(613, 1100, WordsScrim.CinematicReach)]      // Cinematic's film at 1100
+	[InlineData(1020, 1100, WordsScrim.EditorialItemReach)] // Editorial's film at 1100
+	[InlineData(660, 988, WordsScrim.EditorialHeroReach)]   // Editorial's Home tile at 1100
+	public void TheScrimsHoldingPoint_LiesOnTheWordsRightEdge(double wordsRight, double surface, double reach)
+	{
+		var stretch = WordsScrim.Stretch(wordsRight, surface, reach);
+
+		Assert.True(stretch > 1);
+		// the point that was at `reach` of the picture is now at the words' end
+		Assert.Equal(wordsRight, reach * stretch * surface, 3);
+	}
+
+	[Theory]
+	[InlineData(600, 1920, WordsScrim.CinematicReach)]     // a wide window: the words end inside the scrim: as it was
+	[InlineData(660, 1750, WordsScrim.EditorialHeroReach)]
+	[InlineData(0, 1920, WordsScrim.CinematicReach)]       // not laid out
+	[InlineData(600, 0, WordsScrim.CinematicReach)]
+	[InlineData(double.NaN, 1000, WordsScrim.CinematicReach)]
+	public void WhereTheWordsEndInsideTheScrim_ItIsAsItWas(double wordsRight, double surface, double reach) =>
+		Assert.Equal(1, WordsScrim.Stretch(wordsRight, surface, reach));
+
+	[Fact]
+	public void WordsAsWideAsThePicture_GetTheScrimOverAllOfIt_AndNoMore()
+	{
+		Assert.Equal(1 / WordsScrim.CinematicReach, WordsScrim.Stretch(1100, 1100, WordsScrim.CinematicReach), 6);
+		Assert.Equal(1 / WordsScrim.CinematicReach, WordsScrim.Stretch(5000, 1100, WordsScrim.CinematicReach), 6);
+	}
+
+	/// <summary>
+	/// Each reach is a point of its own gradient where the scrim still holds body text over a white picture: at least 70 % of the
+	/// scrim's near-black (white text on it is 4.5:1 from about 55 %, a line's dimmer kicker and facts from about 70 %). Read from the brushes, so a retuned gradient fails here
+	/// rather than on screen.
+	/// </summary>
+	[Theory]
+	[InlineData("Cinematic", "Cards.xaml", "CinematicHeroSideScrimBrush", WordsScrim.CinematicReach)]
+	[InlineData("Editorial", "Editorial.xaml", "EditorialItemScrimBrush", WordsScrim.EditorialItemReach)]
+	[InlineData("Editorial", "Editorial.xaml", "EditorialHeroScrimBrush", WordsScrim.EditorialHeroReach)]
+	public void EachReach_IsWhereItsScrimStillHoldsBodyText(string theme, string file, string key, double reach)
+	{
+		var doc = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", theme, file));
+		// the dark theme's brush (the first with the key: Default / Dark)
+		var brush = doc.Descendants().First(e => (string?)e.Attribute(Xaml + "Key") == key && e.Name.LocalName == "LinearGradientBrush");
+		Assert.True(AlphaAt(brush, reach) >= 0.70, $"{key}: {AlphaAt(brush, reach):0.00} at {reach}");
+	}
+
+	[Fact]
+	public void DriveInsReach_IsWhereItsScrimStillHoldsBodyText()
+	{
+		var doc = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", "DriveIn", "Controls", "OutdoorScreen.xaml"));
+		var scrim = doc.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "SideScrim");
+		var brush = scrim.Descendants().Single(e => e.Name.LocalName == "LinearGradientBrush");
+		Assert.True(AlphaAt(brush, WordsScrim.DriveInReach) >= 0.70, $"{AlphaAt(brush, WordsScrim.DriveInReach):0.00}");
+	}
+
+	private static double AlphaAt(XElement brush, double offset)
+	{
+		var stops = brush.Elements().Where(e => e.Name.LocalName == "GradientStop")
+			.Select(e => (Offset: double.Parse((string)e.Attribute("Offset")!, System.Globalization.CultureInfo.InvariantCulture), Alpha: Alpha((string)e.Attribute("Color")!)))
+			.OrderBy(s => s.Offset).ToList();
+		if (offset <= stops[0].Offset)
+		{
+			return stops[0].Alpha;
+		}
+
+		for (var i = 1; i < stops.Count; i++)
+		{
+			if (offset <= stops[i].Offset)
+			{
+				var (a, b) = (stops[i - 1], stops[i]);
+				return a.Alpha + ((b.Alpha - a.Alpha) * (offset - a.Offset) / (b.Offset - a.Offset));
+			}
+		}
+
+		return stops[^1].Alpha;
+	}
+
+	private static double Alpha(string color) => color.Length == 9 ? Convert.ToInt32(color[1..3], 16) / 255.0 : 1;
+
+	[Fact]
+	public void EveryHeroAndItemHeader_FollowsItsWords_WithItsOwnScrim()
+	{
+		// the scrim element (named), its words and the picture both lie on, per theme
+		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Surface, FluentFin.Core.WordsScrim.DriveInReach);", Source("Themes", "DriveIn", "Controls", "OutdoorScreen.xaml.cs"));
+		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Root, FluentFin.Core.WordsScrim.CinematicReach);", Source("Themes", "Cinematic", "Controls", "CinematicHero.xaml.cs"));
+		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Stage, FluentFin.Core.WordsScrim.CinematicReach);", Source("Themes", "Cinematic", "Controls", "CinematicItemStage.xaml.cs"));
+		Assert.Contains("WordsScrimFollow.Follow(SideScrim, Words, Backdrop, FluentFin.Core.WordsScrim.EditorialItemReach);", Source("Themes", "Editorial", "Controls", "EditorialItemHeader.xaml.cs"));
+		Assert.Contains("WordsScrimFollow.Follow(HeroSideScrim, HeroWords, HeroTile, FluentFin.Core.WordsScrim.EditorialHeroReach);", Source("Themes", "Editorial", "Views", "EditorialHomePage.xaml.cs"));
+
+		// the theme's own brush still paints it (the glass direction: no opaque plate, no new color)
+		Assert.Contains("x:Name=\"SideScrim\"\n            Background=\"{ThemeResource CinematicHeroSideScrimBrush}\"", Source("Themes", "Cinematic", "Controls", "CinematicHero.xaml"));
+		Assert.Contains("x:Name=\"SideScrim\" Background=\"{ThemeResource EditorialItemScrimBrush}\"", Source("Themes", "Editorial", "Controls", "EditorialItemHeader.xaml"));
+		Assert.Contains("x:Name=\"HeroSideScrim\" Background=\"{ThemeResource EditorialHeroScrimBrush}\"", Source("Themes", "Editorial", "Views", "EditorialHomePage.xaml"));
+
+		// the helper changes the scrim's width only: never its brush, its opacity or anything of the words
+		var helper = Source("Controls", "WordsScrimFollow.cs");
+		Assert.DoesNotContain("Background", helper);
+		Assert.DoesNotContain("Opacity", helper);
+		Assert.DoesNotContain("LayoutUpdated", helper); // (a handler there runs on every layout pass of the window)
+	}
+
+	// ---- DI-1, DI-3
+
+	[Fact]
+	public void DriveInsEpisodeLine_GivesTheNameTheRoomLeft_SoItsEllipsisComes()
+	{
+		var rows = Source("Themes", "DriveIn", "Controls", "DriveInRows.cs");
+		Assert.Contains("dress.Code = new Grid { ColumnSpacing = 8, Margin = new Thickness(0, 2, 0, 0) };", rows);
+		Assert.Contains("dress.Code.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });", rows);
+		Assert.Contains("Grid.SetColumn(dress.CodeName, 1);", rows);
+		// never side by side in a StackPanel again: it measures the name with no limit, and a trimmed name needs one
+		Assert.DoesNotContain("dress.Code = new StackPanel", rows);
+		Assert.Contains("public Grid? Code;", rows);
+	}
+
+	[Fact]
+	public void DriveInsLetterTiles_NarrowAsTheRowAsks_SoAll27Fit1100()
+	{
+		var page = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", "DriveIn", "Views", "DriveInLibraryPage.xaml"));
+		var style = page.Descendants().Single(e => (string?)e.Attribute(Xaml + "Key") == "DriveInLetterTileStyle");
+		Assert.Contains(style.Elements(), e => (string?)e.Attribute("Property") == "MinWidth" && (string?)e.Attribute("Value") == "0");
+
+		var bar = page.Descendants().Single(e => e.Name.LocalName == "LetterBar");
+		var least = double.Parse((string)bar.Attribute("MinTileWidth")!, System.Globalization.CultureInfo.InvariantCulture);
+		var spacing = double.Parse((string)bar.Attribute("TileSpacing")!, System.Globalization.CultureInfo.InvariantCulture);
+		// # and A to Z at the row's least width, in the room a 1100 px window leaves (about 900 px)
+		Assert.True((27 * least) + (26 * spacing) <= 900, $"{(27 * least) + (26 * spacing)} px");
+		// with the letter role's own least width (32) they needed 968 px
+		Assert.True((27 * 32) + (26 * spacing) > 900);
+	}
+
+	// ---- ED-4, ED-5
+
+	private static double Lin(double v)
+	{
+		var c = v / 255.0;
+		return c <= 0.03928 ? c / 12.92 : Math.Pow((c + 0.055) / 1.055, 2.4);
+	}
+
+	private static double Luminance(double r, double g, double b) => (0.2126 * Lin(r)) + (0.7152 * Lin(g)) + (0.0722 * Lin(b));
+
+	/// <summary>The contrast of <paramref name="ink"/> on a white picture under a veil of <paramref name="veil"/> at <paramref name="alpha"/>.</summary>
+	private static double OnWhiteUnder((double R, double G, double B) ink, (double R, double G, double B) veil, double alpha)
+	{
+		double Mix(double under, double over) => (over * alpha) + (under * (1 - alpha));
+		var ground = Luminance(Mix(255, veil.R), Mix(255, veil.G), Mix(255, veil.B));
+		var text = Luminance(ink.R, ink.G, ink.B);
+		return (Math.Max(text, ground) + 0.05) / (Math.Min(text, ground) + 0.05);
+	}
+
+	[Fact]
+	public void EditorialsEpisodeNumber_Keeps3To1_OverAWhiteStill_ToItsTop()
+	{
+		var still = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", "Editorial", "Controls", "EditorialStill.xaml"));
+		var art = still.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "Art");
+		var fade = still.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "NumberFade");
+		var number = still.Descendants().Single(e => (string?)e.Attribute(Xaml + "Name") == "NumberText");
+		// under the number, over the picture; never in Narrator's way or the pointer's
+		var children = art.Elements().ToList();
+		Assert.True(children.IndexOf(fade) < children.IndexOf(number));
+		Assert.Equal("False", (string?)fade.Attribute("IsHitTestVisible"));
+		Assert.Equal("{ThemeResource EditorialStillNumberFadeBrush}", (string?)fade.Attribute("Background"));
+		Assert.Contains("NumberFade.Visibility = NumberText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;", Source("Themes", "Editorial", "Controls", "EditorialStill.xaml.cs"));
+
+		var theme = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", "Editorial", "Editorial.xaml"));
+		var brushes = theme.Descendants().Where(e => (string?)e.Attribute(Xaml + "Key") == "EditorialStillNumberFadeBrush").ToList();
+		Assert.Equal(3, brushes.Count); // Dark, Light, HighContrast
+		Assert.Equal(2, brushes.Count(b => b.Name.LocalName == "RadialGradientBrush"));
+		// high contrast: none (its number is the system's text color, which may be dark)
+		Assert.Contains(brushes, b => b.Name.LocalName == "SolidColorBrush" && (string?)b.Attribute("Color") == "Transparent");
+
+		double height = double.Parse((string)art.Attribute("Height")!), w = double.Parse((string)fade.Attribute("Width")!), h = double.Parse((string)fade.Attribute("Height")!);
+		var size = double.Parse((string)number.Attribute("FontSize")!);
+		var margin = ((string)number.Attribute("Margin")!).Split(',').Select(double.Parse).ToArray();
+		var foot = art.Descendants().First(e => e.Name.LocalName == "LinearGradientBrush");
+		var peach = (255.0, 194.0, 174.0); // EditorialStillNumberBrush, #FFC2AE
+		Assert.Contains(theme.Descendants(), e => (string?)e.Attribute(Xaml + "Key") == "EditorialStillNumberBrush" && (string?)e.Attribute("Color") == "#FFC2AE");
+		foreach (var brush in brushes.Where(b => b.Name.LocalName == "RadialGradientBrush"))
+		{
+			// the number's line box, from one digit to three (about 26 px a digit): its top corners are the farthest from the fade's corner
+			foreach (var digits in new[] { 1, 2, 3 })
+			{
+				foreach (var x in new[] { margin[0], margin[0] + (26 * digits) })
+				{
+					var up = margin[3] + size; // from the still's bottom edge
+					var distance = Math.Sqrt(Math.Pow(x / w, 2) + Math.Pow(up / h, 2));
+					var corner = AlphaAt(brush, distance);
+					var under = AlphaAt(foot, (height - up) / height);
+					var alpha = 1 - ((1 - corner) * (1 - under));
+					var ratio = OnWhiteUnder(peach, (0, 0, 0), alpha);
+					Assert.True(ratio >= 3.0, $"{digits} digits at x {x}: {ratio:0.00}:1 ({alpha:0.00} of black)");
+				}
+			}
+
+			// and gone by the fade's own edge: a corner, not a second foot
+			Assert.Equal(0, AlphaAt(brush, 1));
+		}
+
+		// the foot alone was under 3:1 at the number's top: what the corner is for
+		Assert.True(OnWhiteUnder(peach, (0, 0, 0), AlphaAt(foot, (height - margin[3] - size) / height)) < 3.0);
+	}
+
+	[Fact]
+	public void EditorialsPlayerBar_HoldsTheEpisodesLine_OverAWhiteFrame()
+	{
+		var theme = XDocument.Load(Path.Combine(HomeAndLibraryXamlTests.RepoRoot, "FluentFin", "Themes", "Editorial", "Editorial.xaml"));
+		var style = theme.Descendants().Single(e => e.Name.LocalName == "Style" && (string?)e.Attribute(Xaml + "Key") == "PlayerTopBarStyle");
+		var brush = style.Descendants().Single(e => e.Name.LocalName == "LinearGradientBrush");
+		var night = (22.0, 6.0, 16.0); // #160610
+		// the title's line (white) sits in the bar's upper third, the episode's line (the dimmer ink of second lines, about
+		// #D2BFC1 as drawn) about half way down, under 24 px of padding and the title: each 4.5:1 over a white frame
+		var second = (210.0, 191.0, 193.0);
+		foreach (var at in new[] { 0.0, 0.2, 0.35 })
+		{
+			Assert.True(OnWhiteUnder((255, 255, 255), night, AlphaAt(brush, at)) >= 4.5, $"title at {at}: {OnWhiteUnder((255, 255, 255), night, AlphaAt(brush, at)):0.00}:1");
+		}
+
+		foreach (var at in new[] { 0.4, 0.5, 0.55 })
+		{
+			Assert.True(OnWhiteUnder(second, night, AlphaAt(brush, at)) >= 4.5, $"episode at {at}: {OnWhiteUnder(second, night, AlphaAt(brush, at)):0.00}:1");
+		}
+
+		// it was 45 % at 0.6: the episode's line 2.6:1 on white half way down
+		Assert.True(OnWhiteUnder(second, night, 0.85 - ((0.5 / 0.6) * (0.85 - (0x73 / 255.0)))) < 3.0);
+		// still a scrim that fades into the video: its top and its end as they were
+		var stops = brush.Elements().Where(e => e.Name.LocalName == "GradientStop").Select(e => (string)e.Attribute("Color")!).ToList();
+		Assert.Equal("#D9160610", stops[0]);
+		Assert.Equal("#00160610", stops[^1]);
+	}
+
+	// ---- ALL-1
+
+	[Fact]
+	public void SeeAll_OpensOnItsFirstCard_ByTheOneArrivalRule_AndBackIsStillTheCardLeft()
+	{
+		var page = Source("Views", "ItemGridPage.xaml.cs");
+		Assert.Contains("Loaded += (_, _) => FocusOnArrival();", page);
+		Assert.Contains("Services.ArrivalFocus.TryTake(this, \"the first card\", () =>", page);
+		Assert.Contains("return _grid.FocusIndex(0, FocusState.Keyboard);", page);
+		// Back and Forward are RestorePlace's
+		Assert.Contains("_arrivalFocus = !_comingBack;", page);
+		// a grid that opens empty waits for its cards, and stops waiting when it is left
+		Assert.Contains("ViewModel.Items.CollectionChanged += OnCardsCame;", page);
+		var left = page[page.IndexOf("protected override void OnNavigatedFrom", StringComparison.Ordinal)..];
+		Assert.Contains("StopWaitingForCards();", left[..left.IndexOf("base.OnNavigatedFrom(e);", StringComparison.Ordinal)]);
+	}
+}

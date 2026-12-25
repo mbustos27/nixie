@@ -73,6 +73,8 @@ public sealed partial class OutdoorScreen : UserControl
 		Surface.SizeChanged += (_, _) => FitPager();
 		Actions.SizeChanged += (_, _) => FitPager();
 		SlideControls.SizeChanged += (_, _) => FitPager();
+		// Nixie 1.23.6 (the overlap hunt's DI-2): the side scrim reaches the words' right edge
+		FluentFin.Controls.WordsScrimFollow.Follow(SideScrim, Words, Surface, FluentFin.Core.WordsScrim.DriveInReach);
 		ApplySize();
 	}
 

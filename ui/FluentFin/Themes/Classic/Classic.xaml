@@ -12,10 +12,15 @@
     xmlns:themes="using:FluentFin.Themes">
 
     <!--
-        The top bar: 1.2.0's glass bar, which is TopBarChrome's default style (Styles/TopBarChrome.xaml). An empty style over it,
+        The top bar: 1.2.0's glass bar, which is TopBarChrome's default style (Styles/TopBarChrome.xaml). Nothing drawn over it,
         so Classic's bar is that one exactly.
+        1.23.6 (the overlap hunt's CL-1): over a hero the bar is a dark scrim, which suits artwork only. Once the page scrolls its
+        title, season buttons and pictures pass under the tabs, so the bar takes its glass then (ContentWhenScrolled), in the
+        app's theme: by day dark text on the light glass, not the scrim's white text over the page's light ground.
     -->
-    <Style x:Key="TopBarStyle" TargetType="lc:TopBarChrome" />
+    <Style x:Key="TopBarStyle" TargetType="lc:TopBarChrome">
+        <Setter Property="ContentWhenScrolled" Value="True" />
+    </Style>
 
     <!--  a row's title (its content: the title): 1.2.0's ShelfRow title, a level-2 heading  -->
     <DataTemplate x:Key="RowHeaderTemplate">
