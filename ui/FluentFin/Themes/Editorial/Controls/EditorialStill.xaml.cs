@@ -110,6 +110,7 @@ public sealed partial class EditorialStill : UserControl, FluentFin.Controls.IUp
 		var dto = Episode;
 		IsUpNext = FluentFin.Controls.UpNextMark.IsUpNext(this, dto?.Id);
 		NumberText.Text = EditorialCards.StillNumber(dto);
+		NumberFade.Visibility = NumberText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed; // 1.23.6 (ED-4): only under a number
 		TitleText.Text = dto?.Name?.Trim() ?? "";
 		SynopsisText.Text = dto?.Overview?.Trim() ?? "";
 		SynopsisText.Visibility = SynopsisText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

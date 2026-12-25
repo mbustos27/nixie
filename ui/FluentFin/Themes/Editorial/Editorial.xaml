@@ -117,6 +117,12 @@
             <SolidColorBrush x:Key="EditorialSparkBrush" Color="#FFF4EE" />
             <!--  a still's big episode number: the nixie orange, on the still's dark foot  -->
             <SolidColorBrush x:Key="EditorialStillNumberBrush" Color="#FFC2AE" />
+            <!--  1.23.6 (ED-4): the number's own corner of the still's dark foot (EditorialStill.NumberFade); none in high contrast  -->
+            <RadialGradientBrush x:Key="EditorialStillNumberFadeBrush" Center="0,1" GradientOrigin="0,1" RadiusX="1" RadiusY="1">
+                <GradientStop Offset="0" Color="#B3000000" />
+                <GradientStop Offset="0.6" Color="#8C000000" />
+                <GradientStop Offset="1" Color="#00000000" />
+            </RadialGradientBrush>
             <x:Double x:Key="EditorialGlowOpacity">0.85</x:Double>
             <x:Double x:Key="EditorialSoftGlowOpacity">0.45</x:Double>
             <!--  1.4.0 style: a pressed row is the hover fill one step on, never the selected wash  -->
@@ -204,6 +210,12 @@
             <SolidColorBrush x:Key="EditorialArcBrush" Color="#E6385F" />
             <SolidColorBrush x:Key="EditorialSparkBrush" Color="#BC1E47" />
             <SolidColorBrush x:Key="EditorialStillNumberBrush" Color="#FFC2AE" />
+            <!--  1.23.6 (ED-4): the number's own corner of the still's dark foot (EditorialStill.NumberFade); none in high contrast  -->
+            <RadialGradientBrush x:Key="EditorialStillNumberFadeBrush" Center="0,1" GradientOrigin="0,1" RadiusX="1" RadiusY="1">
+                <GradientStop Offset="0" Color="#B3000000" />
+                <GradientStop Offset="0.6" Color="#8C000000" />
+                <GradientStop Offset="1" Color="#00000000" />
+            </RadialGradientBrush>
             <x:Double x:Key="EditorialGlowOpacity">0.35</x:Double>
             <x:Double x:Key="EditorialSoftGlowOpacity">0.2</x:Double>
             <!--  1.4.0 style: a pressed row is the hover fill one step on, never the selected wash  -->
@@ -248,6 +260,7 @@
             <SolidColorBrush x:Key="EditorialArcBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="EditorialSparkBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="EditorialStillNumberBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+            <SolidColorBrush x:Key="EditorialStillNumberFadeBrush" Color="Transparent" />
             <x:Double x:Key="EditorialGlowOpacity">0</x:Double>
             <x:Double x:Key="EditorialSoftGlowOpacity">0</x:Double>
             <!--  1.4.0 style  -->
@@ -613,7 +626,12 @@
             <Setter.Value>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                     <GradientStop Offset="0" Color="#D9160610" />
-                    <GradientStop Offset="0.6" Color="#73160610" />
+                    <!--
+                        1.23.6 (the overlap hunt's ED-5): 65 % here, from 45 %. The bar's 24 px top padding puts the episode's
+                        line about here, and over bright video it was 2.8:1 (5.0 in Classic and Drive-in). Still a scrim that
+                        fades into the video: its top and its end are as they were.
+                    -->
+                    <GradientStop Offset="0.6" Color="#A6160610" />
                     <GradientStop Offset="1" Color="#00160610" />
                 </LinearGradientBrush>
             </Setter.Value>
