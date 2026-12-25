@@ -296,11 +296,13 @@ public sealed class SuggestionNamesTests : IDisposable
 		_films.RemoveAll(f => !_shown.Contains(f.Id!.Value));
 		Assert.Null((await names.CheckAsync([Fine, Over])).Names); // and the titles are read again
 
-		var page = Page(names);
-		await Until(() => page.Suggestions is [{ IsHidden: false }]);
-		Assert.Equal("Server film 1 (2001)", page.Suggestions[0].TitlesText);
+		using var screen = new TestScreen(); // 1.23.6: the page on a window thread of the test's own (the names' answer reloaded its rows from another thread, beside Load)
+		var page = screen.On(() => Page(names));
+		await Until(() => screen.On(() => page.Suggestions is [{ IsHidden: false }]));
+		Assert.Equal("Server film 1 (2001)", screen.On(() => page.Suggestions[0].TitlesText));
 		Assert.True(page.SomeHidden);
-		page.Leave();
+		Assert.Null(screen.Thrown);
+		screen.On(page.Leave);
 	}
 
 	[Fact]
@@ -326,16 +328,18 @@ public sealed class SuggestionNamesTests : IDisposable
 		var names = await Names();
 		Got("", Fine);
 		_answers = false;
-		var page = Page(names);
-		await Until(() => page.SomeHidden);
-		Assert.True(page.Suggestions.Single().IsHidden);
-		page.Leave();
+		using var screen = new TestScreen(); // 1.23.6: the pages on a window thread of the test's own (the names' answer reloaded their rows from another thread)
+		var page = screen.On(() => Page(names));
+		await Until(() => screen.On(() => page.SomeHidden));
+		Assert.True(screen.On(() => page.Suggestions.Single().IsHidden));
+		screen.On(page.Leave);
 
 		_answers = true;
-		var again = Page(names);
-		await Until(() => again.Suggestions is [{ IsHidden: false }]);
+		var again = screen.On(() => Page(names));
+		await Until(() => screen.On(() => again.Suggestions is [{ IsHidden: false }]));
 		Assert.False(again.SomeHidden);
-		again.Leave();
+		Assert.Null(screen.Thrown);
+		screen.On(again.Leave);
 	}
 
 	[Fact]
@@ -425,16 +429,22 @@ public sealed class SuggestionNamesTests : IDisposable
 		_limits = SiloProfileLimits.None;
 		var names = await Names(silo: true);
 		Got("", Over);
-		var page = Page(names);
-		await Until(() => page.Suggestions is [{ IsHidden: false }]);
-		page.Leave();
+		using var screen = new TestScreen(); // 1.23.6: the pages on a window thread of the test's own (the names' answer reloaded their rows from another thread)
+		var page = screen.On(() => Page(names));
+		await Until(() => screen.On(() => page.Suggestions is [{ IsHidden: false }]));
+		screen.On(page.Leave);
 
 		_limits = new("PG", null, false);
 		_films.RemoveAll(f => !_shown.Contains(f.Id!.Value));
-		var next = Page(names);
-		Assert.Empty(next.Suggestions);
-		await Until(() => next.Suggestions is [{ IsHidden: true }]);
-		next.Leave();
+		var next = screen.On(() =>
+		{
+			var made = Page(names);
+			Assert.Empty(made.Suggestions); // looked at before the answer's turn on this thread (once in ten runs the answer had come and been shown by here)
+			return made;
+		});
+		await Until(() => screen.On(() => next.Suggestions is [{ IsHidden: true }]));
+		Assert.Null(screen.Thrown);
+		screen.On(next.Leave);
 	}
 
 	[Fact]

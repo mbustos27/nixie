@@ -96,6 +96,13 @@ internal sealed class TestScreen : SynchronizationContext, IDisposable
 		return done.Task.WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
 	}
 
+	/// <inheritdoc cref="On{T}"/>
+	public void On(Action work) => On(() =>
+	{
+		work();
+		return true;
+	});
+
 	public void Dispose()
 	{
 		_work.CompleteAdding();
