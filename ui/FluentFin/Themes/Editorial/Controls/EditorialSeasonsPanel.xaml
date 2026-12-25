@@ -160,7 +160,25 @@
                 x:Name="Tabs"
                 AutomationProperties.Name="Seasons"
                 Orientation="Vertical">
-                <StackPanel x:Name="Lines" Spacing="2" />
+                <!--
+                    Nixie 1.23.6 (the overlap hunt's ED-2): a long show's lines scroll inside the panel (LinesCap: five and a half
+                    lines beside the words, three and a half under them), opened on the season shown. With no limit a show of 14
+                    seasons made the panel 958 px tall and no episode was on the first screen. The 3 px around the lines is the
+                    focus ring's room inside the scroller (taken back by its margin: the lines are where they were).
+                -->
+                <ScrollViewer
+                    x:Name="LinesScroller"
+                    Margin="-3"
+                    HorizontalScrollBarVisibility="Disabled"
+                    HorizontalScrollMode="Disabled"
+                    IsTabStop="False"
+                    VerticalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Auto">
+                    <StackPanel
+                        x:Name="Lines"
+                        Margin="3"
+                        Spacing="2" />
+                </ScrollViewer>
             </ec:EditorialTabList>
         </StackPanel>
     </Border>
