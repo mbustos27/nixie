@@ -46,7 +46,17 @@ public sealed partial class CinematicTabStrip : UserControl
 		// the page can't move, a drag), so a long show's seasons are in the mouse's reach as a row's cards are
 		(var host, _edge) = EdgeScroller.Wrap(scroller, _panel, "tabs");
 		Content = host;
+		_scroller = scroller;
+		// Nixie 1.23.6 (SEASON-1): a strip that keeps its tab in view does so at a new width too (and once it is first laid out)
+		scroller.SizeChanged += (_, e) =>
+		{
+			if (e.NewSize.Width != e.PreviousSize.Width)
+			{
+				RevealSelectedLater();
+			}
+		};
 		Loaded += (_, _) => _edge.Name(AutomationProperties.GetName(this) is { Length: > 0 } name ? name : "tabs");
+		Loaded += (_, _) => RevealSelectedLater(); // 1.23.6
 		_panel.AddHandler(KeyDownEvent, new KeyEventHandler(Panel_KeyDown), true);
 	}
 
@@ -78,6 +88,33 @@ public sealed partial class CinematicTabStrip : UserControl
 
 	internal IReadOnlyList<CinematicTabButton> Buttons => _buttons;
 
+	private readonly ScrollViewer _scroller;
+
+	/// <summary>
+	/// Nixie 1.23.6 (the overlap hunt's SEASON-1): whether the strip rests with the tab shown on screen (false by default: the
+	/// library's sections and the player's panel are as they were). A show's seasons say yes: on a show of 14 seasons in a 1100 px
+	/// window the strip showed seasons 1 to 6 on season 12's page. Only the strip moves (CurrentInView): the keyboard stays where it
+	/// is, and a strip the keyboard is in is left alone.
+	/// </summary>
+	public bool KeepsSelectedInView { get; set; }
+
+	private void RevealSelectedLater()
+	{
+		if (KeepsSelectedInView)
+		{
+			DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, RevealSelected);
+		}
+	}
+
+	private void RevealSelected()
+	{
+		if (KeepsSelectedInView && IsLoaded && _buttons.FirstOrDefault(b => b.Tab.IsSelected) is { } button)
+		{
+			_panel.UpdateLayout();
+			CurrentInView.Reveal(_scroller, button);
+		}
+	}
+
 	/// <summary>
 	/// Nixie 1.3.1: whether a click gives a tab the keyboard (true, as on the browsing pages). The player's strip says no: a
 	/// click there opens its panel and leaves the keyboard on the video, so the player's keys go on working (docs/SHORTCUTS.md);
@@ -101,6 +138,7 @@ public sealed partial class CinematicTabStrip : UserControl
 				_buttons[i].IsTabStop = i == stop;
 			}
 
+			RevealSelectedLater(); // 1.23.6
 			return;
 		}
 
@@ -141,6 +179,8 @@ public sealed partial class CinematicTabStrip : UserControl
 		{
 			_buttons[Math.Min(focusedAt, _buttons.Count - 1)].Focus(FocusState.Keyboard);
 		}
+
+		RevealSelectedLater(); // 1.23.6
 	}
 
 	/// <summary>

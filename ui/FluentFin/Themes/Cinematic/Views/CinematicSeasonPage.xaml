@@ -98,7 +98,7 @@
                                 x:Name="TabsRow"
                                 Margin="88,0,48,6"
                                 Spacing="18">
-                                <cc:CinematicTabStrip x:Name="SeasonTabs" AutomationProperties.Name="Seasons" TabInvoked="SeasonTabs_TabInvoked" />
+                                <cc:CinematicTabStrip x:Name="SeasonTabs" AutomationProperties.Name="Seasons" KeepsSelectedInView="True" TabInvoked="SeasonTabs_TabInvoked" />
                                 <TextBlock
                                     VerticalAlignment="Center"
                                     Style="{StaticResource CinematicShelfCountTextBlockStyle}"

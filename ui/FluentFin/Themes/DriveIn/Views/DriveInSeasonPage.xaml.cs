@@ -22,6 +22,8 @@ public sealed partial class DriveInSeasonPage : Page
 		FluentFin.Controls.EdgeScroller.HomeEndKeys(SeasonTubes);
 		// Nixie 1.13 (the review of the qol stream, Major 1): a recount makes the tubes anew; the one with the keyboard keeps it
 		FluentFin.Controls.SeasonPillFocus.Keep(this, ViewModel, SeasonTubes);
+		// Nixie 1.23.6 (the overlap hunt's SEASON-1): this season is on screen in the tubes (a long show in a narrow window)
+		FluentFin.Controls.CurrentInView.Keep(this, ViewModel, SeasonTubesScroller, SeasonTubes);
 		SizeChanged += (_, e) => Body.Padding = new Thickness(ItemStage.MarginFor(e.NewSize.Width), 8, ItemStage.MarginFor(e.NewSize.Width), 56);
 		// Nixie 1.5: the seasons either side get their stills asked ahead, as the showtimes ask them
 		FluentFin.Services.StillsAhead.Follow(this, episode => FluentFin.Core.ItemArtwork.ThumbPath(episode, Showtime.ThumbWidth));
