@@ -36,6 +36,7 @@ public sealed partial class EditorialItemHeader : UserControl
 	public EditorialItemHeader()
 	{
 		InitializeComponent();
+		WordsScrimFollow.Follow(SideScrim, Words, Backdrop, FluentFin.Core.WordsScrim.EditorialItemReach); // Nixie 1.23.6 (the overlap hunt's ED-1)
 		UndoToast.Listen(); // the Undo after a whole series or season is marked (the shared hero's)
 		foreach (var toggle in new[] { WatchedButton, FavoriteButton })
 		{

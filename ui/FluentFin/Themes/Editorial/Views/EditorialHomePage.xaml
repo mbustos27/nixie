@@ -246,7 +246,8 @@
                             AutomationProperties.AccessibilityView="Raw"
                             HorizontalAlignment="Right"
                             Stretch="UniformToFill" />
-                        <Border Background="{ThemeResource EditorialHeroScrimBrush}" />
+                        <!--  1.23.6 (ED-1): follows the words' right edge (WordsScrimFollow): in a narrow window they ran past it  -->
+                        <Border x:Name="HeroSideScrim" Background="{ThemeResource EditorialHeroScrimBrush}" />
                         <Border Background="{ThemeResource EditorialHeroBottomScrimBrush}" />
                         <Border
                             BorderBrush="{ThemeResource EditorialArtStrokeBrush}"

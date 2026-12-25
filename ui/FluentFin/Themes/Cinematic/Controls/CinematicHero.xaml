@@ -44,7 +44,11 @@
             Stretch="UniformToFill" />
 
         <Border Background="{ThemeResource CinematicHeroFootScrimBrush}" IsHitTestVisible="False" />
-        <Border Background="{ThemeResource CinematicHeroSideScrimBrush}" IsHitTestVisible="False" />
+        <!--  1.23.6 (CI-1): follows the words' right edge (WordsScrimFollow): in a narrow window they ran past it  -->
+        <Border
+            x:Name="SideScrim"
+            Background="{ThemeResource CinematicHeroSideScrimBrush}"
+            IsHitTestVisible="False" />
         <Border
             Height="200"
             VerticalAlignment="Top"

@@ -57,8 +57,13 @@
                     AutomationProperties.AccessibilityView="Raw"
                     Opacity="0"
                     Stretch="UniformToFill" />
-                <!--  the scrims under the words: dark at the left and at the bottom (text keeps 4.5:1 over a white frame)  -->
+                <!--
+                    the scrims under the words: dark at the left and at the bottom (text keeps 4.5:1 over a white frame)
+                    1.23.6 (DI-2): the side one follows the words' right edge (WordsScrimFollow): they are 560 to 640 px wide
+                    on a screen of any width, and ran past it
+                -->
                 <Border
+                    x:Name="SideScrim"
                     services:PaletteTheme.FollowsDark="True"
                     AutomationProperties.AccessibilityView="Raw"
                     IsHitTestVisible="False">

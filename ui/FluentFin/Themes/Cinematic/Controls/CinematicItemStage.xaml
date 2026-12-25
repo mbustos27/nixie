@@ -39,7 +39,9 @@
             Grid.RowSpan="2"
             Background="{ThemeResource CinematicItemFootScrimBrush}"
             IsHitTestVisible="False" />
+        <!--  1.23.6 (CI-1): follows the words' right edge (WordsScrimFollow): in a narrow window they ran past it  -->
         <Border
+            x:Name="SideScrim"
             Grid.RowSpan="2"
             Background="{ThemeResource CinematicHeroSideScrimBrush}"
             IsHitTestVisible="False" />
