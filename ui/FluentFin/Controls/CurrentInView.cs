@@ -151,17 +151,17 @@ internal static class CurrentInView
 	{
 		var had = strip.Margin;
 		var extent = scroller.ExtentWidth - had.Left - had.Right;
+		if (!(extent > scroller.ViewportWidth))
+		{
+			Room(scroller, strip, 0, 0); // the seasons fit: no room at their ends (wherever the keyboard is: room left over is a gap)
+			return true;
+		}
+
 		// the keyboard in the strip: left alone, but for the keyboard on the current season's own tube when it did not come there by
 		// a click (1.23.7: a season picked with the keyboard, or by Narrator, is the one the strip rests on; after a click nothing
 		// moves under the mouse)
 		if (Focused(scroller) is { } on && !(Holds(item, on) && on is Control { FocusState: not FocusState.Pointer and not FocusState.Unfocused }))
 		{
-			return true;
-		}
-
-		if (!(extent > scroller.ViewportWidth))
-		{
-			Room(scroller, strip, 0, 0); // the seasons fit: no room at their ends
 			return true;
 		}
 

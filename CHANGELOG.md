@@ -15,16 +15,18 @@ Fixes for 1.23.6's known issues: season lists in Editorial and Drive-in.
     any window width.
   - When a show gains a season while its page is open, the season you are on stays in view in the season strip.
 - **Changed by this**
-  - Drive-in: with the first season current, the first number can sit up to 54 px right of the "SEASON" label at some widths.
+  - Drive-in: with the first season current, the first number can sit up to about 55 px right of the "SEASON" label at some widths.
   - Drive-in: a season picked with the keyboard or a screen reader now gets the strip settled around it. After a mouse click
     nothing moves.
 
 **Known issues:**
 - Editorial: in a window 1400 px wide or wider, Up from the first line of the season list stays there (nothing is above it);
   Left and Tab leave it.
+- Drive-in: after a season is picked with the mouse, the strip stays where it is, also when the window is resized, until the
+  keyboard leaves it; a season number at its edge can be cut then.
 - Drive-in: a season in the middle of a long show can still show a cut number at some window widths.
 
-Not checked: 150% scaling, high contrast, the light theme, a real gamepad, a screen reader itself, a real server. There is no
+Not checked: real mouse clicks, 150% scaling, high contrast, the light theme, a real gamepad, a screen reader itself, a real server. There is no
 matching TV release yet.
 
 ## 1.23.6 - 2026-12-25

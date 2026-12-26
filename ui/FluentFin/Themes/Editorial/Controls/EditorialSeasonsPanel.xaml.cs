@@ -162,6 +162,11 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 			return;
 		}
 
+		if (keyboard == index && tabs[index].FocusState == FocusState.Pointer)
+		{
+			return; // a line picked with a click: nothing moves under the mouse (a second click would land on another season)
+		}
+
 		var top = RingRoom + (index * (Line + LineGap));
 		var offset = LinesScroller.VerticalOffset;
 		if (!(top >= offset && top + Line <= offset + LinesScroller.ViewportHeight))
