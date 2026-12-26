@@ -230,13 +230,18 @@ public sealed class Overlap1236Tests
 		var show = code[code.IndexOf("private void ShowSelectedLine()", StringComparison.Ordinal)..code.IndexOf("internal static double OpenOffset(", StringComparison.Ordinal)];
 		// a scroll viewer takes the keys for itself: the lines answer first, only while the list scrolls
 		Assert.Contains("Lines.KeyDown += Lines_KeyDown;", code);
-		Assert.Contains("if (e.Handled || !(LinesScroller.ScrollableHeight > 0))", code[keys..]);
-		Assert.Contains("if (LineFor(e.Key, at, tabs.Count, PageOf(LinesScroller.ViewportHeight)) is not { } to)", code[keys..]);
+		Assert.Contains("if (!(LinesScroller.ScrollableHeight > 0) || LineFor(e.Key, at, tabs.Count, PageOf(LinesScroller.ViewportHeight)) is not { } to)", code[keys..]);
+		// 1.23.7: at its two ends Up and Down leave the list for the page, whether it scrolls or not (before the scrolling test)
+		var wayOut = code.IndexOf("if (WayOut(e.Key, at, tabs.Count) is { } direction)", keys, StringComparison.Ordinal);
+		Assert.InRange(wayOut, keys, code.IndexOf("if (!(LinesScroller.ScrollableHeight > 0) || LineFor(", keys, StringComparison.Ordinal));
+		Assert.Contains("e.Handled = FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this);", code[keys..]);
 		Assert.Contains("e.Handled = to == at || tabs[to].Focus(FocusState.Keyboard);", code[keys..]);
 		Assert.Contains("LinesScroller.ChangeView(null, OpenOffset(index, LinesScroller.ViewportHeight, LinesScroller.ScrollableHeight), null, disableAnimation: true);", show);
-		Assert.DoesNotContain(".Focus(", show);
 		Assert.DoesNotContain("StartBringIntoView", show);
-		Assert.Contains("tabs.Any(t => t.FocusState != FocusState.Unfocused)", show);
+		// 1.23.7: the keyboard on a line no longer stops it always (Follows); the keyboard moves only from another line of the list
+		Assert.Contains("!Follows(index, keyboard, picked)", show);
+		Assert.Contains("if (keyboard >= 0 && keyboard != index)\n\t\t{", show.Replace("\r\n", "\n"));
+		Assert.Equal(2, show.Split(".Focus(").Length); // that one place
 		// the pages say where the panel sits
 		foreach (var page in new[] { "EditorialSeriesPage.xaml.cs", "EditorialSeasonPage.xaml.cs" })
 		{
@@ -282,6 +287,55 @@ public sealed class Overlap1236Tests
 	[InlineData(Windows.System.VirtualKey.End, 14)]
 	public void TheKeysTheListLeavesAlone(Windows.System.VirtualKey key, int at) =>
 		Assert.Null(EditorialSeasonsPanel.LineFor(key, at, count: 14, page: 5));
+
+	/// <summary>
+	/// 1.23.7: the D-pad's Up and Down stayed on the list's first and last line (and in a window under 1400 px, where nothing is
+	/// beside the panel, no direction left the list); the arrow keys stopped there too. From its ends they go out to the page.
+	/// </summary>
+	[Theory]
+	[InlineData(Windows.System.VirtualKey.Up, 0, 14, Microsoft.UI.Xaml.Input.FocusNavigationDirection.Up)]
+	[InlineData(Windows.System.VirtualKey.GamepadDPadUp, 0, 14, Microsoft.UI.Xaml.Input.FocusNavigationDirection.Up)]
+	[InlineData(Windows.System.VirtualKey.GamepadLeftThumbstickUp, 0, 14, Microsoft.UI.Xaml.Input.FocusNavigationDirection.Up)]
+	[InlineData(Windows.System.VirtualKey.Down, 13, 14, Microsoft.UI.Xaml.Input.FocusNavigationDirection.Down)]
+	[InlineData(Windows.System.VirtualKey.GamepadDPadDown, 13, 14, Microsoft.UI.Xaml.Input.FocusNavigationDirection.Down)]
+	[InlineData(Windows.System.VirtualKey.GamepadLeftThumbstickDown, 13, 14, Microsoft.UI.Xaml.Input.FocusNavigationDirection.Down)]
+	[InlineData(Windows.System.VirtualKey.Up, 0, 1, Microsoft.UI.Xaml.Input.FocusNavigationDirection.Up)]       // one season: both ways out
+	[InlineData(Windows.System.VirtualKey.GamepadDPadDown, 0, 1, Microsoft.UI.Xaml.Input.FocusNavigationDirection.Down)]
+	public void UpAndDown_LeaveTheSeasons_FromTheirEnds(Windows.System.VirtualKey key, int at, int count, Microsoft.UI.Xaml.Input.FocusNavigationDirection way) =>
+		Assert.Equal(way, EditorialSeasonsPanel.WayOut(key, at, count));
+
+	[Theory]
+	[InlineData(Windows.System.VirtualKey.Up, 1, 14)]                // inside the list: the lines' own
+	[InlineData(Windows.System.VirtualKey.Down, 12, 14)]
+	[InlineData(Windows.System.VirtualKey.GamepadDPadUp, 13, 14)]    // the wrong end
+	[InlineData(Windows.System.VirtualKey.GamepadDPadDown, 0, 14)]
+	[InlineData(Windows.System.VirtualKey.Home, 0, 14)]              // the list's own keys stay in it
+	[InlineData(Windows.System.VirtualKey.End, 13, 14)]
+	[InlineData(Windows.System.VirtualKey.PageUp, 0, 14)]
+	[InlineData(Windows.System.VirtualKey.PageDown, 13, 14)]
+	[InlineData(Windows.System.VirtualKey.Left, 0, 14)]              // sideways is the page's (WinUI's own search)
+	[InlineData(Windows.System.VirtualKey.GamepadDPadRight, 13, 14)]
+	[InlineData(Windows.System.VirtualKey.Up, -1, 14)]               // the keyboard is not on a line
+	[InlineData(Windows.System.VirtualKey.Down, 14, 14)]
+	[InlineData(Windows.System.VirtualKey.Up, 0, 0)]
+	public void OtherKeysAndLines_StayInTheSeasons(Windows.System.VirtualKey key, int at, int count) =>
+		Assert.Null(EditorialSeasonsPanel.WayOut(key, at, count));
+
+	/// <summary>
+	/// 1.23.7 (the final review's hypothesis, true): with the keyboard on any season line the list never went to the season shown,
+	/// so a season picked off screen from another line (Narrator's Select) stayed off screen. It goes there after a pick; a
+	/// rebuild or another width still leaves a walk along the lines alone.
+	/// </summary>
+	[Theory]
+	[InlineData(11, -1, false, true)]   // the keyboard elsewhere on the page: as before
+	[InlineData(11, -1, true, true)]
+	[InlineData(13, 0, true, true)]     // picked from another line: the fix
+	[InlineData(13, 0, false, false)]   // a walk along the lines, the seasons made again: left alone
+	[InlineData(13, 13, false, true)]   // the keyboard on the season shown
+	[InlineData(-1, -1, true, false)]   // no season shown
+	[InlineData(-1, 3, true, false)]
+	public void TheList_GoesToTheSeasonShown_UnlessTheKeyboardWalksIt(int shown, int keyboard, bool picked, bool goes) =>
+		Assert.Equal(goes, EditorialSeasonsPanel.Follows(shown, keyboard, picked));
 
 	[Fact]
 	public void APageOfLines_IsThoseThatShowWhole()
@@ -344,6 +398,7 @@ public sealed class Overlap1236Tests
 		// Editorial's list
 		var panel = Source("Themes", "Editorial", "Controls", "EditorialSeasonsPanel.xaml.cs");
 		Assert.Contains("var reveal = !same || shown != _shownSeason;", panel);
+		Assert.Contains("_picked |= shown != _shownSeason;", panel); // 1.23.7: only another season takes the list from the keyboard's line
 		Assert.Contains("FitLines(reveal);", panel);
 		Assert.Contains("Loaded += (_, _) => FitLines();", panel); // shown again: it goes there
 		var fit = panel[panel.IndexOf("private void FitLines(bool reveal = true)", StringComparison.Ordinal)..panel.IndexOf("private void ShowSelectedLine()", StringComparison.Ordinal)];

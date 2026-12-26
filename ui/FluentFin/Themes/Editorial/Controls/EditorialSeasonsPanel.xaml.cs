@@ -87,11 +87,14 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 		// mouse jumped back
 		var shown = lines.FirstOrDefault(l => l.IsCurrent)?.Season.Id;
 		var reveal = !same || shown != _shownSeason;
+		// 1.23.7: another season is shown: the list goes to it wherever the keyboard is (ShowSelectedLine)
+		_picked |= shown != _shownSeason;
 		_shownSeason = shown;
 		FitLines(reveal);
 	}
 
 	private Guid? _shownSeason;
+	private bool _picked;
 
 	// ---- Nixie 1.23.6 (the overlap hunt's ED-2): a long show's lines scroll inside the panel
 
@@ -141,27 +144,45 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 	}
 
 	/// <summary>
-	/// The season shown is on screen in the list. Only the list moves (no focus, and not the page); a list the keyboard is in is
-	/// left alone, and so is one whose season shown is whole in view already.
+	/// The season shown is on screen in the list. Only the list moves (not the page); a season shown that is whole in view already
+	/// is left where it is. With the keyboard on another line (<see cref="Follows"/>) the list stays with the keyboard, unless
+	/// another season was just picked from there (Narrator's Select on a line the keyboard is not on, a touch): then the list goes
+	/// to the picked season and takes the keyboard with it. 1.23.7: with the keyboard on any line the list never moved, so a
+	/// season picked off screen stayed off screen.
 	/// </summary>
 	private void ShowSelectedLine()
 	{
+		var picked = _picked;
+		_picked = false;
 		var tabs = Lines.Children.OfType<EditorialTabButton>().ToList();
 		var index = tabs.FindIndex(t => t.IsSelected);
-		if (index < 0 || !IsLoaded || !(LinesScroller.ScrollableHeight > 0) || tabs.Any(t => t.FocusState != FocusState.Unfocused))
+		var keyboard = tabs.FindIndex(t => t.FocusState != FocusState.Unfocused);
+		if (!IsLoaded || !(LinesScroller.ScrollableHeight > 0) || !Follows(index, keyboard, picked))
 		{
 			return;
 		}
 
 		var top = RingRoom + (index * (Line + LineGap));
 		var offset = LinesScroller.VerticalOffset;
-		if (top >= offset && top + Line <= offset + LinesScroller.ViewportHeight)
+		if (!(top >= offset && top + Line <= offset + LinesScroller.ViewportHeight))
 		{
-			return;
+			LinesScroller.ChangeView(null, OpenOffset(index, LinesScroller.ViewportHeight, LinesScroller.ScrollableHeight), null, disableAnimation: true);
 		}
 
-		LinesScroller.ChangeView(null, OpenOffset(index, LinesScroller.ViewportHeight, LinesScroller.ScrollableHeight), null, disableAnimation: true);
+		if (keyboard >= 0 && keyboard != index)
+		{
+			// the keyboard is never left on a line that went out of view: it goes where the list went, as it was (keys or pointer)
+			tabs[index].Focus(tabs[keyboard].FocusState);
+		}
 	}
+
+	/// <summary>
+	/// Whether the list goes to the season shown (line <paramref name="shown"/>) with the keyboard on line
+	/// <paramref name="keyboard"/> (-1: not in the list): always with the keyboard outside the list or on that line; with it on
+	/// another line only when the season shown was just <paramref name="picked"/> (a rebuild or another width leaves a walk
+	/// along the lines alone).
+	/// </summary>
+	internal static bool Follows(int shown, int keyboard, bool picked) => shown >= 0 && (keyboard < 0 || keyboard == shown || picked);
 
 	/// <summary>
 	/// Where the list rests to show line <paramref name="index"/>: about the middle, on a line's top (1.23.6, the release review's
@@ -215,20 +236,51 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 	}
 
 	/// <summary>
+	/// The way out of the list for a key on line <paramref name="at"/> of <paramref name="count"/>: Up (the D-pad's and the
+	/// stick's too) from the first line, Down from the last; null for every other key and line. 1.23.7: the D-pad's Up and Down
+	/// stayed on the first and the last line at every width, and in a narrow window, where nothing is beside the panel, no
+	/// direction left it; the arrow keys stopped there too.
+	/// </summary>
+	internal static Microsoft.UI.Xaml.Input.FocusNavigationDirection? WayOut(Windows.System.VirtualKey key, int at, int count)
+	{
+		if (at < 0 || at >= count)
+		{
+			return null;
+		}
+
+		return key switch
+		{
+			Windows.System.VirtualKey.Up or Windows.System.VirtualKey.GamepadDPadUp or Windows.System.VirtualKey.GamepadLeftThumbstickUp when at == 0 => Microsoft.UI.Xaml.Input.FocusNavigationDirection.Up,
+			Windows.System.VirtualKey.Down or Windows.System.VirtualKey.GamepadDPadDown or Windows.System.VirtualKey.GamepadLeftThumbstickDown when at == count - 1 => Microsoft.UI.Xaml.Input.FocusNavigationDirection.Down,
+			_ => null,
+		};
+	}
+
+	/// <summary>
 	/// The keys walk the lines of a list that scrolls as they did before it scrolled: a scroll viewer takes Up, Down, Home, End,
 	/// Page Up and Page Down for itself (it scrolls, and the keyboard stays where it was, on a line that may have left the screen),
 	/// so the lines answer first (<see cref="LineFor"/>). In a list short enough not to scroll the keys are left as they were.
+	/// At the list's two ends, scrolling or not, Up and Down leave it for what is above and below the panel on the page
+	/// (<see cref="WayOut"/>), as they leave a row of cards.
 	/// </summary>
 	private void Lines_KeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs e)
 	{
-		if (e.Handled || !(LinesScroller.ScrollableHeight > 0))
+		if (e.Handled)
 		{
 			return;
 		}
 
 		var tabs = Lines.Children.OfType<EditorialTabButton>().ToList();
 		var at = tabs.FindIndex(t => t.FocusState != FocusState.Unfocused);
-		if (LineFor(e.Key, at, tabs.Count, PageOf(LinesScroller.ViewportHeight)) is not { } to)
+		if (WayOut(e.Key, at, tabs.Count) is { } direction)
+		{
+			// nothing that way on the page (Up, with the panel beside the words at the page's top): the key is left as it was, and
+			// the list keeps the keyboard, as the page's other top controls do (sideways leaves the panel there)
+			e.Handled = FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this);
+			return;
+		}
+
+		if (!(LinesScroller.ScrollableHeight > 0) || LineFor(e.Key, at, tabs.Count, PageOf(LinesScroller.ViewportHeight)) is not { } to)
 		{
 			return;
 		}

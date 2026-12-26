@@ -248,6 +248,16 @@
                             Stretch="UniformToFill" />
                         <!--  1.23.6 (ED-1): follows the words' right edge (WordsScrimFollow): in a narrow window they ran past it  -->
                         <Border x:Name="HeroSideScrim" Background="{ThemeResource EditorialHeroScrimBrush}" />
+                        <!--
+                            1.23.7: the scrim's part past the words, drawn narrower by EditorialHeroFade so the wordless rest of the
+                            picture is not shaded (in a Canvas: the layout would cut it at the tile's width first)
+                        -->
+                        <Canvas AutomationProperties.AccessibilityView="Raw" IsHitTestVisible="False">
+                            <Border
+                                x:Name="HeroSideFade"
+                                Background="{ThemeResource EditorialHeroScrimBrush}"
+                                Visibility="Collapsed" />
+                        </Canvas>
                         <Border Background="{ThemeResource EditorialHeroBottomScrimBrush}" />
                         <Border
                             BorderBrush="{ThemeResource EditorialArtStrokeBrush}"

@@ -127,6 +127,21 @@ public sealed partial class EditorialShelf : UserControl, IEditorialDetailsHost
 		// room inside the row's clip for a poster's focus ring and glow; the row moves out by as much, so the posters stay aligned
 		Row.Margin = new Thickness(-RingRoom, -RingRoom, -RingRoom, 0);
 		_scroller.Padding = new Thickness(RingRoom, RingRoom, RingRoom, 0);
+		// Nixie 1.23.7 (the overlap hunt's ED-3): a scroll viewer clips its content at its presenter, which the padding moves IN: the
+		// room lay outside the clip, and the first poster's ring was cut at its top and left. The cards draw past the presenter
+		// and are clipped at the scroller's own bounds, the room included. Only what is drawn changes: the row's extent, its
+		// viewport and its offsets (what paging and the arrows at its ends read) are as they were.
+		_scroller.CanContentRenderOutsideBounds = true;
+		_scroller.SizeChanged += (_, _) => ClipRow();
+		ClipRow();
+	}
+
+	private void ClipRow()
+	{
+		if (_scroller is { ActualWidth: > 0, ActualHeight: > 0 } scroller)
+		{
+			scroller.Clip = new RectangleGeometry { Rect = new Windows.Foundation.Rect(0, 0, scroller.ActualWidth, scroller.ActualHeight) };
+		}
 	}
 
 	private void SeeAllButton_Click(object sender, RoutedEventArgs e) => SeeAll?.Invoke(this, EventArgs.Empty);
