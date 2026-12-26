@@ -133,6 +133,9 @@ class Library:
         # provider, or "loose" (any word, as a search plugin may answer; FAKESERVER_SEARCH_MODE)
         import os
         self.search = search_mod.Search(os.environ.get("FAKESERVER_SEARCH_MODE", "stock"))
+        # the optional fixtures the generated library may add (_build): off here, so the curated showcase library, which adds
+        # none of them, still answers GET /__harness/fixture
+        self.long_episode = self.overlap = self.whats_new = None
         self._build()
 
     # ---------------------------------------------------------------- generation
