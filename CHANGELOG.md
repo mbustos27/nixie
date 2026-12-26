@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.23.7 - 2026-12-26
+
+Fixes for 1.23.6's known issues: season lists in Editorial and Drive-in.
+
+- **Editorial**
+  - Up and Down now leave the season list from its first and last line, with a gamepad or the arrow keys, so the episodes can
+    be reached in a narrow window too.
+  - A season picked with a screen reader while the keyboard is on another season is scrolled into view.
+  - The focus ring on the first poster of a row is no longer cut off at its top and left.
+  - In a narrow window Home's top picture is no longer dimmed past the end of its title.
+- **Drive-in**
+  - The first and the last season of a long show no longer leave a season number cut so that it reads as another number, at
+    any window width.
+  - When a show gains a season while its page is open, the season you are on stays in view in the season strip.
+- **Changed by this**
+  - Drive-in: with the first season current, the first number can sit up to 54 px right of the "SEASON" label at some widths.
+  - Drive-in: a season picked with the keyboard or a screen reader now gets the strip settled around it. After a mouse click
+    nothing moves.
+
+**Known issues:**
+- Editorial: in a window 1400 px wide or wider, Up from the first line of the season list stays there (nothing is above it);
+  Left and Tab leave it.
+- Drive-in: a season in the middle of a long show can still show a cut number at some window widths.
+
+Not checked: 150% scaling, high contrast, the light theme, a real gamepad, a screen reader itself, a real server. There is no
+matching TV release yet.
+
 ## 1.23.6 - 2026-12-25
 
 Fixes for words over pictures: titles, tabs and season lists stay readable and in view over a bright picture, in narrow windows
