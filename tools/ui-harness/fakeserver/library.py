@@ -265,6 +265,37 @@ class Library:
             added.append(mid)
         return added
 
+    def change_seasons(self, series_id, add=(), remove=()):
+        """The harness adds seasons to a show and takes them away by number (POST /__harness/seasons {"series": id, "add": [0],
+        "remove": [0]}), as a scan does (Nixie 1.23.7: a refresh that finds one more season). An added season has no episodes
+        (nothing to play or count); season 0 is "Specials", listed first as Jellyfin lists it. The ids added and removed."""
+        series = self.get(series_id)
+        if not series or series["kind"] != "series":
+            return None
+        sid, added, removed = series["Id"], [], []
+        for number in remove:
+            season_id = _id("season", sid, int(number))
+            if season_id in self.items and season_id in self.children.get(sid, []):
+                for did in [d["Id"] for d in self.descendants(season_id)] + [season_id]:
+                    self.items.pop(did, None)
+                    self.children.pop(did, None)
+                self.children[sid].remove(season_id)
+                removed.append(season_id)
+        for number in add:
+            number = int(number)
+            season_id = _id("season", sid, number)
+            if season_id in self.items:
+                continue
+            self.items[season_id] = {"Id": season_id, "kind": "season", "Name": "Season %d" % number if number else "Specials",
+                                     "parent": sid, "view": series["view"], "series": sid, "index": number, "created": _utcnow(),
+                                     "year": series["year"], "premiere": datetime.datetime(series["year"], 9, 1), "overview": "",
+                                     "genres": [], "tags": [], "rating": series["rating"], "people": [], "studios": []}
+            self.children[season_id] = []
+            self.children[sid].append(season_id)
+            added.append(season_id)
+        self.children[sid].sort(key=lambda i: self.items[i]["index"])
+        return added, removed
+
     def remove_titles(self, names):
         """The harness removes films and shows by name (POST /__harness/titles {"remove": ["name"]}): their ids."""
         wanted = {str(n) for n in names}

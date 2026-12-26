@@ -6,6 +6,9 @@
 #   season  SEASON-1, ED-2: on a 14-season show the current season is on screen among the seasons, the keyboard still on Play;
 #           after a resize too; a walk along the seasons with the keyboard is not pulled back; Editorial's first episode is on
 #           the first screen at 1920x1080.
+#   seasonends, seasonadded  Nixie 1.23.7, Drive-in: with the first or the last season picked no season's number is cut to
+#           another at window widths from 1100 to 2560; after a refresh that adds a season (and one that takes it away) the
+#           current season is still whole among the seasons.
 #   letters DI-3: # and A to Z are all on screen at 1100 wide.
 #   seeall  ALL-1: See all opens with the keyboard on its first card (opened by the keyboard and by Invoke), and Back goes Home.
 # Fake server only:
@@ -174,7 +177,7 @@ public static class OfPx {
 
 function Of-Check([string]$What, [bool]$Ok, [string]$Detail = '') { Check "$(G4-Id) ($ofTag, $($script:ofSize)): $What" $Ok $Detail }
 function Of-Part([string]$Name, [scriptblock]$Body) {
-    if ($env:OF_PARTS -and @($env:OF_PARTS -split ',' | ForEach-Object { $_.Trim() }) -notcontains $Name) { return }
+    if ($env:OF_PARTS -and @($env:OF_PARTS -split '[,+]' | ForEach-Object { $_.Trim() }) -notcontains $Name) { return }   # '+' too: run-gate's -JobEnv splits at commas
     Say "overlap1236: part $Name at $($script:ofSize)"
     try { & $Body; Of-Check "part $Name ran to its end" $true }
     catch { Of-Check "part $Name ran to its end" $false "$($_.Exception.Message) @ $($_.InvocationInfo.ScriptLineNumber)" }
@@ -475,9 +478,13 @@ function Of-TubesCut([string]$Page) {
     # one tube: a season of one digit that shows whole (the widest of them: a cut one is narrower)
     $unit = [double](($all | Where-Object { $_.N -lt 10 } | Measure-Object W -Maximum).Maximum)
     if (-not ($unit -gt 0)) { $unit = [double](($all | Measure-Object W -Maximum).Maximum) / 2 }
+    # 1.23.7: when the only one-tube season showing is itself cut, half of the widest season of two (they overlap by 2 px)
+    $two = [double](($all | Where-Object { $_.N -ge 10 } | Measure-Object W -Maximum).Maximum)
+    if ($two -gt 0) { $unit = [Math]::Max($unit, [Math]::Min(($two + 2) / 2, 42)) }
     $bad = @()
     foreach ($it in @($all | Where-Object { $_.N -ge 10 })) {
-        $full = Of-FullSize $it.N $false
+        # 1.23.7: at least two tubes less their overlap (when every two-tube season showing is cut, none gives its whole size)
+        $full = [Math]::Max((Of-FullSize $it.N $false), 2 * $unit - 2)
         if ($it.W -lt $full - 1.5 -and $it.W -gt 0.6 * $unit) { $bad += ("Season {0} shows {1:N0} of its {2:N0} px (one tube is {3:N0})" -f $it.N, $it.W, $full, $unit) }
     }
     Say ("overlap1236 ($ofTag, $($script:ofSize)): ${Page}: the strip {0:N0}+{1:N0}, one tube {2:N0}; seasons {3}" -f $s.X, $s.W, $unit, (($all | ForEach-Object { "{0}:{1:N0}+{2:N0}" -f $_.N, ($_.X - $s.X), $_.W }) -join ' '))
@@ -752,6 +759,103 @@ foreach ($ofS in $ofSizes) {
             $why = if ($script:ofWhy) { "$($script:ofWhy) after $($script:ofReads) reads" } else { '' }
             Of-Check 'a season picked while it is off screen is brought on screen (the current season changed)' ($why -eq '') $why
         }
+    }
+
+    # Nixie 1.23.7 (Drive-in): the first and the last season picked, at window widths from 1100 to 2560. The strip is at its end
+    # then and cannot move on, so 1.23.6 left a season of two tubes cut to another number at the other edge (Season 14 picked at
+    # 1100: Season 10 showed 34 of its 82 px). Once, at the run's first size (the part sets its own widths).
+    Of-Part 'seasonends' {
+        if ($ofTheme -ne 'DriveIn' -or $script:ofSize -ne @($ofSizes)[0]) { return }
+        Of-OpenSeries
+        $widths = @($(if ($env:OF_END_WIDTHS) { $env:OF_END_WIDTHS } else { '1100,1180,1280,1366,1440,1536,1600,1760,1920,2200,2560' }) -split '[,+]' | ForEach-Object { [int]$_.Trim() })
+        $scrolled = 0
+        foreach ($n in 14, 1) {
+            [void](Set-GateSize '1100x900'); Start-Sleep -Milliseconds 1200
+            $tube = Of-SeasonEl $n
+            if (-not $tube) { throw "no Season $n among the seasons" }
+            [void](Invoke-Element $tube); Start-Sleep -Milliseconds 3500
+            foreach ($w in $widths) {
+                $got = Set-GateSize "${w}x900"; Start-Sleep -Milliseconds 1500
+                if ([Math]::Abs([int]$got.W - $w) -gt 40) { Say "overlap1236 ($ofTag): the window would not go to $w px wide (it is $($got.W)): Season $n picked is not checked there"; continue }
+                if (-not (Of-SeasonScroller)) { Say "overlap1236 ($ofTag): at $w px the 14 seasons fit (Season $n picked): no edge cuts one"; continue }
+                $scrolled++
+                $why = Of-WholeInList $n
+                Of-Check "series at $w px, Season $n picked: it is whole among the seasons" ($why -eq '') $why
+                Of-TubesCut "series at $w px, Season $n picked"
+            }
+        }
+        Of-Check 'the first and the last season were checked at widths where the seasons scroll' ($scrolled -ge 2) "$scrolled widths"
+        [void](Set-GateSize $ofS); Start-Sleep -Milliseconds 1200
+    }
+
+    # Nixie 1.23.7 (Drive-in): a refresh that adds a season while the current one stays. The show's page is left for the season's
+    # own, the server gains a season before the others (Specials; clients hear LibraryChanged), and Back shows the kept page and
+    # asks its seasons again: the current season is the same one, a tube further along. 1.23.6 left the strip where it was.
+    Of-Part 'seasonadded' {
+        if ($ofTheme -ne 'DriveIn') { return }
+        Of-OpenSeries
+        if (-not (Of-SeasonScroller)) { Say "overlap1236 ($ofTag, $ofS): the 14 seasons fit here (a season more moves nothing out of view)"; return }
+        $why = Of-WholeInList $ofSeason
+        Of-Check "before the refresh: Season $ofSeason is whole among the seasons" ($why -eq '') $why
+        $link = Wait-Until { Find-Ui -Name "Season $ofSeason details" -Type 'Hyperlink' -OffscreenToo } -Seconds 8 -PollMs 250
+        if (-not $link) { throw "no 'Season $ofSeason details' link" }
+        [void](Invoke-Element $link)
+        if (-not (Wait-Until { [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "Mark Season $ofSeason of ", '') } -Seconds 25 -PollMs 250)) { throw "Season $ofSeason's page did not open" }
+        Start-Sleep -Milliseconds 2500
+        $ofSpecials = { @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) | Where-Object { $_.Cached.Name -match '^Specials(,|$)' })[0] }
+        try {
+            $told = Invoke-Server '/__harness/seasons' 'POST' @{ series = $ofFx.series.id; add = @(0) }
+            Of-Check 'the server gained a season, and the app was told' (@($told.added).Count -eq 1 -and [int]$told.told -ge 1) "added $(@($told.added).Count), told $($told.told)"
+            Start-Sleep -Milliseconds 1500
+            G3-Back
+            if (-not (Wait-Until { Of-OnSeries } -Seconds 20 -PollMs 250)) { throw 'Back did not show the show''s page' }
+            $extra = Wait-Until { & $ofSpecials } -Seconds 20 -PollMs 300
+            Of-Check 'back on the show: the added season is among the seasons (the page asked them again)' ([bool]$extra) ''
+            Start-Sleep -Milliseconds 2500
+            $why = Of-WholeInList $ofSeason
+            Of-Check "a season added before the others: Season $ofSeason, still the current one, is whole among the seasons" ($why -eq '') $why
+            Of-TubesCut 'series, a season added'
+            Say "overlap1236 ($ofTag, $ofS): after the refresh the keyboard is on $(Of-FocusText (Of-Focus))"
+            Shot "$ofTag-$ofS-season-added"
+            # and taken away again (the fixture as it was): the same way, the strip follows once more
+            $link = Wait-Until { Find-Ui -Name "Season $ofSeason details" -Type 'Hyperlink' -OffscreenToo } -Seconds 8 -PollMs 250
+            if ($link) {
+                [void](Invoke-Element $link)
+                if (-not (Wait-Until { [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "Mark Season $ofSeason of ", '') } -Seconds 25 -PollMs 250)) { throw "Season $ofSeason's page did not open again" }
+                Start-Sleep -Milliseconds 2500
+                [void](Invoke-Server '/__harness/seasons' 'POST' @{ series = $ofFx.series.id; remove = @(0) })
+                Start-Sleep -Milliseconds 1500
+                G3-Back
+                if (-not (Wait-Until { Of-OnSeries } -Seconds 20 -PollMs 250)) { throw 'Back did not show the show''s page again' }
+                $gone = Wait-Until { -not (& $ofSpecials) } -Seconds 20 -PollMs 300
+                Of-Check 'the season taken away again: it is gone from the seasons' ([bool]$gone) ''
+                Start-Sleep -Milliseconds 2500
+                $why = Of-WholeInList $ofSeason
+                Of-Check "the season taken away again: Season $ofSeason is whole among the seasons" ($why -eq '') $why
+                Of-TubesCut 'series, the season taken away'
+            }
+            # The page shown all along (no Back, no new page): the server gains the season again, and the show is marked from its own
+            # button, which asks the seasons again. The current season is the same one, so 1.23.6 left the strip where it was and
+            # the current season a tube further along, cut by the strip's edge. Only at the run's last size: the mark changes
+            # what is watched on the whole show, and nothing after this part reads it.
+            if ($script:ofSize -eq @($ofSizes)[-1]) {
+                $why = Of-WholeInList $ofSeason
+                Of-Check "before the mark: Season $ofSeason is whole among the seasons" ($why -eq '') $why
+                [void](Invoke-Server '/__harness/seasons' 'POST' @{ series = $ofFx.series.id; add = @(0) })
+                $mark = [OffscreenUi]::FindButtonLike($script:hwnd, $script:ui.Id, "Mark $($ofFx.series.name) as ", '')
+                if (-not $mark) { throw 'no Mark button on the show''s page' }
+                [void](Invoke-Element $mark)
+                $extra = Wait-Until { & $ofSpecials } -Seconds 20 -PollMs 300
+                Of-Check 'the show marked on its page: the added season is among the seasons (the page asked them again)' ([bool]$extra) ''
+                Start-Sleep -Milliseconds 3000
+                $why = Of-WholeInList $ofSeason
+                Of-Check "a season added while the page is shown: Season $ofSeason, still the current one, is whole among the seasons" ($why -eq '') $why
+                Of-TubesCut 'series, a season added while the page is shown'
+                Say "overlap1236 ($ofTag, $ofS): after the mark the keyboard is on $(Of-FocusText (Of-Focus))"
+                Shot "$ofTag-$ofS-season-added-shown"
+            }
+        }
+        finally { try { [void](Invoke-Server '/__harness/seasons' 'POST' @{ series = $ofFx.series.id; remove = @(0) }) } catch { } }
     }
 
     Of-Part 'letters' {

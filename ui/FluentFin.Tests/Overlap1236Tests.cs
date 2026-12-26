@@ -351,7 +351,18 @@ public sealed class Overlap1236Tests
 
 		// Drive-in's tubes
 		var helper = Source("Controls", "CurrentInView.cs");
-		Assert.Contains("if (index < 0 || (!always && list![index].Dto.Id == shown))", helper);
+		// 1.23.7: by the current season and the seasons it is among (a refresh that adds a season brings the strip to it again)
+		Assert.Contains("var key = StripReveal.Key(list![index].Dto.Id, list.Select(p => p.Dto.Id));", helper);
+		Assert.Contains("if (!always && key == shown)", helper);
+		Assert.Contains("shown = key;", helper);
+		// 1.23.7: the room at the strip's ends is its content's margin (the scroller keeps its size: no new width, no loop)
+		Assert.Contains("var rest = StripReveal.Rest(plain, scroller.ViewportWidth, extent, cells, at);", helper);
+		Assert.Contains("strip.Margin = new Thickness(lead, had.Top, trail, had.Bottom);", helper);
+		Assert.DoesNotContain("scroller.Margin", helper);
+		Assert.DoesNotContain("scroller.Width", helper);
+		// 1.23.7: the keyboard on the current season's own tube, not by a click: the strip still rests on it (a season picked with
+		// the keyboard); the keyboard elsewhere in the strip, or there by a click, leaves the strip alone
+		Assert.Contains("if (Focused(scroller) is { } on && !(Holds(item, on) && on is Control { FocusState: not FocusState.Pointer and not FocusState.Unfocused }))", helper);
 		Assert.Contains("Later(always: false); // the pills are made anew", helper);
 		Assert.Equal(2, helper.Split("Later(always: true);").Length - 1); // a new width, and the page shown
 
