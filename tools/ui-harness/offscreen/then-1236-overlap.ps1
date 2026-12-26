@@ -278,6 +278,32 @@ function Of-PastWords([string]$Title, [string]$Page = 'home') {
     }
 }
 
+# 1.23.7: Editorial's Home tile shades its words, not the wordless rest of its picture. Under 1400 px the tile runs the page's
+# width (40 px margins) and the words end about two thirds across; over a white picture the tile's far right (110 px, at the
+# title's lines: above the tile's foot scrim) keeps its light. Stretched whole (1.23.6) the shade's fade ran to the tile's edge.
+# And where the two parts of the shade meet (the words' right edge) no line shows: no column there differs from both neighbors.
+function Of-EditorialPastWords([string]$Title) {
+    if ($ofWide -ge 1400) { Say "overlap1236 ($ofTag, $($script:ofSize)) home: the tile is beside Up next here (its shade is not stretched)"; return }
+    $els = Of-Elements; $win = Of-Win
+    $head = @($els | Where-Object { $_.Type -eq 'Text' -and $_.Name -eq $Title -and $_.H -ge 24 -and $_.Y -ge 40 } | Sort-Object { - $_.H })[0]
+    if (-not $head) { Of-Check 'home: the title is there to place the picture past the words' $false "no text '$Title'"; return }
+    $to = [int]($win.Width - 40 - 10); $from = $to - 110
+    Of-Drawn 'past-words-home' {
+        param($bmp, $dx, $dy)
+        $top = [int]($head.Y - 20); $tall = [int]($head.H + 20)
+        $mean = [OfPx]::Mean($bmp, $from + $dx, $top + $dy, $to - $from, $tall)
+        Of-Check 'home: the picture past the words is not shaded (a white picture keeps 0.95 of its light at the tile''s far right)' ($mean -ge 0.95) ("mean luminance {0:N3} in x {1} to {2}, y {3} to {4}" -f $mean, $from, $to, $top, ($top + $tall))
+        # the seam: from the title's start to the far right, each 2 px column's light never jumps against both its neighbors
+        $cols = @(); for ($cx = [int]($head.X + 100); $cx -lt $to; $cx += 2) { $cols += [OfPx]::Mean($bmp, $cx + $dx, [int]($head.Y - 64) + $dy, 2, 8) }   # a band over the kicker: no words in it
+        $worst = 0.0; $at = 0
+        for ($i = 1; $i -lt $cols.Count - 1; $i++) {
+            $jump = [Math]::Min([Math]::Abs($cols[$i] - $cols[$i - 1]), [Math]::Abs($cols[$i] - $cols[$i + 1]))
+            if ($jump -gt $worst) { $worst = $jump; $at = [int]($head.X + 100) + (2 * $i) }
+        }
+        Of-Check 'home: the shade has no line where its two parts meet' ($worst -le 0.02) ("the largest jump of a column against both neighbors: {0:N3} at x {1}" -f $worst, $at)
+    }
+}
+
 # The final review: Drive-in's scrim has two owners, the words (where its stops lie) and the palette (their colors, written by
 # place on every load of the screen and on every palette change). Home is a kept page, so film then Back loads the screen again:
 # with stops rebuilt in code, the stop at the words' right edge got a clear stop's color back and the end of the words lost its
@@ -515,6 +541,7 @@ foreach ($ofS in $ofSizes) {
             Start-Sleep -Milliseconds 1500
             if (Find-Ui -Name $ofFx.film.name -Type 'Text') {
                 Of-Words 'home' $ofFx.film.name
+                if ($ofTheme -eq 'Editorial') { Of-EditorialPastWords $ofFx.film.name }
                 if ($ofTheme -eq 'DriveIn') {
                     Of-PastWords $ofFx.film.name
                     # the same again after film then Back (the screen loads again), and once under another palette
@@ -691,22 +718,133 @@ foreach ($ofS in $ofSizes) {
         Of-Check 'the seasons: Shift+Tab from the control after the list comes into the list' ($f -and (Of-OnSeason $f)) (Of-FocusText $f)
     }
 
-    # where the D-pad goes from Editorial's season list, written down and not judged: at 1100 px no direction leaves the list
-    # here, on 1.23.5 as well (its list did not scroll), so it is not this release's; whether a real gamepad is held there is
-    # not known (these are posted keys). Its own part, so it runs on a build whose list does not scroll too.
+    # 1.23.7: Up from the first line and Down from the last leave Editorial's season list for the page, by the D-pad and by the
+    # arrow keys, at both widths (posted keys). On 1.23.6 and 1.23.5 neither left it; at 1100 px, where nothing is beside the
+    # panel, no direction did. Sideways is written down and not judged (nothing is beside the panel under 1400 px).
     Of-Part 'seasonpad' {
         if ($ofTheme -ne 'Editorial') { return }
         Of-OpenSeries
-        $out = @()
-        foreach ($pad in @(@{ N = 'Up (from the first line)'; K = 0xCB; First = 0x24 }, @{ N = 'Left'; K = 0xCD }, @{ N = 'Right'; K = 0xCE }, @{ N = 'Down (from the last line)'; K = 0xCC; First = 0x23 })) {
+        $win = Of-Win
+        foreach ($pad in @(
+                @{ N = "the D-pad's Up from the first line"; K = 0xCB; First = 0x24; Way = 'above' }, @{ N = "the D-pad's Down from the last line"; K = 0xCC; First = 0x23; Way = 'below' },
+                @{ N = 'the Up key from the first line'; K = 0x26; First = 0x24; Way = 'above' }, @{ N = 'the Down key from the last line'; K = 0x28; First = 0x23; Way = 'below' })) {
             [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
-            if ($pad.First) { Key $pad.First; Start-Sleep -Milliseconds 650 }
+            Key $pad.First; Start-Sleep -Milliseconds 650
+            $from = Of-Focus
             Key $pad.K; Start-Sleep -Milliseconds 650
             $f = Of-Focus
-            if ($f -and -not (Of-OnSeason $f)) { $out += $pad.N }
-            Say "overlap1236 ($ofTag, $ofS): the D-pad's $($pad.N) from the seasons goes to $(Of-FocusText $f)"
+            $out = $f -and -not (Of-OnSeason $f)
+            # beside the words (1400 px and wider) the panel is at the page's top and nothing of the page is above it: Up stays
+            # there, as from the page's other top controls (written down, not judged; sideways and Down leave the panel)
+            if ($pad.Way -eq 'above' -and $ofWide -ge 1400) { Say "overlap1236 ($ofTag, $ofS): $($pad.N) goes to $(Of-FocusText $f) (nothing of the page is above the panel here)"; continue }
+            Of-Check "the seasons: $($pad.N) leaves the list" ([bool]$out) "from $(Of-FocusText $from) to $(Of-FocusText $f)"
+            if ($out -and $f.rect) {
+                # against the list where it is now (the page may have moved with the keyboard): its scroller's box
+                $sc = Of-SeasonScroller
+                $ok = $sc -and $(if ($pad.Way -eq 'above') { ($f.rect[1] + $f.rect[3]) -le ($win.Top + $sc.Y + 2) } else { $f.rect[1] -ge ($win.Top + $sc.Y + $sc.H - 2) })
+                Of-Check "the seasons: $($pad.N) goes to what is $($pad.Way) the list" ([bool]$ok) ("{0} at y {1}; the list from y {2} to {3}" -f (Of-FocusText $f), ($f.rect[1] - $win.Top), $(if ($sc) { [int]$sc.Y }), $(if ($sc) { [int]($sc.Y + $sc.H) }))
+                # read until it holds (3 s): the page may still be moving with the keyboard
+                $script:ofWhy = 'no element has the keyboard'
+                [void](Wait-Until {
+                        $el = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::HasKeyboardFocusProperty, $true))) |
+                                Where-Object { try { $_.Current.ControlType -ne [System.Windows.Automation.ControlType]::Window } catch { $false } })[0]
+                        if ($el) { $script:ofWhy = "$(Of-InView $el)" }
+                        $script:ofWhy -eq ''
+                    } -Seconds 3 -PollMs 300)
+                Of-Check "the seasons: where $($pad.N) put the keyboard is on screen" ($script:ofWhy -eq '') $script:ofWhy
+            }
+            # where the D-pad goes on from the page's top control (written down: is the top bar a D-pad away?)
+            if ($out -and $pad.K -eq 0xCB) {
+                $path = @(); foreach ($n in 1..3) { Key 0xCB; Start-Sleep -Milliseconds 500; $path += (Of-FocusText (Of-Focus)) }
+                Say "overlap1236 ($ofTag, $ofS): three more of the D-pad's Up from there: $($path -join ' > ')"
+                foreach ($n in 1..3) { Key 0xCC; Start-Sleep -Milliseconds 400 }
+                continue
+            }
+            # and the same key the other way comes back into the list (no one-way door)
+            if ($out) {
+                $back = switch ($pad.K) { 0xCB { 0xCC } 0xCC { 0xCB } 0x26 { 0x28 } default { 0x26 } }
+                $in = $false
+                foreach ($n in 1..4) { Key $back; Start-Sleep -Milliseconds 500; if (Of-OnSeason (Of-Focus)) { $in = $true; break } }
+                Say "overlap1236 ($ofTag, $ofS): $($pad.N), then the other way: $(if ($in) { 'back in the list' } else { 'not back in the list in 4 keys' }) ($(Of-FocusText (Of-Focus)))"
+            }
         }
-        Say "overlap1236 ($ofTag, $ofS): the D-pad leaves the season list by: $(if ($out.Count) { $out -join ', ' } else { 'no direction' })"
+        # the episodes from the list's last line, by the D-pad alone
+        [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
+        Key 0x23; Start-Sleep -Milliseconds 650
+        $reached = $false; $path = @()
+        foreach ($n in 1..8) {
+            Key 0xCC; Start-Sleep -Milliseconds 550
+            $f = Of-Focus; $path += (Of-FocusText $f)
+            if ($f -and "$($f.name)" -match "^S\d+ E\d+\b") { $reached = $true; break }
+        }
+        Of-Check 'the seasons: the D-pad''s Down from the last line reaches an episode (8 presses at most)' $reached ($path -join ' > ')
+        foreach ($side in @(@{ N = 'Left'; K = 0xCD }, @{ N = 'Right'; K = 0xCE })) {
+            [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
+            Key $side.K; Start-Sleep -Milliseconds 650
+            Say "overlap1236 ($ofTag, $ofS): the D-pad's $($side.N) from the seasons goes to $(Of-FocusText (Of-Focus))"
+        }
+    }
+
+    # 1.23.7 (the final review's hypothesis, true): a season picked while the keyboard is on ANOTHER season line (Narrator's
+    # Select, UI Automation's Invoke: neither moves the keyboard) was not brought on screen: the list stayed with the keyboard.
+    # The list goes to the picked season and the keyboard with it.
+    Of-Part 'seasonpick' {
+        if ($ofTheme -ne 'Editorial') { return }
+        Of-OpenSeries
+        if (-not (Of-SeasonScroller)) { throw 'the Seasons list of a 14-season show does not scroll' }
+        [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
+        Key 0x24; Start-Sleep -Milliseconds 800
+        $f = Of-Focus
+        Of-Check 'the pick: the keyboard is on Season 1 (Home), the last season off screen' (($f -and "$($f.name)" -match '^Season 1(,|$)') -and ((Of-WholeInList 14) -ne '')) "$(Of-FocusText $f); Season 14: $(Of-WholeInList 14)"
+        $last = Of-SeasonEl 14
+        if (-not $last) { throw 'no Season 14 in the list' }
+        [void](Invoke-Element $last); Start-Sleep -Milliseconds 3500
+        $script:ofWhy = ''
+        [void](Wait-Until { $script:ofWhy = Of-WholeInList 14; $script:ofWhy -eq '' } -Seconds 8 -PollMs 500)
+        $sc = Of-SeasonScroller
+        Of-Check 'the pick: a season picked off screen with the keyboard on another line is brought on screen' ($script:ofWhy -eq '') ("{0}; the list at {1}" -f $script:ofWhy, $(if ($sc) { '{0:N1}%' -f (Of-ScrollerAt $sc) } else { 'no scroller' }))
+        $f = Of-Focus
+        Of-Check 'the pick: the keyboard went with it (on Season 14, not on a line out of view)' ($f -and "$($f.name)" -match '^Season 14(,|$)') (Of-FocusText $f)
+        Shot "$ofTag-$ofS-seasons-picked"
+        # the fixture as it was
+        $back = Of-SeasonEl $ofSeason
+        if ($back) { [void](Invoke-Element $back); Start-Sleep -Milliseconds 2500 }
+    }
+
+    # 1.23.7 (the overlap hunt's ED-3): the keyboard's ring on the first poster of an Editorial row is whole. Its outer line is
+    # 2 px of near-white, 2 to 4 px outside the art, over the dark ground: it was cut at the art's top and left (the row's clip).
+    Of-Part 'ring' {
+        if ($ofTheme -ne 'Editorial') { return }
+        Open-Nav 'Home'; [void](G3-Wait { G3-OnHome } 25); Start-Sleep -Seconds 3
+        $win = Of-Win
+        # the first poster of the first shelf: the leftmost of the highest line of tall list items under the hero
+        $cards = @(Of-Elements | Where-Object { $_.Type -eq 'ListItem' -and $_.H -ge 150 -and $_.W -ge 100 -and $_.W -le 180 -and $_.Y -ge 200 })
+        $card = @($cards | Sort-Object { [int]($_.Y / 8) }, X)[0]
+        if (-not $card) { throw 'no poster on Home' }
+        [void][OffscreenUi]::SetFocus($card.E); Start-Sleep -Milliseconds 600
+        Key 0x27; Start-Sleep -Milliseconds 500; Key 0x25; Start-Sleep -Milliseconds 900   # by the keyboard: Right, and Left back to it
+        $f = Of-Focus
+        if (-not ($f -and $f.rect -and $f.type -eq 'ListItem')) { throw "the keyboard is not on a poster: $(Of-FocusText $f)" }
+        # measured from the poster as it lay before the keyboard came (the keyboard's poster may be drawn lifted, 4 % larger)
+        $x = [int]$card.X; $y = [int]$card.Y; $w = [int]$card.W; $artH = [int]($w * 1.5)
+        Of-Check 'the ring: the keyboard is on the first poster of its row' ("$($f.name)" -eq "$($card.Name)") ("{0}; the first: '{1}'" -f (Of-FocusText $f), $card.Name)
+        Of-Drawn 'ring' {
+            param($bmp, $dx, $dy)
+            # each side's outer line (near-white, 2 px, over the dark ground): the brightest 2 px line among those 3 to 8 px
+            # outside the art, away from the corners. A side cut at the art's edge has only the ground there.
+            $sides = [ordered]@{ left = 0.0; top = 0.0; right = 0.0; bottom = 0.0 }
+            foreach ($o in 3..7) {
+                $sides.left = [Math]::Max($sides.left, [OfPx]::Mean($bmp, $x - $o - 1 + $dx, $y + 24 + $dy, 2, $artH - 48))
+                $sides.top = [Math]::Max($sides.top, [OfPx]::Mean($bmp, $x + 24 + $dx, $y - $o - 1 + $dy, $w - 48, 2))
+                $sides.right = [Math]::Max($sides.right, [OfPx]::Mean($bmp, $x + $w + $o - 1 + $dx, $y + 24 + $dy, 2, $artH - 48))
+                $sides.bottom = [Math]::Max($sides.bottom, [OfPx]::Mean($bmp, $x + 24 + $dx, $y + $artH + $o - 1 + $dy, $w - 48, 2))
+            }
+            $said = ($sides.Keys | ForEach-Object { "{0} {1:N2}" -f $_, $sides[$_] }) -join ', '
+            Of-Check 'the ring: its right and bottom sides are drawn (the measure finds the ring)' ($sides.right -ge 0.5 -and $sides.bottom -ge 0.5) $said
+            Of-Check 'the ring: its left side is drawn, not cut at the art''s edge' ($sides.left -ge 0.5) $said
+            Of-Check 'the ring: its top side is drawn, not cut at the art''s edge' ($sides.top -ge 0.5) $said
+            [OfPx]::Crop($bmp, $x - 14 + $dx, $y - 14 + $dy, $w + 28, $artH + 28, (Join-Path $ofDir ("{0}-{1}-ring-crop.png" -f $ofTag, $script:ofSize)))
+        }
     }
 
     # the release review's m5: the seasons come back to the current one only when it, or the width, changes. A browse along
