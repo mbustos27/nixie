@@ -1186,6 +1186,22 @@ class OverlapTests(unittest.TestCase):
         # the first two of Continue watching: the long film, then the long show's episode
         self.assertEqual([i["Id"] for i in more.resume(2)["Items"]], [fx["film"]["id"], fx["episode"]["id"]])
 
+    def test_a_show_gains_a_season_and_loses_it_again(self):
+        lib = self._lib(True)
+        sid = lib.showcase()["overlap"]["series"]["id"]
+        before = [s["Id"] for s in lib.seasons(sid)["Items"]]
+        self.assertEqual(len(before), 14)
+        added, removed = lib.change_seasons(sid, add=[0, 15])
+        self.assertEqual((len(added), removed), (2, []))
+        now = lib.seasons(sid)["Items"]
+        self.assertEqual([s["Name"] for s in now][:2] + [now[-1]["Name"]], ["Specials", "Season 1", "Season 15"])
+        self.assertEqual([s["Id"] for s in now][1:-1], before)   # the others as they were, in order
+        self.assertEqual(lib.change_seasons(sid, add=[0]), ([], []))   # there already
+        added, removed = lib.change_seasons(sid, remove=[0, 15, 99])
+        self.assertEqual((added, len(removed)), ([], 2))
+        self.assertEqual([s["Id"] for s in lib.seasons(sid)["Items"]], before)
+        self.assertIsNone(lib.change_seasons("nothing"))
+
     def test_the_detail_pictures_say_their_kind_and_tone(self):
         for hue, tone in (("Backdrop", "light"), ("Primary", "dark"), ("Still", "light"), ("Chapter", "dark")):
             png = imagegen.render_detail(hue, tone, 101, 37)

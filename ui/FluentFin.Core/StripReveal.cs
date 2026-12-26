@@ -41,18 +41,58 @@ public static class StripReveal
 	/// cell (<see cref="CutShare"/>), which nobody reads as a number. Item <paramref name="current"/> stays whole in view; an
 	/// offset that has no such place nearby is returned as it came.
 	/// </summary>
-	public static double Settle(double offset, double viewport, double extent, IReadOnlyList<(double Left, double Width)> items, int current)
+	public static double Settle(double offset, double viewport, double extent, IReadOnlyList<(double Left, double Width)> items, int current) =>
+		Place(offset, viewport, extent, items, current, room: 0) ?? offset;
+
+	/// <summary>Where a strip rests: its offset, and the room it needs before its first item and after its last one.</summary>
+	public readonly record struct Resting(double Offset, double Lead, double Trail);
+
+	/// <summary>
+	/// 1.23.7: <see cref="Settle"/> for a strip that may get room at its ends. With the last season current the strip is at its
+	/// end and cannot move on, so a season cut to another number at the other edge stayed cut (season 14 current in a 386 px
+	/// strip: season 10 showed 34 of its 82 px); the same at the start with the first season current. Where no place inside
+	/// the strip will do, the nearest one up to an item past either end is taken: <see cref="Resting.Lead"/> is the room that
+	/// needs before the first item, <see cref="Resting.Trail"/> after the last, and <see cref="Resting.Offset"/> the offset in
+	/// the strip with that room in it. <paramref name="offset"/> and <paramref name="extent"/> are those of the items alone.
+	/// </summary>
+	public static Resting Rest(double offset, double viewport, double extent, IReadOnlyList<(double Left, double Width)> items, int current)
+	{
+		if (Place(offset, viewport, extent, items, current, room: 0) is { } inside)
+		{
+			return new(inside, 0, 0);
+		}
+
+		if (!(viewport > 0) || items.Count == 0 || !(extent > viewport))
+		{
+			return new(offset, 0, 0);
+		}
+
+		var room = Math.Ceiling(items.Max(i => i.Width) + items.Min(i => i.Width));
+		if (Place(offset, viewport, extent, items, current, room) is not { } at)
+		{
+			return new(offset, 0, 0);
+		}
+
+		var lead = Math.Max(0, -at);
+		return new(at + lead, lead, Math.Max(0, at - (extent - viewport)));
+	}
+
+	/// <summary>
+	/// The place nearest <paramref name="offset"/> where item <paramref name="current"/> is whole and neither edge misleads, from
+	/// <paramref name="room"/> before the strip's start to as much past its end; null when there is none nearby, or nothing to do.
+	/// </summary>
+	private static double? Place(double offset, double viewport, double extent, IReadOnlyList<(double Left, double Width)> items, int current, double room)
 	{
 		if (!(viewport > 0) || items.Count == 0 || current < 0 || current >= items.Count)
 		{
-			return offset;
+			return null;
 		}
 
 		var hidden = Math.Max(0, extent - viewport);
 		var cell = items.Min(i => i.Width);
 		if (!(cell > 0) || !(hidden > 0))
 		{
-			return offset;
+			return null;
 		}
 
 		bool Misleads(double edge, bool right)
@@ -75,7 +115,7 @@ public static class StripReveal
 		}
 
 		bool Rests(double at) =>
-			at >= 0 && at <= hidden && IsInView(items[current].Left, items[current].Width, at, viewport) && !Misleads(at, right: false) && !Misleads(at + viewport, right: true);
+			at >= -room && at <= hidden + room && IsInView(items[current].Left, items[current].Width, at, viewport) && !Misleads(at, right: false) && !Misleads(at + viewport, right: true);
 
 		if (Rests(offset))
 		{
@@ -87,7 +127,7 @@ public static class StripReveal
 		{
 			foreach (var at in new[] { offset + by, offset - by })
 			{
-				var held = Math.Clamp(at, 0, hidden);
+				var held = Math.Clamp(at, -room, hidden + room);
 				if (Rests(held))
 				{
 					return held;
@@ -95,8 +135,16 @@ public static class StripReveal
 			}
 		}
 
-		return offset;
+		return null;
 	}
+
+	/// <summary>
+	/// 1.23.7: what a strip was last brought to: the current season and the seasons it is among, in order. The seasons are made
+	/// anew at every change of an episode (the same key: a strip browsed with the mouse stays where it is, 1.23.6's m5); a
+	/// refresh that adds or removes a season gives another key, and the strip goes to the current season again (its place in
+	/// the strip moved, and the room at the strip's ends is for the old seasons).
+	/// </summary>
+	public static string Key(Guid? current, IEnumerable<Guid?> items) => $"{current:N}|{string.Join(',', items.Select(i => $"{i:N}"))}";
 
 	/// <summary>The most of one cell that may show of an item cut at the viewport's edge without its reading as a whole cell.</summary>
 	public const double CutShare = 0.6;
