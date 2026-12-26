@@ -50,6 +50,7 @@ public sealed partial class EditorialHomePage : Page
 	{
 		InitializeComponent();
 		WordsScrimFollow.Follow(HeroSideScrim, HeroWords, HeroTile, FluentFin.Core.WordsScrim.EditorialHeroReach); // Nixie 1.23.6 (the overlap hunt's ED-1)
+		FluentFin.Themes.Editorial.Controls.EditorialHeroFade.Follow(HeroSideScrim, HeroSideFade, HeroWords, HeroTile); // 1.23.7: past the words the picture is not shaded
 		PlayAhead.SetPlays(HeroPlayButton, true); PlayAhead.Watch(this); // play start (124): the backend starts ahead when the pointer or the keyboard comes to a Play control
 		_noticeSlot = new HomeNoticeSlot(NoticePanel, UndoButton, NoticeCloseButton, Undo, HideNoticesButton, () => ViewModel.HideRemovedNotices()); // 1.13 (clear): its kind off
 		// Nixie 1.7.5: kept whole by the frame for Back (its rows, its scroll, the card left from, at once); a new visit makes it anew
