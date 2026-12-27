@@ -175,7 +175,8 @@ public sealed class Overlap1236Tests
 		// Drive-in's tubes on both pages, Cinematic's season tabs on both pages; the library's sections and the player's tabs not
 		foreach (var page in new[] { "DriveInSeriesPage.xaml.cs", "DriveInSeasonPage.xaml.cs" })
 		{
-			Assert.Contains("FluentFin.Controls.CurrentInView.Keep(this, ViewModel, SeasonTubesScroller, SeasonTubes);", Source("Themes", "DriveIn", "Views", page));
+			// 1.23.8: with the area a pointer is over when it is over the seasons (a mouse pick settles once the mouse has left it)
+			Assert.Contains("FluentFin.Controls.CurrentInView.Keep(this, ViewModel, SeasonTubesScroller, SeasonTubes, SeasonTubesHost);", Source("Themes", "DriveIn", "Views", page));
 		}
 
 		foreach (var page in new[] { "CinematicSeriesPage.xaml", "CinematicSeasonPage.xaml" })

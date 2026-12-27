@@ -234,12 +234,12 @@ public sealed class Overlap1236Tests
 		// 1.23.7: at its two ends Up and Down leave the list for the page, whether it scrolls or not (before the scrolling test)
 		var wayOut = code.IndexOf("if (WayOut(e.Key, at, tabs.Count) is { } direction)", keys, StringComparison.Ordinal);
 		Assert.InRange(wayOut, keys, code.IndexOf("if (!(LinesScroller.ScrollableHeight > 0) || LineFor(", keys, StringComparison.Ordinal));
-		Assert.Contains("e.Handled = FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this);", code[keys..]);
+		Assert.Contains("e.Handled = FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this)", code[keys..]);
 		Assert.Contains("e.Handled = to == at || tabs[to].Focus(FocusState.Keyboard);", code[keys..]);
 		Assert.Contains("LinesScroller.ChangeView(null, OpenOffset(index, LinesScroller.ViewportHeight, LinesScroller.ScrollableHeight), null, disableAnimation: true);", show);
 		Assert.DoesNotContain("StartBringIntoView", show);
 		// 1.23.7: the keyboard on a line no longer stops it always (Follows); the keyboard moves only from another line of the list
-		Assert.Contains("!Follows(index, keyboard, picked)", show);
+		Assert.Contains("!Follows(index, keyboard, picked, there)", show); // 1.23.8: and where the pick was made
 		Assert.Contains("if (keyboard >= 0 && keyboard != index)\n\t\t{", show.Replace("\r\n", "\n"));
 		Assert.Equal(2, show.Split(".Focus(").Length); // that one place
 		// the pages say where the panel sits
@@ -337,6 +337,46 @@ public sealed class Overlap1236Tests
 	public void TheList_GoesToTheSeasonShown_UnlessTheKeyboardWalksIt(int shown, int keyboard, bool picked, bool goes) =>
 		Assert.Equal(goes, EditorialSeasonsPanel.Follows(shown, keyboard, picked));
 
+	/// <summary>
+	/// 1.23.8 (the 1.23.7 review's item 4): Enter on a season line and Down at once. The keyboard had walked on by the time the
+	/// list went to the picked season, and was pulled back to it. A season picked on the line the keyboard was on leaves a walk
+	/// that follows alone; one picked from another line (a screen reader's Select) still takes the list and the keyboard.
+	/// The running app: then-1236-overlap.ps1, part seasonwalk.
+	/// </summary>
+	[Theory]
+	[InlineData(0, 3, true, true, false)]     // Enter on Season 1, then three Downs: the walk is left alone (the fix)
+	[InlineData(0, 3, true, false, true)]     // picked from another line: the list goes there, as in 1.23.7
+	[InlineData(0, 0, true, true, true)]      // picked on its line, the keyboard still there: shown (once the mouse is gone, for a click)
+	[InlineData(0, -1, true, true, true)]     // picked on its line, the keyboard gone from the list since
+	[InlineData(0, 3, false, true, false)]    // no pick: a walk, whatever the last pick was
+	[InlineData(-1, 3, true, true, false)]    // no season shown
+	public void ASeasonPickedOnTheKeyboardsOwnLine_LeavesAWalkThatFollowsAlone(int shown, int keyboard, bool picked, bool pickedThere, bool goes) =>
+		Assert.Equal(goes, EditorialSeasonsPanel.Follows(shown, keyboard, picked, pickedThere));
+
+	/// <summary>
+	/// 1.23.8: the panel says where each pick was made, puts off only the pass right after a click, and Up from its first line
+	/// goes on to the top bar when the page has nothing above (a window 1400 px wide or wider). The running app:
+	/// then-1236-overlap.ps1, parts seasonmouse (the gate's overlap1238), seasonwalk and seasonpad.
+	/// </summary>
+	[Fact]
+	public void TheSeasonsPanel_PutsOffOnlyThePassAfterAClick_AndKnowsWhereAPickWasMade()
+	{
+		var code = Source("Themes", "Editorial", "Controls", "EditorialSeasonsPanel.xaml.cs");
+		var show = code[code.IndexOf("private void ShowSelectedLine()", StringComparison.Ordinal)..code.IndexOf("internal static bool Follows(", StringComparison.Ordinal)];
+		// the mouse's focus on the picked line stops the list only at the pass right after the pick (picked), through PointerRest
+		Assert.Contains("if (_rest.Hold(picked && keyboard == index && tabs[index].FocusState == FocusState.Pointer))", show);
+		Assert.DoesNotContain("if (keyboard == index && tabs[index].FocusState == FocusState.Pointer)", show);
+		Assert.Contains("_rest = new FluentFin.Controls.PointerRest(LinesScroller, ShowSelectedLine);", code);
+		// where the pick was made: on the line with the keyboard, or not
+		Assert.Contains("_pickedOnItsLine = ((EditorialTabButton)sender).FocusState != FocusState.Unfocused ? line.Season.Id : null;", code);
+		Assert.Contains("_pickedThere = shown is not null && shown == _pickedOnItsLine;", code);
+		Assert.Contains("!Follows(index, keyboard, picked, there)", show);
+		// Up from the first line: the page first, then the whole window (the top bar)
+		var keys = code[code.IndexOf("private void Lines_KeyDown(", StringComparison.Ordinal)..];
+		Assert.Contains("|| (direction == Microsoft.UI.Xaml.Input.FocusNavigationDirection.Up && FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this, beyondPage: true));", keys);
+		Assert.Contains("SearchRoot = beyondPage ? root : PageOf(from) ?? root", Source("Controls", "CardGrid.cs"));
+	}
+
 	[Fact]
 	public void APageOfLines_IsThoseThatShowWhole()
 	{
@@ -398,7 +438,7 @@ public sealed class Overlap1236Tests
 		// Editorial's list
 		var panel = Source("Themes", "Editorial", "Controls", "EditorialSeasonsPanel.xaml.cs");
 		Assert.Contains("var reveal = !same || shown != _shownSeason;", panel);
-		Assert.Contains("_picked |= shown != _shownSeason;", panel); // 1.23.7: only another season takes the list from the keyboard's line
+		Assert.Contains("if (shown != _shownSeason)\n\t\t{\n\t\t\t_picked = true;", panel); // 1.23.7: only another season takes the list from the keyboard's line
 		Assert.Contains("FitLines(reveal);", panel);
 		Assert.Contains("Loaded += (_, _) => FitLines();", panel); // shown again: it goes there
 		var fit = panel[panel.IndexOf("private void FitLines(bool reveal = true)", StringComparison.Ordinal)..panel.IndexOf("private void ShowSelectedLine()", StringComparison.Ordinal)];
@@ -411,13 +451,15 @@ public sealed class Overlap1236Tests
 		Assert.Contains("if (!always && key == shown)", helper);
 		Assert.Contains("shown = key;", helper);
 		// 1.23.7: the room at the strip's ends is its content's margin (the scroller keeps its size: no new width, no loop)
-		Assert.Contains("var rest = StripReveal.Rest(plain, scroller.ViewportWidth, extent, cells, at);", helper);
+		Assert.Contains("var rest = StripReveal.Rest(plain, viewport, extent, cells, at);", helper);
 		Assert.Contains("strip.Margin = new Thickness(lead, had.Top, trail, had.Bottom);", helper);
+		// 1.23.8: what the strip shows less of itself at its far end is the scroller's padding, never its size
+		Assert.Contains("scroller.Padding = new Thickness(had.Left, had.Top, trim, had.Bottom);", helper);
+		Assert.Contains("var viewport = scroller.ViewportWidth + scroller.Padding.Right;", helper);
 		Assert.DoesNotContain("scroller.Margin", helper);
 		Assert.DoesNotContain("scroller.Width", helper);
-		// 1.23.7: the keyboard on the current season's own tube, not by a click: the strip still rests on it (a season picked with
-		// the keyboard); the keyboard elsewhere in the strip, or there by a click, leaves the strip alone
-		Assert.Contains("if (Focused(scroller) is { } on && !(Holds(item, on) && on is Control { FocusState: not FocusState.Pointer and not FocusState.Unfocused }))", helper);
+		// 1.23.7's rule for the keyboard on the current season's own tube, and 1.23.8's for a season picked with the mouse, are
+		// held by the running app (then-1236-overlap.ps1, parts seasonkeypick and seasonmouse), not by the source's text
 		Assert.Contains("Later(always: false); // the pills are made anew", helper);
 		Assert.Equal(2, helper.Split("Later(always: true);").Length - 1); // a new width, and the page shown
 

@@ -44,8 +44,11 @@ public static class StripReveal
 	public static double Settle(double offset, double viewport, double extent, IReadOnlyList<(double Left, double Width)> items, int current) =>
 		Place(offset, viewport, extent, items, current, room: 0) ?? offset;
 
-	/// <summary>Where a strip rests: its offset, and the room it needs before its first item and after its last one.</summary>
-	public readonly record struct Resting(double Offset, double Lead, double Trail);
+	/// <summary>
+	/// Where a strip rests: its offset, the room it needs before its first item and after its last one, and (1.23.8) how much
+	/// less of itself it shows at its far end (<see cref="Rest"/>).
+	/// </summary>
+	public readonly record struct Resting(double Offset, double Lead, double Trail, double Trim = 0);
 
 	/// <summary>
 	/// 1.23.7: <see cref="Settle"/> for a strip that may get room at its ends. With the last season current the strip is at its
@@ -54,6 +57,10 @@ public static class StripReveal
 	/// the strip will do, the nearest one up to an item past either end is taken: <see cref="Resting.Lead"/> is the room that
 	/// needs before the first item, <see cref="Resting.Trail"/> after the last, and <see cref="Resting.Offset"/> the offset in
 	/// the strip with that room in it. <paramref name="offset"/> and <paramref name="extent"/> are those of the items alone.
+	/// 1.23.8: a season in the middle of a long show has neither end to give room at, and for about three in ten widths of a
+	/// strip of two-tube seasons no offset leaves both edges clean (the seasons are a fixed step apart: where the left edge is
+	/// clean the right one cuts a number). There the strip shows a little less of itself at its far end
+	/// (<see cref="Resting.Trim"/>: the least that gives a place, a season's width at most), which moves the right edge alone.
 	/// </summary>
 	public static Resting Rest(double offset, double viewport, double extent, IReadOnlyList<(double Left, double Width)> items, int current)
 	{
@@ -68,14 +75,91 @@ public static class StripReveal
 		}
 
 		var room = Math.Ceiling(items.Max(i => i.Width) + items.Min(i => i.Width));
-		if (Place(offset, viewport, extent, items, current, room) is not { } at)
+		if (Place(offset, viewport, extent, items, current, room) is { } at)
+		{
+			var lead = Math.Max(0, -at);
+			return new(at + lead, lead, Math.Max(0, at - (extent - viewport)));
+		}
+
+		if (current < 0 || current >= items.Count)
 		{
 			return new(offset, 0, 0);
 		}
 
-		var lead = Math.Max(0, -at);
-		return new(at + lead, lead, Math.Max(0, at - (extent - viewport)));
+		// no narrower than the current item and a cell beside it (the item stays whole, with something of its neighbor)
+		var most = Math.Min(Math.Ceiling(items.Max(i => i.Width)), viewport - items[current].Width - items.Min(i => i.Width));
+		for (var trim = 1d; trim <= most; trim++)
+		{
+			if (Place(offset, viewport - trim, extent, items, current, room: 0) is { } narrower)
+			{
+				return new(narrower, 0, 0, trim);
+			}
+		}
+
+		return new(offset, 0, 0);
 	}
+
+	/// <summary>
+	/// 1.23.8: the strip kept where it was at a pointer's press, until the pointer has left it. A pick changes the words beside
+	/// the strip (the season's summary), and with them the strip's width: a strip at its end was moved along by the scroller (a
+	/// click on Season 14 at 1100 px moved the tubes 74 px, and a second click at the same place picked Season 13).
+	/// <paramref name="place"/> is where the first item's left edge was in the viewport at the press (the room before it less
+	/// the offset); the result is the offset and the room at the strip's ends that put it there again in a viewport now
+	/// <paramref name="viewport"/> wide: room after the last item where the strip would have to scroll past its end, before
+	/// the first where it would have to scroll before its start. <paramref name="extent"/> is that of the items alone.
+	/// </summary>
+	public static Resting Pin(double place, double lead, double trail, double extent, double viewport)
+	{
+		if (!double.IsFinite(place))
+		{
+			return new(0, lead, trail);
+		}
+
+		if (!(viewport > 0) || !(extent > 0))
+		{
+			return new(Math.Max(0, lead - place), lead, trail); // not laid out: the offset it had, nothing more
+		}
+
+		var offset = lead - place;
+		if (offset < 0)
+		{
+			lead -= offset; // the first item starts further in than the room before it: that much more room, at offset 0
+			offset = 0;
+		}
+
+		var most = lead + extent + trail - viewport; // how far the strip scrolls as it is (under 0: it fits, with space to spare)
+		if (offset > most)
+		{
+			trail += offset - most;
+		}
+
+		return new(offset, lead, trail);
+	}
+
+	/// <summary>What a strip (or a list) of seasons does at the pass right after one of them was picked.</summary>
+	public enum AfterPick
+	{
+		/// <summary>It goes to the picked season now.</summary>
+		Settle,
+
+		/// <summary>The mouse that picked is still over it: nothing moves under the mouse; it settles when the mouse leaves.</summary>
+		WhenThePointerLeaves,
+
+		/// <summary>A press with no pointer over it afterwards (a finger): it settles <see cref="PickMoment"/> later, past a second tap.</summary>
+		AfterAMoment,
+	}
+
+	/// <summary>How long a strip waits after a tap before it settles: longer than the time a double tap or double click takes.</summary>
+	public static readonly TimeSpan PickMoment = TimeSpan.FromMilliseconds(700);
+
+	/// <summary>
+	/// 1.23.8: what the pass right after a pick does. 1.23.7 moved nothing for as long as the picked season kept the pointer's
+	/// focus, so a strip left with a number cut at its edge stayed that way, at every later window width too. Only the pass
+	/// right after the pick waits: for the pointer to leave (<paramref name="pointerOver"/>), or a moment after a tap; a season
+	/// picked with the keyboard or a screen reader (<paramref name="pickedByPointer"/> false) settles at once, as before.
+	/// </summary>
+	public static AfterPick AfterAPick(bool pickedByPointer, bool pointerOver) =>
+		!pickedByPointer ? AfterPick.Settle : pointerOver ? AfterPick.WhenThePointerLeaves : AfterPick.AfterAMoment;
 
 	/// <summary>
 	/// The place nearest <paramref name="offset"/> where item <paramref name="current"/> is whole and neither edge misleads, from

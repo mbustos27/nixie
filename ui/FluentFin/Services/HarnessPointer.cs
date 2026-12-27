@@ -288,6 +288,7 @@ public static class HarnessPointer
 			if (kind == Kind.Move)
 			{
 				EdgeScroller.HarnessHover(hit);
+				PointerRest.HarnessHover(hit); // 1.23.8: over the seasons it is over, gone from the others (a pick's settle waits for that)
 				PlayAhead.HarnessHover(hit); // play start (124): a Play control of Home under the pointer starts the backend ahead
 			}
 
@@ -368,6 +369,7 @@ public static class HarnessPointer
 		var player = Ancestor<MpvPlayerControls>(hit);
 		var target = PressTarget(hit);
 		ReturnFocus.Pressed(); // 1.23.2: the window's own note of a press, as a real one reaches it (WindowShortcuts)
+		PointerRest.HarnessPressed(hit); // 1.23.8: the seasons under the press note where they are, as their own press handler does
 		// 1.12.2 (focusclick): what the press went to, for a check that a click reached its control and not the video under it
 		Log().LogInformation("[harness] the press goes to {Target}", target is null ? $"no control ({Describe(hit)})" : Describe(target));
 		player?.HarnessPointerPressed(at); // Nixie 1.12.4: the player's press handler, as a real press reaches it

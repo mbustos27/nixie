@@ -26,7 +26,7 @@ public sealed partial class DriveInSeriesPage : Page
 		// to "Season N details")
 		FluentFin.Controls.SeasonPillFocus.Keep(this, ViewModel, SeasonTubes);
 		// Nixie 1.23.6 (the overlap hunt's SEASON-1): the season shown is on screen in the tubes (a long show in a narrow window)
-		FluentFin.Controls.CurrentInView.Keep(this, ViewModel, SeasonTubesScroller, SeasonTubes);
+		FluentFin.Controls.CurrentInView.Keep(this, ViewModel, SeasonTubesScroller, SeasonTubes, SeasonTubesHost);
 		// Nixie 1.5: the seasons either side get their stills asked ahead, as the showtimes ask them
 		FluentFin.Services.StillsAhead.Follow(this, episode => FluentFin.Core.ItemArtwork.ThumbPath(episode, Showtime.ThumbWidth));
 	}

@@ -278,14 +278,18 @@ internal sealed class CardGrid
 	/// <param name="columns">Searched straight up or down from this element's width (a grid's whole width), not only the focused one's.</param>
 	/// <param name="line">Searched from this element's top or bottom edge, not the focused one's.</param>
 	/// <param name="exclude">Nothing in this element is a candidate (a row's own header, above its cards).</param>
-	internal static bool MoveFocusOut(UIElement from, FocusNavigationDirection direction, FrameworkElement? columns = null, FrameworkElement? line = null, FrameworkElement? exclude = null)
+	/// <param name="beyondPage">
+	/// 1.23.8: searched in the whole window, the top bar too: for a control at the page's top with nothing of the page above it
+	/// (Editorial's season list beside the words), after a search of the page found nothing.
+	/// </param>
+	internal static bool MoveFocusOut(UIElement from, FocusNavigationDirection direction, FrameworkElement? columns = null, FrameworkElement? line = null, FrameworkElement? exclude = null, bool beyondPage = false)
 	{
 		if (from.XamlRoot?.Content is not UIElement root)
 		{
 			return false;
 		}
 
-		var options = new FindNextElementOptions { SearchRoot = PageOf(from) ?? root };
+		var options = new FindNextElementOptions { SearchRoot = beyondPage ? root : PageOf(from) ?? root };
 		if ((columns ?? from as FrameworkElement) is { } across && (line ?? from as FrameworkElement) is { } edge)
 		{
 			var wide = BoundsIn(across, root);

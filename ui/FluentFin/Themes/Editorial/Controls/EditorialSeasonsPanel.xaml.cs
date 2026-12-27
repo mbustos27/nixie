@@ -20,7 +20,21 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 		InitializeComponent();
 		Loaded += (_, _) => FitLines(); // 1.23.6 (ED-2): opened on the season shown
 		Lines.KeyDown += Lines_KeyDown;
+		// 1.23.8: a line picked with the mouse is shown whole once the mouse has left the list (ShowSelectedLine puts it off)
+		_rest = new FluentFin.Controls.PointerRest(LinesScroller, ShowSelectedLine);
+		// a key ends a mouse pick's wait (the mouse may rest over the list for long, and a key is no click), Enter and Space,
+		// which the line itself handles, too: once the key has moved the keyboard, the picked line is shown whole, or the list
+		// stays with the keyboard on another line
+		Lines.AddHandler(KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, _) =>
+		{
+			if (_rest.Waiting)
+			{
+				DispatcherQueue?.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, _rest.Now);
+			}
+		}), true);
 	}
+
+	private readonly FluentFin.Controls.PointerRest _rest;
 
 	public IReadOnlyList<EditorialSeasonLine>? Seasons
 	{
@@ -62,6 +76,8 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 				{
 					if (((EditorialTabButton)sender).Content is EditorialSeasonLine line)
 					{
+						// 1.23.8: picked on the line the keyboard is on (Enter, a click), or from elsewhere (a screen reader's Select)
+						_pickedOnItsLine = ((EditorialTabButton)sender).FocusState != FocusState.Unfocused ? line.Season.Id : null;
 						SeasonPicked?.Invoke(this, line.Season);
 					}
 				};
@@ -88,13 +104,26 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 		var shown = lines.FirstOrDefault(l => l.IsCurrent)?.Season.Id;
 		var reveal = !same || shown != _shownSeason;
 		// 1.23.7: another season is shown: the list goes to it wherever the keyboard is (ShowSelectedLine)
-		_picked |= shown != _shownSeason;
+		if (shown != _shownSeason)
+		{
+			_picked = true;
+			// 1.23.8: unless it was picked on the keyboard's own line, and the keyboard has walked on since (Follows)
+			_pickedThere = shown is not null && shown == _pickedOnItsLine;
+			_pickedOnItsLine = null;
+		}
+
 		_shownSeason = shown;
 		FitLines(reveal);
 	}
 
 	private Guid? _shownSeason;
 	private bool _picked;
+
+	/// <summary>The season last picked on the line that had the keyboard (null: picked from elsewhere, or not by a line at all).</summary>
+	private Guid? _pickedOnItsLine;
+
+	/// <summary>Whether the season now shown was picked on the line that had the keyboard.</summary>
+	private bool _pickedThere;
 
 	// ---- Nixie 1.23.6 (the overlap hunt's ED-2): a long show's lines scroll inside the panel
 
@@ -149,22 +178,27 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 	/// another season was just picked from there (Narrator's Select on a line the keyboard is not on, a touch): then the list goes
 	/// to the picked season and takes the keyboard with it. 1.23.7: with the keyboard on any line the list never moved, so a
 	/// season picked off screen stayed off screen.
+	/// 1.23.8: a line picked with a click moves nothing under the mouse at the pass right after the pick (a second click would
+	/// land on another season), and is shown whole once the mouse has left the list, a moment after a tap, and at every later
+	/// pass (<see cref="FluentFin.Controls.PointerRest"/>); 1.23.7 left it half shown for as long as it kept the mouse's focus.
 	/// </summary>
 	private void ShowSelectedLine()
 	{
 		var picked = _picked;
-		_picked = false;
+		var there = _pickedThere;
+		_picked = _pickedThere = false;
 		var tabs = Lines.Children.OfType<EditorialTabButton>().ToList();
 		var index = tabs.FindIndex(t => t.IsSelected);
 		var keyboard = tabs.FindIndex(t => t.FocusState != FocusState.Unfocused);
-		if (!IsLoaded || !(LinesScroller.ScrollableHeight > 0) || !Follows(index, keyboard, picked))
+		if (!IsLoaded || !(LinesScroller.ScrollableHeight > 0) || !Follows(index, keyboard, picked, there))
 		{
+			_rest.Release();
 			return;
 		}
 
-		if (keyboard == index && tabs[index].FocusState == FocusState.Pointer)
+		if (_rest.Hold(picked && keyboard == index && tabs[index].FocusState == FocusState.Pointer))
 		{
-			return; // a line picked with a click: nothing moves under the mouse (a second click would land on another season)
+			return; // the pass right after a click: put off until the mouse has left the list
 		}
 
 		var top = RingRoom + (index * (Line + LineGap));
@@ -185,9 +219,12 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 	/// Whether the list goes to the season shown (line <paramref name="shown"/>) with the keyboard on line
 	/// <paramref name="keyboard"/> (-1: not in the list): always with the keyboard outside the list or on that line; with it on
 	/// another line only when the season shown was just <paramref name="picked"/> (a rebuild or another width leaves a walk
-	/// along the lines alone).
+	/// along the lines alone) and not picked on the line the keyboard was on then (<paramref name="pickedThere"/>).
+	/// 1.23.8 (the 1.23.7 review's item 4): Enter on a line and Down at once: the keyboard had walked on by the time the list
+	/// went to the picked season, and was pulled back to it. A keyboard that was on the picked line and has left it is a walk.
 	/// </summary>
-	internal static bool Follows(int shown, int keyboard, bool picked) => shown >= 0 && (keyboard < 0 || keyboard == shown || picked);
+	internal static bool Follows(int shown, int keyboard, bool picked, bool pickedThere = false) =>
+		shown >= 0 && (keyboard < 0 || keyboard == shown || (picked && !pickedThere));
 
 	/// <summary>
 	/// Where the list rests to show line <paramref name="index"/>: about the middle, on a line's top (1.23.6, the release review's
@@ -279,9 +316,10 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 		var at = tabs.FindIndex(t => t.FocusState != FocusState.Unfocused);
 		if (WayOut(e.Key, at, tabs.Count) is { } direction)
 		{
-			// nothing that way on the page (Up, with the panel beside the words at the page's top): the key is left as it was, and
-			// the list keeps the keyboard, as the page's other top controls do (sideways leaves the panel there)
-			e.Handled = FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this);
+			// 1.23.8: nothing that way on the page (Up, with the panel beside the words at the page's top: a window 1400 px wide
+			// or wider): on to what is above the page, the top bar. 1.23.7 left the key as it was, and Up stayed on the first line.
+			e.Handled = FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this)
+				|| (direction == Microsoft.UI.Xaml.Input.FocusNavigationDirection.Up && FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this, beyondPage: true));
 			return;
 		}
 

@@ -13,16 +13,23 @@ namespace FluentFin.Controls;
 /// (<see cref="StripReveal"/>). It only moves the strip: the keyboard stays where it is (no focus call, no bring-into-view request, which
 /// would scroll the page too). When the keyboard is on one of the strip's own items the strip is left alone: the item with the
 /// keyboard is the one the user is reading.
-/// Nixie 1.23.7 (Drive-in's tubes): but for the keyboard on the current season's own tube, when it did not come there by a click:
-/// a season picked with the keyboard is where the strip rests (at a new width too). After a click nothing moves under the mouse.
+/// Nixie 1.23.7 (Drive-in's tubes): but for the keyboard on the current season's own tube: a season picked with the keyboard is
+/// where the strip rests (at a new width too).
+/// Nixie 1.23.8: a season picked with the mouse too, once the mouse has left the strip (<see cref="PointerRest"/>): only the pass
+/// right after the click moves nothing under the mouse. 1.23.7 left the strip alone for as long as the clicked tube kept the
+/// mouse's focus, with a number cut at its edge, at every later window width.
 /// </summary>
 internal static class CurrentInView
 {
-	public static void Keep(Page page, SeriesViewModel viewModel, ScrollViewer scroller, ItemsControl picker) => Keep(page, viewModel, () => viewModel.SeasonPills, scroller, picker);
+	/// <param name="area">What a pointer is over when it is over the seasons (the strip and its arrows); the scroller when null.</param>
+	public static void Keep(Page page, SeriesViewModel viewModel, ScrollViewer scroller, ItemsControl picker, FrameworkElement? area = null) =>
+		Keep(page, viewModel, () => viewModel.SeasonPills, scroller, picker, area);
 
-	public static void Keep(Page page, SeasonViewModel viewModel, ScrollViewer scroller, ItemsControl picker) => Keep(page, viewModel, () => viewModel.SeasonPills, scroller, picker);
+	/// <inheritdoc cref="Keep(Page, SeriesViewModel, ScrollViewer, ItemsControl, FrameworkElement?)"/>
+	public static void Keep(Page page, SeasonViewModel viewModel, ScrollViewer scroller, ItemsControl picker, FrameworkElement? area = null) =>
+		Keep(page, viewModel, () => viewModel.SeasonPills, scroller, picker, area);
 
-	private static void Keep(Page page, ObservableObject viewModel, Func<List<SeasonPill>?> pills, ScrollViewer scroller, ItemsControl picker)
+	private static void Keep(Page page, ObservableObject viewModel, Func<List<SeasonPill>?> pills, ScrollViewer scroller, ItemsControl picker, FrameworkElement? area)
 	{
 		// 1.23.6 (the release review's m5): the season the strip was last brought to. The pills are made anew at every change of
 		// an episode (one marked watched), and a strip browsed with the mouse jumped back to the current season each time: it
@@ -30,6 +37,10 @@ internal static class CurrentInView
 		// 1.23.7: and when the seasons themselves are others (StripReveal.Key): a refresh that added a season left the strip
 		// where it was, the current season moved along it (out of view) and the room at its ends that of the old seasons.
 		string? shown = null;
+		PointerRest? rest = null;
+		// 1.23.8: where the seasons were in the strip at the pointer's last press (the first one's left edge), for Pin
+		double? pressedAt = null;
+		var pressedWide = 0.0; // the page's width then: at another one the window was resized, and nothing is where it was
 
 		void Show(bool always)
 		{
@@ -41,17 +52,60 @@ internal static class CurrentInView
 			}
 
 			var key = StripReveal.Key(list![index].Dto.Id, list.Select(p => p.Dto.Id));
+			if (rest is { Waiting: true })
+			{
+				// 1.23.8: a pick with the pointer still waits for it to leave (PointerRest ends the wait before it asks for the
+				// settle): no pass moves the strip under it, not the new width the pick itself brings either (the season's
+				// summary beside the strip is other words); the strip is kept where it was at the press
+				if (Math.Abs(page.ActualWidth - pressedWide) <= 0.5)
+				{
+					Pin(scroller, pressedAt);
+					return;
+				}
+
+				// the window itself has another width (snapped or resized with the keyboard, the mouse still over the strip): no
+				// second click is on the same place any more, and the strip settles as at any new width
+				rest.Release();
+				always = true;
+			}
+
 			if (!always && key == shown)
 			{
 				return;
 			}
 
 			picker.UpdateLayout();
-			if (Reveal(scroller, picker.ContainerFromIndex(index) as FrameworkElement, Siblings(picker)))
+			var item = picker.ContainerFromIndex(index) as FrameworkElement;
+			if (!always && item is not null && rest is not null && rest.Hold(HasPointerFocus(scroller, item)))
+			{
+				// 1.23.8: the pass right after a pick with the mouse: nothing moves under it (a second click lands on the same
+				// season); the strip settles when the mouse has left it, or a moment after a tap (PointerRest: Show again)
+				shown = key;
+				Pin(scroller, pressedAt);
+				return;
+			}
+
+			pressedAt = null;
+			if (Reveal(scroller, item, Siblings(picker)))
 			{
 				shown = key;
 			}
 		}
+
+		rest = new PointerRest(area ?? scroller, () => Show(always: true), () =>
+		{
+			pressedAt = scroller.Content is FrameworkElement strip ? strip.Margin.Left - scroller.HorizontalOffset : null;
+			pressedWide = page.ActualWidth;
+		});
+		// a key pressed in the strip ends the wait too (the mouse may rest over the strip for long, and a key is no click): once
+		// the key has moved the keyboard, the strip settles, or stays with the keyboard on another tube (RevealAmong)
+		var keyed = new KeyEventHandler((_, _) =>
+		{
+			if (rest.Waiting)
+			{
+				page.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, rest.Now);
+			}
+		});
 
 		void Later(bool always) => page.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Show(always));
 
@@ -75,12 +129,14 @@ internal static class CurrentInView
 			{
 				viewModel.PropertyChanged += changed;
 				scroller.SizeChanged += resized;
+				scroller.AddHandler(UIElement.KeyDownEvent, keyed, true);
 				Later(always: true);
 			},
 			() =>
 			{
 				viewModel.PropertyChanged -= changed;
 				scroller.SizeChanged -= resized;
+				scroller.RemoveHandler(UIElement.KeyDownEvent, keyed);
 			});
 	}
 
@@ -151,16 +207,20 @@ internal static class CurrentInView
 	{
 		var had = strip.Margin;
 		var extent = scroller.ExtentWidth - had.Left - had.Right;
-		if (!(extent > scroller.ViewportWidth))
+		// the strip's whole width: what it shows and what an earlier pass took off its far end (1.23.8, the scroller's padding)
+		var viewport = scroller.ViewportWidth + scroller.Padding.Right;
+		if (!(extent > viewport))
 		{
-			Room(scroller, strip, 0, 0); // the seasons fit: no room at their ends (wherever the keyboard is: room left over is a gap)
+			// the seasons fit: no room at their ends, and all of the strip shows (wherever the keyboard is: room left over is a gap)
+			Trim(scroller, 0);
+			Room(scroller, strip, 0, 0);
 			return true;
 		}
 
-		// the keyboard in the strip: left alone, but for the keyboard on the current season's own tube when it did not come there by
-		// a click (1.23.7: a season picked with the keyboard, or by Narrator, is the one the strip rests on; after a click nothing
-		// moves under the mouse)
-		if (Focused(scroller) is { } on && !(Holds(item, on) && on is Control { FocusState: not FocusState.Pointer and not FocusState.Unfocused }))
+		// the keyboard in the strip: left alone, but for the keyboard on the current season's own tube (1.23.7: a season picked with
+		// the keyboard, or by Narrator, is the one the strip rests on; 1.23.8: one picked with the mouse too, at every pass but the
+		// one right after the click, which Keep puts off until the mouse has left)
+		if (Focused(scroller) is { } on && !Holds(item, on))
 		{
 			return true;
 		}
@@ -184,8 +244,9 @@ internal static class CurrentInView
 			return false;
 		}
 
-		var plain = StripReveal.Offset(cells[at].Left, cells[at].Width, Math.Clamp(scroller.HorizontalOffset - had.Left, 0, extent - scroller.ViewportWidth), scroller.ViewportWidth, extent);
-		var rest = StripReveal.Rest(plain, scroller.ViewportWidth, extent, cells, at);
+		var plain = StripReveal.Offset(cells[at].Left, cells[at].Width, Math.Clamp(scroller.HorizontalOffset - had.Left, 0, extent - viewport), viewport, extent);
+		var rest = StripReveal.Rest(plain, viewport, extent, cells, at);
+		Trim(scroller, rest.Trim);
 		Room(scroller, strip, rest.Lead, rest.Trail);
 		if (Math.Abs(rest.Offset - scroller.HorizontalOffset) > 0.5)
 		{
@@ -194,6 +255,52 @@ internal static class CurrentInView
 
 		return true;
 	}
+
+	/// <summary>
+	/// 1.23.8: how much less of itself the strip shows at its far end (<see cref="StripReveal.Resting.Trim"/>): the scroller's
+	/// padding there. Its content is cut that much sooner; the scroller's own size, which the page lays out, does not change
+	/// (no new width, no loop). Laid out at once, so the offset that follows is in range.
+	/// </summary>
+	private static void Trim(ScrollViewer scroller, double trim)
+	{
+		var had = scroller.Padding;
+		if (Math.Abs(had.Right - trim) > 0.5)
+		{
+			scroller.Padding = new Thickness(had.Left, had.Top, trim, had.Bottom);
+			scroller.UpdateLayout();
+		}
+	}
+
+	/// <summary>
+	/// 1.23.8: the strip put back where it was at the pointer's press (<paramref name="place"/>: its first item's left edge in
+	/// the viewport then; <see cref="StripReveal.Pin"/>), while a pick with the pointer waits for it to leave. The pick itself
+	/// changes the strip's width (the season's summary beside it), and the scroller moves a strip at its end along with it.
+	/// </summary>
+	private static void Pin(ScrollViewer scroller, double? place)
+	{
+		if (place is not { } at || scroller.Content is not FrameworkElement strip)
+		{
+			return;
+		}
+
+		scroller.UpdateLayout();
+		if (!(scroller.ViewportWidth > 0))
+		{
+			return;
+		}
+
+		var had = strip.Margin;
+		var pin = StripReveal.Pin(at, had.Left, had.Right, scroller.ExtentWidth - had.Left - had.Right, scroller.ViewportWidth);
+		Room(scroller, strip, pin.Lead, pin.Trail);
+		if (Math.Abs(pin.Offset - scroller.HorizontalOffset) > 0.5)
+		{
+			scroller.ChangeView(pin.Offset, null, null, disableAnimation: true);
+		}
+	}
+
+	/// <summary>Whether the keyboard is on <paramref name="item"/> (or inside it) in <paramref name="scroller"/>, taken there by a pointer's press.</summary>
+	private static bool HasPointerFocus(ScrollViewer scroller, FrameworkElement item) =>
+		Focused(scroller) is Control { FocusState: FocusState.Pointer } on && Holds(item, on);
 
 	/// <summary>The strip's room before its first item and after its last (laid out at once, so the offset that follows is in range).</summary>
 	private static void Room(ScrollViewer scroller, FrameworkElement strip, double lead, double trail)
