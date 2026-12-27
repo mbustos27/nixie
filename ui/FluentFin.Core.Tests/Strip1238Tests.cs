@@ -188,6 +188,41 @@ public sealed class Strip1238Tests
 		Assert.Equal(what, StripReveal.AfterAScroll(new(offset, viewport, extent), new(offsetNow, viewportNow, extentNow), expected));
 	}
 
+	// the second review's Minor 1: a season picked while the list still glides (the wheel's glide, the arrow's): the view the
+	// wait began with was taken mid-glide, and the glide's tail read as a browse, so the picked line stayed half shown
+	[Theory]
+	[InlineData(true, StripReveal.Scroll.Gliding)]   // the glide goes on: not a browse, whatever the offset
+	[InlineData(false, StripReveal.Scroll.Glided)]   // its last change: measured from here
+	public void AGlideUnderWayAtThePick_IsNoBrowse(bool intermediate, StripReveal.Scroll what)
+	{
+		var was = new StripReveal.View(120, 300, 868);
+		var now = new StripReveal.View(190, 300, 868); // 70 px on: a browse, were it not the glide
+		Assert.Equal(StripReveal.Scroll.Browsed, StripReveal.AfterAScroll(was, now, null));
+		Assert.Equal(what, StripReveal.AfterAScroll(was, now, null, gliding: true, intermediate));
+		Assert.Equal(what, StripReveal.AfterAScroll(was, now, 480, gliding: true, intermediate)); // the pin's own move too
+		// and once it has ended, a later scroll is the user's again
+		Assert.Equal(StripReveal.Scroll.Browsed, StripReveal.AfterAScroll(now, new(400, 300, 868), null, gliding: false, intermediate: true));
+	}
+
+	// the second review's Major: seasons browsed after a pick stay where they are when the strip only gets another width (the
+	// picked season's episodes arrive late and the summary beside the strip changes), until another pick or another window width
+	[Theory]
+	[InlineData("s10|a,b,c", 1084, "s10|a,b,c", 1084, true)]      // the same season among the same seasons, the same page width
+	[InlineData("s10|a,b,c", 1084, "s10|a,b,c", 1084.4, true)]    // a rounding's worth
+	[InlineData("s10|a,b,c", 1084, "s11|a,b,c", 1084, false)]     // another season picked
+	[InlineData("s10|a,b,c", 1084, "s10|a,b,c,d", 1084, false)]   // a season added by a refresh
+	[InlineData("s10|a,b,c", 1084, "s10|a,b,c", 1164, false)]     // the window resized
+	public void SeasonsTheUserBrowsed_StayUntilAnotherPickOrAnotherWindowWidth(string key, double wide, string keyNow, double wideNow, bool stays)
+	{
+		Assert.Equal(stays, StripReveal.StaysBrowsed(new StripReveal.Browse(key, wide), keyNow, wideNow));
+	}
+
+	[Fact]
+	public void SeasonsNotBrowsed_GoToTheCurrentSeason()
+	{
+		Assert.False(StripReveal.StaysBrowsed(null, "s10|a,b,c", 1084));
+	}
+
 	[Fact]
 	public void AfterATap_TheStripWaitsLongerThanADoubleTapTakes()
 	{

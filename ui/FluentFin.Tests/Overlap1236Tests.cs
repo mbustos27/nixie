@@ -392,7 +392,7 @@ public sealed class Overlap1236Tests
 			"area.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Pressed(IsTouch(e), e.OriginalSource as DependencyObject)), true);",
 			"area.PointerExited += (_, _) => Exited();",
 			"area.PointerCanceled += (_, _) => Canceled();",
-			"scroller.ViewChanged += (_, _) => Scrolled();",
+			"scroller.ViewChanged += (_, e) => Scrolled(e.IsIntermediate);",
 		})
 		{
 			Assert.Contains(wired, code);
@@ -421,7 +421,19 @@ public sealed class Overlap1236Tests
 		var code = Source("Controls", "CurrentInView.cs");
 		// the review's M1, second path: a press on the strip's arrow notes no place to put the strip back to
 		Assert.Contains("if (on is not null && Holds(picker, on))", code);
-		Assert.Contains("browsed: () => pressedAt = null);", code);
+		Assert.Contains("pressedAt = null;", code[code.IndexOf("browsed: () =>", StringComparison.Ordinal)..]);
+		// the second review's Major: where the user browsed to is noted, and a pass that would bring the strip to the current
+		// season (the strip's own new width when the episodes arrive) leaves it there; a key in the strip and the page left end it
+		Assert.Contains("browsed = shown is null ? null : new StripReveal.Browse(shown, page.ActualWidth);", code);
+		var show = code[code.IndexOf("void Show(bool always)", StringComparison.Ordinal)..code.IndexOf("rest = new PointerRest(", StringComparison.Ordinal)];
+		Assert.True(show.IndexOf("if (StripReveal.StaysBrowsed(browsed, key, page.ActualWidth))", StringComparison.Ordinal) is int stays and >= 0
+			&& stays < show.IndexOf("picker.UpdateLayout();", StringComparison.Ordinal));
+		Assert.Contains("browsed = null; // the keyboard is in use in the strip", code);
+		Assert.Contains("browsed = null; // the page shown again", code);
+		// the second review's Minor 1: a glide under way at the pick is no browse after it
+		var rest = Source("Controls", "PointerRest.cs");
+		Assert.Contains("_gliding = _moving;", rest);
+		Assert.Contains("StripReveal.AfterAScroll(_was, now, _expected, _gliding, intermediate)", rest);
 		// the pin's own move is told to PointerRest, so it is not taken for the user's scroll
 		Assert.Contains("rest.Expect(moves ? pin.Offset : null);", code);
 		// the review's m2: the keyboard on another season: the trim of an earlier pass is taken back before the strip is left alone

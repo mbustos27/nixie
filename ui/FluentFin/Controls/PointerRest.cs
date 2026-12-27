@@ -36,6 +36,8 @@ internal sealed class PointerRest
 	private StripReveal.View _was;
 	private double? _expected;
 	private int _onItsWay;
+	private bool _moving;  // the scroller's last change was not its last (a glide is under way)
+	private bool _gliding; // such a glide was under way when the wait began: its tail is no browse (StripReveal.AfterAScroll)
 
 	/// <param name="area">What a pointer is over when it is over the seasons.</param>
 	/// <param name="settle">The settle a pick put off: the seasons go to the one shown.</param>
@@ -59,7 +61,7 @@ internal sealed class PointerRest
 		area.PointerCanceled += (_, _) => Canceled();
 		if (scroller is not null)
 		{
-			scroller.ViewChanged += (_, _) => Scrolled();
+			scroller.ViewChanged += (_, e) => Scrolled(e.IsIntermediate);
 		}
 
 		area.Loaded += (_, _) =>
@@ -111,10 +113,12 @@ internal sealed class PointerRest
 			case StripReveal.AfterPick.WhenThePointerLeaves:
 				_held = true;
 				Expect(null);
+				_gliding = _moving;
 				return true;
 			case StripReveal.AfterPick.AfterAMoment:
 				_held = true;
 				Expect(null);
+				_gliding = _moving;
 				_moment ??= NewMoment();
 				_moment?.Start();
 				return _moment is not null; // no timer to be had: it settles now
@@ -140,6 +144,7 @@ internal sealed class PointerRest
 	{
 		_held = false;
 		_expected = null;
+		_gliding = false;
 		_moment?.Stop();
 	}
 
@@ -159,19 +164,27 @@ internal sealed class PointerRest
 		: new(_scroller.HorizontalOffset, _scroller.ViewportWidth, _scroller.ExtentWidth);
 
 	/// <summary>The scroller's view changed. While a pick waits: the user's own scroll ends the wait, with no settle.</summary>
-	private void Scrolled()
+	private void Scrolled(bool intermediate)
 	{
+		_moving = intermediate;
 		if (!_held)
 		{
 			return;
 		}
 
 		var now = View();
-		switch (StripReveal.AfterAScroll(_was, now, _expected))
+		switch (StripReveal.AfterAScroll(_was, now, _expected, _gliding, intermediate))
 		{
 			case StripReveal.Scroll.Browsed:
 				Release();
 				_browsed?.Invoke();
+				break;
+			case StripReveal.Scroll.Gliding:
+				break; // the glide the pick was made in: not a browse after it
+			case StripReveal.Scroll.Glided:
+				_gliding = false;
+				_was = now;
+				_expected = null;
 				break;
 			case StripReveal.Scroll.OnItsWay when ++_onItsWay <= 2:
 				break; // the strip's own move, not there yet

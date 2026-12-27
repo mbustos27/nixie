@@ -161,6 +161,21 @@ public static class StripReveal
 	public static AfterPick AfterAPick(bool pickedByPointer, bool pointerOver) =>
 		!pickedByPointer ? AfterPick.Settle : pointerOver ? AfterPick.WhenThePointerLeaves : AfterPick.AfterAMoment;
 
+	/// <summary>
+	/// The second review's Major: where the user browsed the seasons to after a pick: among which seasons with which one current
+	/// (<see cref="Key"/>), and at which page width.
+	/// </summary>
+	public readonly record struct Browse(string Key, double Wide);
+
+	/// <summary>
+	/// Whether seasons the user browsed stay where they are at a pass that would bring the strip to the current season. They
+	/// do while the current season and the seasons are the same and the page is as wide: the strip's own width also changes
+	/// when the picked season's episodes arrive (the summary beside it is other words), and that pass pulled the browsed strip
+	/// back under the mouse. Another pick, other seasons or another window width bring the strip to the current season again.
+	/// </summary>
+	public static bool StaysBrowsed(Browse? browsed, string key, double wide) =>
+		browsed is { } b && b.Key == key && Math.Abs(b.Wide - wide) <= 0.5;
+
 	/// <summary>Where a scroller is: its offset, how much it shows and how long its content is, along the way it scrolls.</summary>
 	public readonly record struct View(double Offset, double Viewport, double Extent);
 
@@ -181,6 +196,12 @@ public static class StripReveal
 
 		/// <summary>The user scrolled (the wheel, an arrow, a drag, the scroll bar): the seasons stay where they were browsed to.</summary>
 		Browsed,
+
+		/// <summary>A glide that was under way when the season was picked is still running: not a browse after the pick.</summary>
+		Gliding,
+
+		/// <summary>That glide has ended: changes are measured from here.</summary>
+		Glided,
 	}
 
 	/// <summary>
@@ -190,9 +211,18 @@ public static class StripReveal
 	/// is the view when the wait began (or after the last change), <paramref name="now"/> the view now,
 	/// <paramref name="expected"/> the offset the strip itself asked for and has not reached yet (null: none). Another viewport
 	/// or extent is a layout (the picked season's summary changes the strip's width), never the user's scroll.
+	/// The second review's Minor 1: <paramref name="gliding"/>: the scroller was already moving when the season was picked (the
+	/// wheel's glide, the arrow's), so the view the wait began with was taken mid-glide and the glide's tail read as a browse:
+	/// a line clicked while the list still glided stayed half shown. Until the glide's last change (the first that is not
+	/// <paramref name="intermediate"/>) nothing is a browse.
 	/// </summary>
-	public static Scroll AfterAScroll(View was, View now, double? expected)
+	public static Scroll AfterAScroll(View was, View now, double? expected, bool gliding = false, bool intermediate = false)
 	{
+		if (gliding)
+		{
+			return intermediate ? Scroll.Gliding : Scroll.Glided;
+		}
+
 		if (expected is { } to)
 		{
 			return Math.Abs(now.Offset - to) <= 0.5 ? Scroll.Arrived : Scroll.OnItsWay;

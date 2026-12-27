@@ -41,6 +41,10 @@ internal static class CurrentInView
 		// 1.23.8: where the seasons were in the strip at the pointer's last press (the first one's left edge), for Pin
 		double? pressedAt = null;
 		var pressedWide = 0.0; // the page's width then: at another one the window was resized, and nothing is where it was
+		// 1.23.8 (the second review's Major): where the user browsed the seasons to while a pick waited (StripReveal.StaysBrowsed).
+		// The picked season's episodes can arrive after that: the summary beside the strip is other words, the strip gets another
+		// width, and that pass (always) found nothing waiting and pulled the browsed strip back to the picked season under the mouse.
+		StripReveal.Browse? browsed = null;
 
 		void Show(bool always)
 		{
@@ -69,6 +73,12 @@ internal static class CurrentInView
 				always = true;
 			}
 
+			if (StripReveal.StaysBrowsed(browsed, key, page.ActualWidth))
+			{
+				return; // browsed since the pick, and neither the season nor the window is another: left where the user put it
+			}
+
+			browsed = null;
 			if (!always && key == shown)
 			{
 				return;
@@ -107,11 +117,17 @@ internal static class CurrentInView
 			vertical: false,
 			// the review's M1: the user's own scroll after a pick (the wheel, the arrow, a drag): the seasons stay where they were
 			// browsed to, with nothing to put back
-			browsed: () => pressedAt = null);
+			browsed: () =>
+			{
+				pressedAt = null;
+				// (shown is the picked season's key: the wait began at its pass)
+				browsed = shown is null ? null : new StripReveal.Browse(shown, page.ActualWidth);
+			});
 		// a key pressed in the strip ends the wait too (the mouse may rest over the strip for long, and a key is no click): once
 		// the key has moved the keyboard, the strip settles, or stays with the keyboard on another tube (RevealAmong)
 		var keyed = new KeyEventHandler((_, _) =>
 		{
+			browsed = null; // the keyboard is in use in the strip: its own rules again (RevealAmong)
 			if (rest.Waiting)
 			{
 				page.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, rest.Now);
@@ -148,6 +164,7 @@ internal static class CurrentInView
 				viewModel.PropertyChanged -= changed;
 				scroller.SizeChanged -= resized;
 				scroller.RemoveHandler(UIElement.KeyDownEvent, keyed);
+				browsed = null; // the page shown again brings the strip to the current season
 			});
 	}
 
