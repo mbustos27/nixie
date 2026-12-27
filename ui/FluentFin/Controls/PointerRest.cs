@@ -2,6 +2,7 @@ using FluentFin.Core;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 
@@ -13,6 +14,11 @@ namespace FluentFin.Controls;
 /// the settle the pick put off runs when the mouse leaves <c>area</c>, or a moment after a press that left no pointer over it
 /// (a finger's tap). 1.23.7 put it off for as long as the picked season kept the pointer's focus: Drive-in's strip stayed with a
 /// number cut at its edge, at later window widths too, and Editorial's list with the picked line half shown.
+/// The review's M1: the user's own scroll while it waits (the wheel, the strip's arrow, a drag, the scroll bar) ends the wait
+/// with no settle (<see cref="StripReveal.AfterAScroll"/>): seasons browsed after a click stay where they were browsed to.
+/// The review's m1: each pointer event has one entry point here (<see cref="Entered"/>, <see cref="Moved"/>,
+/// <see cref="Pressed"/>, <see cref="Exited"/>, <see cref="Canceled"/>), which the real handler and the off-screen harness's
+/// pointer both call.
 /// </summary>
 internal sealed class PointerRest
 {
@@ -20,30 +26,42 @@ internal sealed class PointerRest
 
 	private readonly FrameworkElement _area;
 	private readonly Action _settle;
+	private readonly Action<DependencyObject?>? _pressed;
+	private readonly Action? _browsed;
+	private readonly ScrollViewer? _scroller;
+	private readonly bool _vertical;
 	private DispatcherQueueTimer? _moment;
 	private bool _over;
 	private bool _held;
-
-	private readonly Action? _pressed;
+	private StripReveal.View _was;
+	private double? _expected;
+	private int _onItsWay;
 
 	/// <param name="area">What a pointer is over when it is over the seasons.</param>
 	/// <param name="settle">The settle a pick put off: the seasons go to the one shown.</param>
-	/// <param name="pressed">A pointer was pressed on the seasons (before its click): where they are now is where they stay.</param>
-	public PointerRest(FrameworkElement area, Action settle, Action? pressed = null)
+	/// <param name="pressed">A pointer was pressed on the seasons, on the element given (before its click).</param>
+	/// <param name="scroller">The seasons' scroller: its own scroll by the user ends a wait with no settle.</param>
+	/// <param name="vertical">Whether <paramref name="scroller"/> scrolls up and down (a list) or sideways (a strip).</param>
+	/// <param name="browsed">The user scrolled while a pick waited: the wait is over, and nothing is to be put back.</param>
+	public PointerRest(FrameworkElement area, Action settle, Action<DependencyObject?>? pressed = null, ScrollViewer? scroller = null, bool vertical = false, Action? browsed = null)
 	{
 		_area = area;
 		_settle = settle;
 		_pressed = pressed;
-		// a mouse or a pen is over the seasons while it is inside them; a finger is over nothing once it is lifted
-		area.PointerEntered += (_, e) => Over(e.Pointer.PointerDeviceType != PointerDeviceType.Touch);
-		area.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) => Over(e.Pointer.PointerDeviceType != PointerDeviceType.Touch)), true);
-		area.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
+		_scroller = scroller;
+		_vertical = vertical;
+		_browsed = browsed;
+		// the real pointer: each event goes to its one entry point (the harness's pointer calls the same ones)
+		area.PointerEntered += (_, e) => Entered(IsTouch(e));
+		area.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) => Moved(IsTouch(e))), true);
+		area.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Pressed(IsTouch(e), e.OriginalSource as DependencyObject)), true);
+		area.PointerExited += (_, _) => Exited();
+		area.PointerCanceled += (_, _) => Canceled();
+		if (scroller is not null)
 		{
-			Over(e.Pointer.PointerDeviceType != PointerDeviceType.Touch);
-			_pressed?.Invoke();
-		}), true);
-		area.PointerExited += (_, _) => Over(false);
-		area.PointerCanceled += (_, _) => Over(false);
+			scroller.ViewChanged += (_, _) => Scrolled();
+		}
+
 		area.Loaded += (_, _) =>
 		{
 			s_all.RemoveAll(w => !w.TryGetTarget(out _));
@@ -60,6 +78,27 @@ internal sealed class PointerRest
 		};
 	}
 
+	private static bool IsTouch(PointerRoutedEventArgs e) => e.Pointer.PointerDeviceType == PointerDeviceType.Touch;
+
+	/// <summary>A pointer came over the seasons. A mouse or a pen is over them while it is inside; a finger is over nothing once it is lifted.</summary>
+	internal void Entered(bool touch) => Over(!touch);
+
+	/// <summary>A pointer moved over the seasons.</summary>
+	internal void Moved(bool touch) => Over(!touch);
+
+	/// <summary>A pointer was pressed on the seasons, on <paramref name="on"/>.</summary>
+	internal void Pressed(bool touch, DependencyObject? on)
+	{
+		Over(!touch);
+		_pressed?.Invoke(on);
+	}
+
+	/// <summary>The pointer left the seasons.</summary>
+	internal void Exited() => Over(false);
+
+	/// <summary>The pointer was taken away (a touch turned into a pan, the window lost it).</summary>
+	internal void Canceled() => Over(false);
+
 	/// <summary>
 	/// The pass right after a pick: true when the settle is put off (the caller moves nothing now, and <c>settle</c> runs later).
 	/// A pick that was not the pointer's settles now, and so does everything put off before it.
@@ -71,9 +110,11 @@ internal sealed class PointerRest
 		{
 			case StripReveal.AfterPick.WhenThePointerLeaves:
 				_held = true;
+				Expect(null);
 				return true;
 			case StripReveal.AfterPick.AfterAMoment:
 				_held = true;
+				Expect(null);
 				_moment ??= NewMoment();
 				_moment?.Start();
 				return _moment is not null; // no timer to be had: it settles now
@@ -98,7 +139,50 @@ internal sealed class PointerRest
 	public void Release()
 	{
 		_held = false;
+		_expected = null;
 		_moment?.Stop();
+	}
+
+	/// <summary>
+	/// The caller moved the seasons itself while a pick waits (the pin): the view as it is now is the one a later change is
+	/// measured from, and <paramref name="offset"/> (when given) the offset the scroller is on its way to. Not the user's scroll.
+	/// </summary>
+	public void Expect(double? offset)
+	{
+		_was = View();
+		_expected = offset;
+		_onItsWay = 0;
+	}
+
+	private StripReveal.View View() => _scroller is null ? default
+		: _vertical ? new(_scroller.VerticalOffset, _scroller.ViewportHeight, _scroller.ExtentHeight)
+		: new(_scroller.HorizontalOffset, _scroller.ViewportWidth, _scroller.ExtentWidth);
+
+	/// <summary>The scroller's view changed. While a pick waits: the user's own scroll ends the wait, with no settle.</summary>
+	private void Scrolled()
+	{
+		if (!_held)
+		{
+			return;
+		}
+
+		var now = View();
+		switch (StripReveal.AfterAScroll(_was, now, _expected))
+		{
+			case StripReveal.Scroll.Browsed:
+				Release();
+				_browsed?.Invoke();
+				break;
+			case StripReveal.Scroll.OnItsWay when ++_onItsWay <= 2:
+				break; // the strip's own move, not there yet
+			case StripReveal.Scroll.None:
+				break;
+			default:
+				// arrived, laid out anew, or a move of its own that never came: measured from here on
+				_was = now;
+				_expected = null;
+				break;
+		}
 	}
 
 	private DispatcherQueueTimer? NewMoment()
@@ -144,26 +228,47 @@ internal sealed class PointerRest
 	private void Settle()
 	{
 		Release();
+		if (App.IsClosing)
+		{
+			return; // the window is going (a pointer leaves it as it closes): nothing is laid out again
+		}
+
 		_settle();
 	}
 
 	/// <summary>
-	/// The off-screen harness's pointer (HarnessPointer, dev builds only) moved to <paramref name="hit"/>: it is over the seasons
-	/// that hold it and has left every other.
+	/// The off-screen harness's pointer (HarnessPointer, dev builds only) moved to <paramref name="hit"/>: it came over the
+	/// seasons that hold it, or moved over them, and left every other. Through the real handlers' own entry points.
 	/// </summary>
 	internal static void HarnessHover(DependencyObject? hit)
 	{
 		s_all.RemoveAll(w => !w.TryGetTarget(out _));
 		foreach (var weak in s_all.ToList())
 		{
-			if (weak.TryGetTarget(out var rest))
+			if (!weak.TryGetTarget(out var rest))
 			{
-				rest.Over(hit is not null && IsInside(hit, rest._area));
+				continue;
+			}
+
+			if (hit is null || !IsInside(hit, rest._area))
+			{
+				rest.Exited();
+			}
+			else if (!rest._over)
+			{
+				rest.Entered(touch: false);
+			}
+			else
+			{
+				rest.Moved(touch: false);
 			}
 		}
 	}
 
-	/// <summary>The off-screen harness's pointer is pressed on <paramref name="hit"/> (before its click), as a real press is heard.</summary>
+	/// <summary>
+	/// The off-screen harness's pointer is pressed on <paramref name="hit"/> (before its click), through the real handler's entry
+	/// point. A press with no pointer over the seasons before it is a finger's (a mouse moves there first).
+	/// </summary>
 	internal static void HarnessPressed(DependencyObject? hit)
 	{
 		s_all.RemoveAll(w => !w.TryGetTarget(out _));
@@ -171,7 +276,7 @@ internal sealed class PointerRest
 		{
 			if (weak.TryGetTarget(out var rest) && hit is not null && IsInside(hit, rest._area))
 			{
-				rest._pressed?.Invoke();
+				rest.Pressed(touch: !rest._over, hit);
 			}
 		}
 	}

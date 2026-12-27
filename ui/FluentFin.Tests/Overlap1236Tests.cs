@@ -366,7 +366,7 @@ public sealed class Overlap1236Tests
 		// the mouse's focus on the picked line stops the list only at the pass right after the pick (picked), through PointerRest
 		Assert.Contains("if (_rest.Hold(picked && keyboard == index && tabs[index].FocusState == FocusState.Pointer))", show);
 		Assert.DoesNotContain("if (keyboard == index && tabs[index].FocusState == FocusState.Pointer)", show);
-		Assert.Contains("_rest = new FluentFin.Controls.PointerRest(LinesScroller, ShowSelectedLine);", code);
+		Assert.Contains("_rest = new FluentFin.Controls.PointerRest(LinesScroller, ShowSelectedLine, scroller: LinesScroller, vertical: true);", code);
 		// where the pick was made: on the line with the keyboard, or not
 		Assert.Contains("_pickedOnItsLine = ((EditorialTabButton)sender).FocusState != FocusState.Unfocused ? line.Season.Id : null;", code);
 		Assert.Contains("_pickedThere = shown is not null && shown == _pickedOnItsLine;", code);
@@ -375,6 +375,59 @@ public sealed class Overlap1236Tests
 		var keys = code[code.IndexOf("private void Lines_KeyDown(", StringComparison.Ordinal)..];
 		Assert.Contains("|| (direction == Microsoft.UI.Xaml.Input.FocusNavigationDirection.Up && FluentFin.Controls.CardGrid.MoveFocusOut(tabs[at], direction, exclude: this, beyondPage: true));", keys);
 		Assert.Contains("SearchRoot = beyondPage ? root : PageOf(from) ?? root", Source("Controls", "CardGrid.cs"));
+	}
+
+	[Fact]
+	public void TheRealPointerAndTheHarnessPointer_GoThroughTheSameEntryPoints()
+	{
+		// 1.23.8 (the review's m1): the off-screen gate cannot raise a real pointer event (WinUI reads pointer input, which
+		// nothing can post on a desktop nobody sees), so the gate proves what the entry points do, and this proves that each
+		// real event is wired to its entry point and that the harness's pointer calls the same ones. A handler taken out, or
+		// one given a body of its own, fails here.
+		var code = Source("Controls", "PointerRest.cs");
+		foreach (var wired in new[]
+		{
+			"area.PointerEntered += (_, e) => Entered(IsTouch(e));",
+			"area.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) => Moved(IsTouch(e))), true);",
+			"area.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Pressed(IsTouch(e), e.OriginalSource as DependencyObject)), true);",
+			"area.PointerExited += (_, _) => Exited();",
+			"area.PointerCanceled += (_, _) => Canceled();",
+			"scroller.ViewChanged += (_, _) => Scrolled();",
+		})
+		{
+			Assert.Contains(wired, code);
+		}
+
+		var hover = code[code.IndexOf("internal static void HarnessHover(", StringComparison.Ordinal)..code.IndexOf("internal static void HarnessPressed(", StringComparison.Ordinal)];
+		Assert.Contains("rest.Exited();", hover);
+		Assert.Contains("rest.Entered(touch: false);", hover);
+		Assert.Contains("rest.Moved(touch: false);", hover);
+		Assert.DoesNotContain("Over(", hover); // not the step behind the entry points
+		var press = code[code.IndexOf("internal static void HarnessPressed(", StringComparison.Ordinal)..code.IndexOf("private static bool IsInside(", StringComparison.Ordinal)];
+		Assert.Contains("rest.Pressed(touch: !rest._over, hit);", press);
+		Assert.DoesNotContain("_pressed", press);
+		// and the hook itself calls them at a move and at a press
+		var hook = Source("Services", "HarnessPointer.cs");
+		Assert.Contains("PointerRest.HarnessHover(hit);", hook);
+		Assert.Contains("PointerRest.HarnessPressed(hit);", hook);
+		// the review's m3: no settle once the window is closing, whichever way it was asked for (the timer, the pointer leaving, a key)
+		var settle = code[code.IndexOf("private void Settle()", StringComparison.Ordinal)..code.IndexOf("internal static void HarnessHover(", StringComparison.Ordinal)];
+		Assert.True(settle.IndexOf("if (App.IsClosing)", StringComparison.Ordinal) is int guard and >= 0 && guard < settle.IndexOf("_settle();", StringComparison.Ordinal));
+	}
+
+	[Fact]
+	public void TheStrip_NotesAPressOnlyOnASeason_AndShowsAllOfItselfWithTheKeyboardElsewhere()
+	{
+		var code = Source("Controls", "CurrentInView.cs");
+		// the review's M1, second path: a press on the strip's arrow notes no place to put the strip back to
+		Assert.Contains("if (on is not null && Holds(picker, on))", code);
+		Assert.Contains("browsed: () => pressedAt = null);", code);
+		// the pin's own move is told to PointerRest, so it is not taken for the user's scroll
+		Assert.Contains("rest.Expect(moves ? pin.Offset : null);", code);
+		// the review's m2: the keyboard on another season: the trim of an earlier pass is taken back before the strip is left alone
+		var among = code[code.IndexOf("private static bool RevealAmong(", StringComparison.Ordinal)..];
+		var alone = among[among.IndexOf("if (Focused(scroller) is { } on && !Holds(item, on))", StringComparison.Ordinal)..];
+		Assert.True(alone.IndexOf("Trim(scroller, 0);", StringComparison.Ordinal) is int trim and >= 0 && trim < alone.IndexOf("return true;", StringComparison.Ordinal));
 	}
 
 	[Fact]

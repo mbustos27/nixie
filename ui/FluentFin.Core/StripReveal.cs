@@ -161,6 +161,51 @@ public static class StripReveal
 	public static AfterPick AfterAPick(bool pickedByPointer, bool pointerOver) =>
 		!pickedByPointer ? AfterPick.Settle : pointerOver ? AfterPick.WhenThePointerLeaves : AfterPick.AfterAMoment;
 
+	/// <summary>Where a scroller is: its offset, how much it shows and how long its content is, along the way it scrolls.</summary>
+	public readonly record struct View(double Offset, double Viewport, double Extent);
+
+	/// <summary>What a change of a scroller's view was, while a pick's settle waits (<see cref="AfterAScroll"/>).</summary>
+	public enum Scroll
+	{
+		/// <summary>Nothing moved.</summary>
+		None,
+
+		/// <summary>The scroller was laid out anew (the pick's own doing, or the window's): not the user's scroll.</summary>
+		LaidOut,
+
+		/// <summary>The strip's own move (the pin's) is still on its way.</summary>
+		OnItsWay,
+
+		/// <summary>The strip's own move has arrived.</summary>
+		Arrived,
+
+		/// <summary>The user scrolled (the wheel, an arrow, a drag, the scroll bar): the seasons stay where they were browsed to.</summary>
+		Browsed,
+	}
+
+	/// <summary>
+	/// 1.23.8 (the review's M1): while a pick with the pointer waits for it to leave, what a change of the scroller's view was.
+	/// As first written nothing the user did to the strip ended the wait: seasons browsed after a click (the wheel, the strip's
+	/// arrow, a drag) were pulled back to the picked season when the mouse left, which 1.23.7 never did. <paramref name="was"/>
+	/// is the view when the wait began (or after the last change), <paramref name="now"/> the view now,
+	/// <paramref name="expected"/> the offset the strip itself asked for and has not reached yet (null: none). Another viewport
+	/// or extent is a layout (the picked season's summary changes the strip's width), never the user's scroll.
+	/// </summary>
+	public static Scroll AfterAScroll(View was, View now, double? expected)
+	{
+		if (expected is { } to)
+		{
+			return Math.Abs(now.Offset - to) <= 0.5 ? Scroll.Arrived : Scroll.OnItsWay;
+		}
+
+		if (Math.Abs(now.Viewport - was.Viewport) > 0.5 || Math.Abs(now.Extent - was.Extent) > 0.5)
+		{
+			return Scroll.LaidOut;
+		}
+
+		return Math.Abs(now.Offset - was.Offset) > 0.5 ? Scroll.Browsed : Scroll.None;
+	}
+
 	/// <summary>
 	/// The place nearest <paramref name="offset"/> where item <paramref name="current"/> is whole and neither edge misleads, from
 	/// <paramref name="room"/> before the strip's start to as much past its end; null when there is none nearby, or nothing to do.

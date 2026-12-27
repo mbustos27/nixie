@@ -21,7 +21,8 @@ public sealed partial class EditorialSeasonsPanel : UserControl
 		Loaded += (_, _) => FitLines(); // 1.23.6 (ED-2): opened on the season shown
 		Lines.KeyDown += Lines_KeyDown;
 		// 1.23.8: a line picked with the mouse is shown whole once the mouse has left the list (ShowSelectedLine puts it off)
-		_rest = new FluentFin.Controls.PointerRest(LinesScroller, ShowSelectedLine);
+		// (the review's M1: the list scrolled by the user while that waits, the wheel or the scroll bar, stays where it was scrolled to)
+		_rest = new FluentFin.Controls.PointerRest(LinesScroller, ShowSelectedLine, scroller: LinesScroller, vertical: true);
 		// a key ends a mouse pick's wait (the mouse may rest over the list for long, and a key is no click), Enter and Space,
 		// which the line itself handles, too: once the key has moved the keyboard, the picked line is shown whole, or the list
 		// stays with the keyboard on another line

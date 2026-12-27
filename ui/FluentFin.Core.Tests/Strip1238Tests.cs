@@ -171,6 +171,23 @@ public sealed class Strip1238Tests
 		Assert.Equal(new StripReveal.Resting(0, 0, 0), StripReveal.Pin(double.NaN, 0, 0, 866, 400));
 	}
 
+	// the review's M1: while a pick waits for the mouse to leave, the user's own scroll ends the wait (the seasons stay where
+	// they were browsed to); a layout and the strip's own move do not
+	[Theory]
+	[InlineData(480, 386, 866, 480, 386, 866, null, StripReveal.Scroll.None)]        // nothing moved
+	[InlineData(480, 386, 866, 480.3, 386, 866, null, StripReveal.Scroll.None)]      // a rounding's worth
+	[InlineData(480, 386, 866, 120, 386, 866, null, StripReveal.Scroll.Browsed)]     // the wheel, the arrow, a drag
+	[InlineData(0, 300, 868, 568, 300, 868, null, StripReveal.Scroll.Browsed)]       // a list scrolled to its end
+	[InlineData(480, 386, 866, 406, 460, 866, null, StripReveal.Scroll.LaidOut)]     // the pick's own doing: a wider strip at its end moves
+	[InlineData(480, 386, 866, 480, 386, 940, null, StripReveal.Scroll.LaidOut)]     // room given at the strip's end (the pin)
+	[InlineData(406, 460, 940, 406, 460, 940, 480.0, StripReveal.Scroll.OnItsWay)]   // the pin asked for 480: not there yet
+	[InlineData(406, 460, 940, 480, 460, 940, 480.0, StripReveal.Scroll.Arrived)]    // there
+	[InlineData(406, 460, 940, 480.4, 460, 940, 480.0, StripReveal.Scroll.Arrived)]
+	public void WhileAPickWaits_OnlyTheUsersOwnScrollIsABrowse(double offset, double viewport, double extent, double offsetNow, double viewportNow, double extentNow, double? expected, StripReveal.Scroll what)
+	{
+		Assert.Equal(what, StripReveal.AfterAScroll(new(offset, viewport, extent), new(offsetNow, viewportNow, extentNow), expected));
+	}
+
 	[Fact]
 	public void AfterATap_TheStripWaitsLongerThanADoubleTapTakes()
 	{

@@ -59,7 +59,7 @@ internal static class CurrentInView
 				// summary beside the strip is other words); the strip is kept where it was at the press
 				if (Math.Abs(page.ActualWidth - pressedWide) <= 0.5)
 				{
-					Pin(scroller, pressedAt);
+					Pin(scroller, pressedAt, rest);
 					return;
 				}
 
@@ -81,7 +81,7 @@ internal static class CurrentInView
 				// 1.23.8: the pass right after a pick with the mouse: nothing moves under it (a second click lands on the same
 				// season); the strip settles when the mouse has left it, or a moment after a tap (PointerRest: Show again)
 				shown = key;
-				Pin(scroller, pressedAt);
+				Pin(scroller, pressedAt, rest);
 				return;
 			}
 
@@ -92,11 +92,22 @@ internal static class CurrentInView
 			}
 		}
 
-		rest = new PointerRest(area ?? scroller, () => Show(always: true), () =>
-		{
-			pressedAt = scroller.Content is FrameworkElement strip ? strip.Margin.Left - scroller.HorizontalOffset : null;
-			pressedWide = page.ActualWidth;
-		});
+		rest = new PointerRest(area ?? scroller, () => Show(always: true),
+			pressed: on =>
+			{
+				// only a press on a season: one on the strip's arrow (inside the area too) is the start of a scroll, and the place
+				// noted before it would pull the strip back at the next pass (the review's M1, second path)
+				if (on is not null && Holds(picker, on))
+				{
+					pressedAt = scroller.Content is FrameworkElement strip ? strip.Margin.Left - scroller.HorizontalOffset : null;
+					pressedWide = page.ActualWidth;
+				}
+			},
+			scroller: scroller,
+			vertical: false,
+			// the review's M1: the user's own scroll after a pick (the wheel, the arrow, a drag): the seasons stay where they were
+			// browsed to, with nothing to put back
+			browsed: () => pressedAt = null);
 		// a key pressed in the strip ends the wait too (the mouse may rest over the strip for long, and a key is no click): once
 		// the key has moved the keyboard, the strip settles, or stays with the keyboard on another tube (RevealAmong)
 		var keyed = new KeyEventHandler((_, _) =>
@@ -222,6 +233,9 @@ internal static class CurrentInView
 		// one right after the click, which Keep puts off until the mouse has left)
 		if (Focused(scroller) is { } on && !Holds(item, on))
 		{
+			// the review's m2: all of the strip shows there. What an earlier pass took off its far end was for another width and
+			// another resting place; left as it was, the strip stayed that much short after a resize.
+			Trim(scroller, 0);
 			return true;
 		}
 
@@ -276,7 +290,7 @@ internal static class CurrentInView
 	/// the viewport then; <see cref="StripReveal.Pin"/>), while a pick with the pointer waits for it to leave. The pick itself
 	/// changes the strip's width (the season's summary beside it), and the scroller moves a strip at its end along with it.
 	/// </summary>
-	private static void Pin(ScrollViewer scroller, double? place)
+	private static void Pin(ScrollViewer scroller, double? place, PointerRest rest)
 	{
 		if (place is not { } at || scroller.Content is not FrameworkElement strip)
 		{
@@ -292,10 +306,9 @@ internal static class CurrentInView
 		var had = strip.Margin;
 		var pin = StripReveal.Pin(at, had.Left, had.Right, scroller.ExtentWidth - had.Left - had.Right, scroller.ViewportWidth);
 		Room(scroller, strip, pin.Lead, pin.Trail);
-		if (Math.Abs(pin.Offset - scroller.HorizontalOffset) > 0.5)
-		{
-			scroller.ChangeView(pin.Offset, null, null, disableAnimation: true);
-		}
+		// the strip's own move, not the user's scroll (PointerRest tells them apart: a scroll of the user's ends the wait)
+		var moves = Math.Abs(pin.Offset - scroller.HorizontalOffset) > 0.5 && scroller.ChangeView(pin.Offset, null, null, disableAnimation: true);
+		rest.Expect(moves ? pin.Offset : null);
 	}
 
 	/// <summary>Whether the keyboard is on <paramref name="item"/> (or inside it) in <paramref name="scroller"/>, taken there by a pointer's press.</summary>
