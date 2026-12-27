@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.23.8 - 2026-12-27
+
+Fixes for 1.23.7's known issues: picking and browsing seasons with the mouse in Drive-in and Editorial.
+
+- **Drive-in**
+  - After you pick a season with the mouse, the season strip settles as soon as the mouse leaves it (a moment after a tap).
+    Before, a season number at its edge could stay cut until you used the keyboard.
+  - Clicking a season no longer shifts the season tubes under the mouse, so a double click stays on one season.
+  - On shows with many seasons, a season number in the middle is no longer cut at the strip's edge at some window widths.
+    At those widths the strip shows up to about 23 px less at its far end.
+- **Editorial**
+  - After you pick a season with the mouse, the picked line is shown whole as soon as the mouse leaves the list.
+  - Pressing Enter on a season and moving on at once with the arrow keys no longer jumps the keyboard back.
+  - In a window 1400 px wide or wider, Up from the first season now goes to the top bar.
+- **Both**
+  - Seasons you scroll to after a pick stay where you put them.
+
+**Known issues:**
+- Drive-in: if you pick a season, move the mouse away, come back and scroll the strip while that season's episodes are still
+  loading, the strip can move back to the picked season when they arrive.
+- Editorial: with the arrow keys, Down from the top bar does not return to the season list; Tab and a gamepad's Down do.
+
+Not checked: a real mouse, pen or finger (a test hook stands in for the mouse), 150% scaling, high contrast, the light theme,
+a real gamepad, a screen reader, a real server. Cinematic and Classic are unchanged and were not rerun. There is no matching
+TV release yet.
+
 ## 1.23.7 - 2026-12-26
 
 Fixes for 1.23.6's known issues: season lists in Editorial and Drive-in.
