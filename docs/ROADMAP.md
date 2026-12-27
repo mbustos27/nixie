@@ -1,6 +1,6 @@
 # Nixie roadmap
 
-Updated 2026-12-27, 8:05 AM PT: **1.23.8 is released** (8:01 AM PT, tag v1.23.8, built on GitHub from 07b2cb77; eight files). It fixes 1.23.7's three known issues: picking and browsing seasons with the mouse in Drive-in and Editorial.
+Updated 2026-12-27, 8:02 AM PT: **1.23.8 is released** (8:01 AM PT, tag v1.23.8, built on GitHub from 07b2cb77; eight files). It fixes 1.23.7's three known issues: picking and browsing seasons with the mouse in Drive-in and Editorial.
 
 - **In it:** a mouse-picked season settles when the mouse leaves (Drive-in strip, Editorial list); a click no longer shifts Drive-in's tubes under the mouse; a middle season number is no longer cut on long shows; Editorial's fast arrow keys after Enter no longer jump back; Up from the first season reaches the top bar on wide windows; seasons you scroll to after a pick stay put.
 - **Checks:** three independent reviews (two said do not ship, each for a case where browsing after a pick was undone; both fixed; the third said ship); Core 11,949 passed, app 2,997 passed with 11 player-library tests skipped in the release run (all 3,008 passed in the fix run); season gates Drive-in 224/224 and 41/41, Editorial 252/252 and 38/38; a scan of the 1,689 added lines found no secret or personal data; the built files matched their `.sha256`, Defender found no threats in 8 files, the package check passed 154 of 154, and the published digests equal the checked files.
