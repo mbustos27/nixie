@@ -6,6 +6,7 @@ Updated 2026-12-27, 1:02 AM PT: **Nixie for TV 1.4.2 is released** (1:00 AM PT, 
 - **Checked before:** 117 of 117 on-screen checks on the emulator in three themes, 2,162 tests, and Drive-in's pages and menus on the real box (12-25, nothing played).
 - **Not checked:** Cinematic and Editorial on the real box; installing the update on the box (it offers itself when Nixie comes to the front).
 - **Not in it:** the 1.5.1 work (For you, Undo in Continue watching). A 1.5.1 file was signed on 12-27 from its 12-22 branch, which lacks 1.4.2; it is not published. 1.5 to 1.7 are re-merged on top of 1.4.2 next.
+- **In progress since 1:10 AM PT (local branches, nothing pushed):** desktop 1.23.8 (`wip/1238`: the season strip and list follow-ups the 1.23.7 review queued, plus its three known issues) and TV 1.5.0 (`wip/tv-15-remerge`: the 1.5 work re-merged on top of 1.4.2, to be signed by the owner).
 - **Parity:** this TV release covers the season and Up next work; desktop 1.23.x's friend status and one-click Watch together have no TV match yet.
 
 Updated 2026-12-26, 4:58 PM PT: **1.23.7 is released** (4:57 PM PT, tag v1.23.7, built on GitHub from f301d3df). Nine desktop releases since the entry below: 1.22.0, then 1.23.0 to 1.23.7. Each passed an independent review, the full tests, a hash check and a Defender scan before it went out.
