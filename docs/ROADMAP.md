@@ -1,5 +1,15 @@
 # Nixie roadmap
 
+Updated 2026-12-27, 8:05 AM PT: **1.23.8 is released** (8:01 AM PT, tag v1.23.8, built on GitHub from 07b2cb77; eight files). It fixes 1.23.7's three known issues: picking and browsing seasons with the mouse in Drive-in and Editorial.
+
+- **In it:** a mouse-picked season settles when the mouse leaves (Drive-in strip, Editorial list); a click no longer shifts Drive-in's tubes under the mouse; a middle season number is no longer cut on long shows; Editorial's fast arrow keys after Enter no longer jump back; Up from the first season reaches the top bar on wide windows; seasons you scroll to after a pick stay put.
+- **Checks:** three independent reviews (two said do not ship, each for a case where browsing after a pick was undone; both fixed; the third said ship); Core 11,949 passed, app 2,997 passed with 11 player-library tests skipped in the release run (all 3,008 passed in the fix run); season gates Drive-in 224/224 and 41/41, Editorial 252/252 and 38/38; a scan of the 1,689 added lines found no secret or personal data; the built files matched their `.sha256`, Defender found no threats in 8 files, the package check passed 154 of 154, and the published digests equal the checked files.
+- **Known issues:** Drive-in: pick a season, move away, come back and scroll while its episodes still load, and the strip can move back. Editorial: the arrow keys' Down from the top bar does not return to the season list (Tab and a gamepad do; owner call whether to change).
+- **Queued for the next fix release (third review's minors):** a click during a wheel glide can be read as a browse and leave a number cut; a scroll that merges into a glide is still undone; a leftover gap of up to a season's width after late episodes.
+- **Not checked:** a real mouse, pen or finger (a test hook stands in), 150% scaling, high contrast, the light theme, a real gamepad, a screen reader, a real server; Cinematic and Classic were not rerun (unchanged).
+- **TV 1.5.0 is built and waits for the owner's signature** (`wip/tv-15-remerge` b88f7d02: 1.4.2 plus For you on Silo, Undo keeping its place, Back while a library opens; 2,286 tests, 53 of 53 on the emulator in each of three themes; unsigned file in `_apk`). Not pushed.
+- **Parity:** 1.23.8 is mouse-only season work with no TV counterpart.
+
 Updated 2026-12-27, 1:02 AM PT: **Nixie for TV 1.4.2 is released** (1:00 AM PT, tag v1.4.2 on b0467107 of `nixie-tv`; signed by the owner; three files). Season and show are one press from an episode, Up next on Silo is fixed, and words no longer overlap in Drive-in.
 
 - **Checks on the signed file:** the release checker passed every line (release key, version 1.4.2 / 1040299, ARM only, FFmpeg decoder, TMDB trailers on, 16 KB alignment); Defender found no threats; the published digests and the short link's download equal the `.sha256`. A scan of the 6,037 added lines found no secret or personal data.
