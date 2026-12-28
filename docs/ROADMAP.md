@@ -1,6 +1,15 @@
 # Nixie roadmap
 
-Updated 2026-12-28, 10:24 AM PT: **Nixie for TV 1.5.0 is released** (10:21 AM PT, tag v1.5.0 on 59cbc243 of nixie-tv; signed by the owner, who typed the keystore password in a terminal tab this session opened).
+Updated 2026-12-28, 1:25 PM PT: **Nixie for TV 1.5.2 is released** (1:21 PM PT, tag v1.5.2 on d7535079 of nixie-tv; signed by the owner; there is no 1.5.1).
+
+- **What's in it:** picture subtitles (PGS, VobSub, DVB) that a server has as separate files show when picked: Nixie asks the server to draw them into the picture, so the title reloads for a moment. When the server can't, the title plays without them and Nixie says so. In 1.5.0 picking them showed nothing. Text subtitles are unchanged.
+- **Why this way:** Media3 reads picture subtitles only from inside the video file, not from separate files; other TV clients burn them in too.
+- **Checks:** one read-only review said DO NOT SHIP (0 Blockers, 3 Majors); the Majors and two Minors were fixed with tests that failed first and were not reviewed a second time. 2,296 unit tests, 0 failed, detekt clean. Release check all PASS; the signed file has the same code as the tested build; Defender found no threats; scan 0 hits; published digests equal the checked file; the short link serves the new file.
+- **Known issues:** burned-in subtitles make the server convert the video while they are on. Silo has no way to be told "subtitles off" at a start, so a title whose Silo default is a picture file Silo can't burn in shows the failure card (needs a change on Silo's side).
+- **Not checked:** a real TV, a real Jellyfin server, a real Silo server; stand-ins only. Why the owner's server sends picture subtitles as files is not known; the new log line per play (kinds and deliveries, no titles or addresses) will show it.
+- **On the owner's box:** not installed yet at 1:25 PM: someone was watching, and an install would stop the episode. The app offers the update itself when it is next opened.
+
+Earlier, 2026-12-28, 10:24 AM PT: **Nixie for TV 1.5.0 is released** (10:21 AM PT, tag v1.5.0 on 59cbc243 of nixie-tv; signed by the owner, who typed the keystore password in a terminal tab this session opened).
 
 - **What's in it:** up to three "For you" rows on a Silo profile's Home, with See all; and the fix for a title that waited minutes to start: picture subtitles (PGS, VobSub, DVB) sent as separate files are no longer read as text.
 - **Checks:** unit tests 2,291 run, 0 failed, 10 skipped, and detekt clean, on 637e3f71; release check all PASS (release key, version 1050099 above 1.4.2, ARM only, 16 KB pages); the signed file has the same entries and the same code as the unsigned build that was checked; Defender found no threats; scan of the 6,909 added lines: 0 real hits; published digests equal the checked file; the short link serves the new file.
