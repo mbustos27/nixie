@@ -52,9 +52,14 @@ public static class LibraryBrowse
 	/// <summary>
 	/// Nixie 1.12: the keys of a Sort menu: B6's watchlist key (a Silo sign-in) after Date added, B4's "My rating" last when it is offered.
 	/// </summary>
-	public static IReadOnlyList<ItemSortBy> SortKeysWith(bool watchlist = false, bool myRating = false)
+	/// <remarks>
+	/// Nixie 1.23.10 (the Libraries review's Major 3): without <paramref name="plays"/> (a server whose cards carry no last play and no
+	/// play count: native Silo), no "Date played" and no "Play count": a sort the cards can't be put in isn't offered.
+	/// </remarks>
+	public static IReadOnlyList<ItemSortBy> SortKeysWith(bool watchlist = false, bool myRating = false, bool plays = true)
 	{
 		IReadOnlyList<ItemSortBy> keys = watchlist ? [.. SortKeys.Take(2), WatchlistOrder, .. SortKeys.Skip(2)] : SortKeys;
+		keys = plays ? keys : [.. keys.Where(x => x is not (ItemSortBy.DatePlayed or ItemSortBy.PlayCount))];
 		return myRating ? [.. keys, MyRating] : keys;
 	}
 
@@ -162,6 +167,12 @@ public static class LibraryBrowse
 	public static string StoppedText(int loaded, int total, BaseItemDto_CollectionType? collection)
 	{
 		var (one, many) = Words(collection);
+		if (total <= loaded)
+		{
+			// 1.23.10: the server gave no count (or one already passed): how many are in, and that it isn't all
+			return $"{loaded:N0} {(loaded == 1 ? one : many)} · the rest didn't load";
+		}
+
 		return $"{loaded:N0} of {total:N0} {(total == 1 ? one : many)} · the rest didn't load";
 	}
 

@@ -73,6 +73,8 @@ public sealed class LibraryViewModelTests
 		var client = new Mock<IJellyfinClient>(MockBehavior.Strict);
 		client.Setup(x => x.GetPlaylistItems(id)).ReturnsAsync(new BaseItemDtoQueryResult { Items = dtos });
 		client.SetupGet(x => x.UserId).Returns(Guid.NewGuid());
+		client.SetupGet(x => x.BaseUrl).Returns("http://server.test"); // 1.23.10: a view is kept by server and user
+		client.SetupGet(x => x.CardsLackPlays).Returns(false); // 1.23.10: which sorts are offered
 		var vm = new LibraryViewModel(client.Object);
 
 		await vm.OnNavigatedTo(new BaseItemDto { Id = id, Type = BaseItemDto_Type.Playlist, Name = "Road trip" });

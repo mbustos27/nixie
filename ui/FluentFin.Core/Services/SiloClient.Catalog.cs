@@ -323,6 +323,36 @@ public sealed partial class SiloClient
 		}
 	}
 
+	// ---- Nixie 1.23.10 (the Libraries review's Majors 2 and 3) ----
+
+	/// <summary>What is left of the pause Silo asked this account for (its budget's hold); zero when none runs, or before a session.</summary>
+	public TimeSpan PauseAsked => _catalog?.Budget.Left ?? TimeSpan.Zero;
+
+	/// <summary>Waits that pause out; the session's end stops the wait too (the read after it answers "no session").</summary>
+	public async Task WaitOutPause(CancellationToken cancellationToken)
+	{
+		if (_catalog is not { } session)
+		{
+			return;
+		}
+
+		using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Ending.Token);
+		try
+		{
+			await session.Budget.WaitAsync(linked.Token);
+		}
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+		{
+		}
+	}
+
+	/// <summary>
+	/// Silo's catalog cards carry no last play and no play count (<c>progress_updated_at</c> only on a Home card), and the catalog refuses
+	/// <c>viewed_at</c> and <c>play_count</c> as sorts (422): a library can't be put in either order.
+	/// </summary>
+	public bool CardsLackPlays => true;
+	// end 1.23.10
+
 	// the catalog's sort term for the order: by title for a key Silo doesn't sort by, or one it refused
 	private string SortTerm(LibraryOrder order) =>
 		SortsLibraryBy(order.SortBy) && SiloSorts.Term(order.SortBy, order.Descending) is { } term ? term : ByName;
@@ -1258,7 +1288,9 @@ public sealed partial class SiloClient
 				try
 				{
 					HeldTooLong(session);
-					return await session.Read(path, token);
+					var answer = await session.Read(path, token);
+					AnswerTrace.Current?.AnswerRead(); // 1.23.10: Silo answered this work
+					return answer;
 				}
 				catch (SiloException busy) when (waits < BusyWaitsMost && busy.Failure == SiloFailure.Busy && busy.Code != HeldCode && (busy.RetryAfter ?? TimeSpan.FromSeconds(1)) <= BusyWaitMost)
 				{
@@ -1270,6 +1302,10 @@ public sealed partial class SiloClient
 				}
 			}
 		}
+		catch (SiloException failed) when (Noted(failed))
+		{
+			throw; // (never caught: the filter only notes it)
+		}
 		catch (SiloException upgrade) when (SiloUpgrade.IsUpgrade(upgrade))
 		{
 			SiloUpgrade.Notice(upgrade);
@@ -1279,6 +1315,36 @@ public sealed partial class SiloClient
 		{
 			throw new SiloException(SiloFailure.Refused, 0, code: "no_session"); // the session ended: what any read answers with no session
 		}
+	}
+
+	/// <summary>
+	/// Nixie 1.23.10 (the Libraries review's Major 1): how a catalog read ended, in the trace of the work it belongs to
+	/// (<see cref="AnswerTrace"/>), so the page's words are the right side's. Only Home's requests noted theirs: every failed library read
+	/// said "Check this PC's connection", whether Silo refused it, was busy, or no longer had the title. The read's last answer only (a busy
+	/// answer waited out and then answered isn't a failure). Not an ended sign-in or a Nixie too old for the server: those have their own
+	/// words elsewhere. An exception filter that never catches.
+	/// </summary>
+	private static bool Noted(SiloException failed)
+	{
+		if (AnswerTrace.Current is not { } trace || failed.Code == "no_session" || SiloUpgrade.IsUpgrade(failed))
+		{
+			return false;
+		}
+
+		if (failed.Code == HeldCode)
+		{
+			trace.Withhold(AnswerWithheld.Paused); // nothing was sent: Silo's pause is still running
+		}
+		else if (failed.Failure == SiloFailure.Unreachable)
+		{
+			trace.NoAnswer();
+		}
+		else if (failed.Status > 0)
+		{
+			trace.Answered((System.Net.HttpStatusCode)failed.Status, "application/json");
+		}
+
+		return false;
 	}
 
 	// the code of a read failed at once because the account is held longer than BusyWaitMost (no request was sent)

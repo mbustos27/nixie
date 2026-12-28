@@ -388,7 +388,25 @@ public static class LoadMessages
 		return button ? Services.SiloPinWords.Page(who) : Services.SiloPinWords.PageNoButton(who);
 	}
 
-	public static LoadOutcome CouldNotLoad(string what) => LoadOutcome.Failed($"Couldn't load {what}", CheckServer());
+	/// <summary>
+	/// A page that couldn't be read. Nixie 1.23.10 (the Libraries review's Major 1): in 1.23.9's words for Collections
+	/// (<see cref="WhyNotRead"/>), so a server that refused the request or answered that it is busy is said to have, on every page; these
+	/// said "Check this PC's connection" for both. With <paramref name="mayBeGone"/> (a library, a playlist), a server that answered it
+	/// hasn't it says so.
+	/// </summary>
+	public static LoadOutcome CouldNotLoad(string what, bool mayBeGone = false)
+	{
+		if (!mayBeGone || Services.AnswerTrace.Current is not { NotOnServer: true, Withheld: null })
+		{
+			return LoadOutcome.Failed($"Couldn't load {what}", WhyNotRead());
+		}
+
+		// (a Silo profile with limits: Silo hides what is above them, as CouldNotLoadTitle says)
+		var name = ServerName();
+		return LoadOutcome.Failed($"Couldn't load {what}", Services.SiloTitleAllowances.LimitedNow()
+			? Services.SiloTitleAllowances.LockedText
+			: $"{(name == "the server" ? "The server" : name)} doesn't have it any more. Go back to pick another.");
+	}
 
 	/// <summary>
 	/// Nixie 1.9 (the index's load): a film's or a show's page whose title the server no longer has (it answered that it hasn't

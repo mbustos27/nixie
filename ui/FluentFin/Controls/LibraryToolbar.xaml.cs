@@ -86,6 +86,7 @@ public sealed partial class LibraryToolbar : UserControl
 
 		var compact = LibraryBrowse.CompactToolbar(_root?.Size.Width ?? 0);
 		SortText.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+		LoadRestText.Visibility = SortText.Visibility; // 1.23.10: its icon only in a narrow window (its name and tooltip say it)
 		FilterButton.MinWidth = compact ? 0 : 116;
 	}
 
@@ -113,6 +114,7 @@ public sealed partial class LibraryToolbar : UserControl
 		var button = ButtonStyle ?? (Style)Application.Current.Resources["NixieToolbarButtonStyle"];
 		SortButton.Style = button;
 		FilterButton.Style = button;
+		LoadRestButton.Style = button; // 1.23.10
 		if (ToggleStyle is { } toggle)
 		{
 			UnwatchedToggle.Style = toggle;
@@ -174,6 +176,18 @@ public sealed partial class LibraryToolbar : UserControl
 	};
 
 	private void DirectionButton_Click(object sender, RoutedEventArgs e) => ViewModel?.ToggleSortOrder();
+
+	// Nixie 1.23.10: "Load the rest" goes once it is pressed (the read goes on): the keyboard moves to Sort first, the next button,
+	// so it isn't left on a button that is gone
+	private void LoadRestButton_Click(object sender, RoutedEventArgs e)
+	{
+		if (LoadRestButton.FocusState is var state && state != FocusState.Unfocused)
+		{
+			SortButton.Focus(state);
+		}
+
+		ViewModel?.LoadRest();
+	}
 
 	/// <summary>
 	/// Nixie 1.13 (qol, the short way up): the keyboard on Sort (the toolbar's first button a library shows), else the first that can take

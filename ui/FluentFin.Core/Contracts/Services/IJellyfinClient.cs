@@ -71,6 +71,23 @@ namespace FluentFin.Core.Contracts.Services
 		/// </summary>
 		bool SortsLibraryBy(ItemSortBy sortBy);
 
+		// ---- Nixie 1.23.10 (the Libraries review's Majors 2 and 3): each has a default, so a Jellyfin server's client is as it was ----
+
+		/// <summary>
+		/// What is left of a pause the server asked this account for (native Silo: a 429's or 503's <c>Retry-After</c>, which holds every
+		/// read of the account); zero when none runs, and on a Jellyfin server (its client waits its own retries out).
+		/// </summary>
+		TimeSpan PauseAsked => TimeSpan.Zero;
+
+		/// <summary>Waits out the pause the server asked for (<see cref="PauseAsked"/>); at once when none runs. Cancellation stops the wait.</summary>
+		Task WaitOutPause(CancellationToken cancellationToken) => Task.CompletedTask;
+
+		/// <summary>
+		/// Whether a library's cards come without when each title was last played and how often (native Silo: its catalog has neither on
+		/// a card and sorts by neither): the Sort menu then offers no "Date played" or "Play count".
+		/// </summary>
+		bool CardsLackPlays => false;
+
 		Task ResetProgress(Guid id);
 
 		/// <summary>

@@ -65,11 +65,15 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		Filter.WhenAnyPropertyChanged()
 			.Subscribe(x =>
 			{
-				UserMoved();
-				Show(resort: false); // 1.12.5: a big library sorted already is only filtered
-				FiltersChanged();
-				KeepFilters(); // Nixie 1.13 (qol #16)
+				if (_filterBatch)
+				{
+					_filterBatched = true; // 1.23.10: several filters set together are one change (OneFilterChange)
+					return;
+				}
+
+				FilterChanged();
 			});
+		ListenToMarks(); // 1.23.10
 
 		// 1.13 (the review of the qol stream, Minor 4): Unwatched changed by anything but a Nixie collection's preset (its chip, the
 		// Filter menu, Clear) is the user's again
@@ -80,6 +84,46 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				_unwatchedByCollection = false;
 			}
 		};
+	}
+
+	private void FilterChanged()
+	{
+		UserMoved();
+		Show(resort: false); // 1.12.5: a big library sorted already is only filtered
+		FiltersChanged();
+		KeepFilters(); // Nixie 1.13 (qol #16)
+	}
+
+	// Nixie 1.23.10 (the Libraries review's Minor 5): Clear set eight filters one by one, and each went over the whole library (the grid,
+	// the Filter menu's counts): at least four times with nothing on (an empty list's Clear still says it changed), once more for each
+	// switch that was on. Set together they are one change, and none when nothing changed (as OneOrder does for the sort)
+	private bool _filterBatch;
+	private bool _filterBatched;
+
+	private void OneFilterChange(Action set)
+	{
+		if (_filterBatch)
+		{
+			set();
+			return;
+		}
+
+		_filterBatch = true;
+		_filterBatched = false;
+		try
+		{
+			set();
+		}
+		finally
+		{
+			_filterBatch = false;
+		}
+
+		if (_filterBatched)
+		{
+			_filterBatched = false;
+			FilterChanged();
+		}
 	}
 
 	// Seaglass 1.1.4 (layout audit, item 6): one continuously scrolling grid, as every streaming app has, not pages of 100
@@ -412,7 +456,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			}
 
 			var item = BaseItemViewModel.FromDto(dto);
-			_byId[key] = item;
+			lock (_marksLock)
+			{
+				_byId[key] = item;
+			}
+
 			_all.Add(item);
 			_tally.Add(item); // Nixie 1.14.5
 			added.Add(item);
@@ -432,7 +480,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				continue;
 			}
 
-			_byId[key] = item;
+			lock (_marksLock)
+			{
+				_byId[key] = item;
+			}
+
 			_all.Add(item);
 			_tally.Add(item); // Nixie 1.14.5
 		}
@@ -660,7 +712,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	public bool OffersMyRating => MyRatings?.Offered == true;
 
 	/// <summary>The keys Sort offers now, in its order: the watchlist's on a Silo sign-in (B6), "My rating" last where it is offered.</summary>
-	public IReadOnlyList<ItemSortBy> SortKeys => LibraryBrowse.SortKeysWith(watchlist: HasWatchlist, myRating: OffersMyRating);
+	/// <remarks>
+	/// Nixie 1.23.10 (the Libraries review's Major 3): not "Date played" or "Play count" where the cards carry neither (native Silo:
+	/// <see cref="IJellyfinClient.CardsLackPlays"/>). Both were offered there, and the grid stayed A to Z under "Date played · newest first".
+	/// </remarks>
+	public IReadOnlyList<ItemSortBy> SortKeys => LibraryBrowse.SortKeysWith(watchlist: HasWatchlist, myRating: OffersMyRating, plays: !JellyfinClient.CardsLackPlays);
 
 	/// <summary>Bumped when the user's ratings change under "My rating": the grid is sorted again.</summary>
 	[ObservableProperty]
@@ -734,7 +790,9 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	}
 
 	// a key Sort doesn't offer now ("My rating" kept from a Silo sign-in that has ended) is the title order
-	private ItemSortBy Offered(ItemSortBy sortBy) => sortBy == LibraryBrowse.MyRating && !OffersMyRating ? ItemSortBy.Name : sortBy;
+	// 1.23.10: nor a sort by plays the cards don't carry (kept from a Jellyfin sign-in, or from before 1.23.10)
+	private ItemSortBy Offered(ItemSortBy sortBy) =>
+		(sortBy == LibraryBrowse.MyRating && !OffersMyRating) || (sortBy is ItemSortBy.DatePlayed or ItemSortBy.PlayCount && JellyfinClient.CardsLackPlays) ? ItemSortBy.Name : sortBy;
 	// end 1.12 (silo, B4)
 
 	public ReadOnlyObservableCollection<BaseItemViewModel> Items => _items;
@@ -878,11 +936,40 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// many ("Loading… 1,200 of 25,842 movies"); the sorts, the filters and the A to Z work on the titles in so far.
 	/// </summary>
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(CanLoadRest))]
 	public partial bool IsLoadingMore { get; private set; }
 
 	/// <summary>A page failed every try: the library is shown as far as it came, and the counts say the rest did not load (R reads it again).</summary>
 	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(CanLoadRest))]
 	public partial bool LoadStopped { get; private set; }
+
+	// ---- Nixie 1.23.10 (the Libraries review's Major 2): a read that stopped part way goes on from where it stopped ----------------
+
+	/// <summary>
+	/// The toolbar offers "Load the rest": the read stopped part way (a page failed every try, or the server asked for a pause longer
+	/// than a page waits) and its reader can go on from that page. Only R went past it, and R reads the whole library again.
+	/// </summary>
+	public bool CanLoadRest => LoadStopped && !IsLoadingMore && _reader is { HasFailed: true, IsDone: false, Next: > 0 };
+
+	/// <summary>"Load the rest": reads on from the page the read stopped at, into the grid as it is (its sort, its filters, its place).</summary>
+	[RelayCommand]
+	public void LoadRest()
+	{
+		if (!CanLoadRest || _reader is not { } reader || !reader.Resume())
+		{
+			return;
+		}
+
+		_loading?.Cancel(); // (the read that stopped is over; a page left meanwhile cancelled it already)
+		var loading = _loading = new CancellationTokenSource();
+		LoadStopped = false;
+		IsLoadingMore = true;
+		UpdateBrowse();
+		_logger?.LogInformation("Library {Library}: Load the rest: reading on from {Read} titles", _library?.Name, reader.Next);
+		RestLoaded = ReadRestAsync(reader, loading);
+	}
+	// end 1.23.10
 
 	/// <summary>The pages after the first, while they are read (done at once when there are none). Tests wait for it.</summary>
 	public Task RestLoaded { get; private set; } = Task.CompletedTask;
@@ -1261,11 +1348,13 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		SaveView();
 	}
 
-	private void SaveView() => LibraryViews.Save(_localSettings, _library?.Id, new LibraryView(Density, Layout, Art));
+	// 1.23.10 (the Libraries review's Minor 7): per server and user, as the sort and the filters are (a native Silo library has the same
+	// id on every Silo server, and two profiles of one server shared a view)
+	private void SaveView() => LibraryViews.Save(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, _library?.Id, new LibraryView(Density, Layout, Art));
 
 	private void ReadView()
 	{
-		var view = LibraryViews.Read(_localSettings, _library?.Id);
+		var view = LibraryViews.Read(_localSettings, JellyfinClient.BaseUrl, JellyfinClient.UserId, _library?.Id);
 		Density = view.Density;
 		Layout = view.Layout;
 		Art = view.Art;
@@ -1417,7 +1506,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		{
 			CountText = LibraryCountText = ShowingText = "";
 		}
-		else if (IsLoadingMore || (LoadStopped && whole > all))
+		else if (IsLoadingMore || (LoadStopped && (whole > all || CanLoadRest))) // 1.23.10: a read that can go on is never said whole
 		{
 			LibraryCountText = IsLoadingMore ? LibraryBrowse.LoadingText(all, whole, kind) : LibraryBrowse.StoppedText(all, whole, kind);
 			CountText = shown == all ? LibraryCountText : LibraryBrowse.PartCountText(shown, all, kind, IsLoadingMore);
@@ -1572,7 +1661,9 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		}
 
 		LibraryPlaces.Remember(JellyfinClient.UserId, library, new LibraryPlace(SortBy, Order, [.. Filter.Genres], [.. Filter.Tags], [.. Filter.Years],
-			[.. Filter.OfficialRatings], item?.Id, offset, Filter.Unwatched, Filter.Favorites, Filter.Watchlist, IsForYou)); // 1.12 (B6); 1.13 (D2)
+			// 1.23.10 (the Libraries review's Minor 6): not an Unwatched a Nixie collection turned on: the place doesn't hold the collection,
+			// so R put back "every unwatched title" without it, and the next filter change saved that as the person's own
+			[.. Filter.OfficialRatings], item?.Id, offset, Filter.Unwatched && !_unwatchedByCollection, Filter.Favorites, Filter.Watchlist, IsForYou)); // 1.12 (B6); 1.13 (D2)
 	}
 
 	/// <summary>Back in the library: its sort and filters as they were, the grid as far down, and the card that was left gets the focus.</summary>
@@ -1587,7 +1678,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			Replace(Filter.Years, place.Years);
 			Replace(Filter.OfficialRatings, place.OfficialRatings);
 
-			Filter.Unwatched = place.Unwatched;
+			// (1.23.10: a kept page whose Nixie collection is still picked keeps the Unwatched it turned on: the place doesn't hold that one)
+			Filter.Unwatched = place.Unwatched || (_unwatchedByCollection && Filter.Unwatched);
 			Filter.Favorites = place.Favorites;
 			Filter.Watchlist = place.Watchlist; // 1.12 (B6)
 		}
@@ -1687,17 +1779,21 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 	/// <summary>Filter's "Clear filters": every check box off.</summary>
 	[RelayCommand]
-	public void ClearFilters()
+	public void ClearFilters() => OneFilterChange(() =>
 	{
 		Filter.Unwatched = false;
 		Filter.Favorites = false;
 		Filter.Watchlist = false; // 1.12 (B6)
 		Filter.Preset = null;
-		Filter.Genres.Clear();
-		Filter.Tags.Clear();
-		Filter.Years.Clear();
-		Filter.OfficialRatings.Clear();
-	}
+		// 1.23.10: only the lists that hold something (an empty list's Clear still raises a change)
+		foreach (var list in new[] { Filter.Genres, Filter.Tags, Filter.Years, Filter.OfficialRatings })
+		{
+			if (list.Count > 0)
+			{
+				list.Clear();
+			}
+		}
+	});
 
 	/// <summary>The direction, apart from the sort (one click, no menu): ascending and descending in turn.</summary>
 	[RelayCommand]
@@ -1912,7 +2008,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				{
 					var dto = await JellyfinClient.GetItem(id);
 					lookup.Token.ThrowIfCancellationRequested();
-					return dto is null ? LoadMessages.CouldNotLoad("this library") : await Initialize(dto);
+					return dto is null ? LoadMessages.CouldNotLoad("this library", mayBeGone: true) : await Initialize(dto);
 				}
 				finally
 				{
@@ -1979,7 +2075,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 
 			if (first is null)
 			{
-				return LoadMessages.CouldNotLoad(playlist ? "this playlist" : "this library");
+				return LoadMessages.CouldNotLoad(playlist ? "this playlist" : "this library", mayBeGone: true); // 1.23.10: or that the server no longer has it
 			}
 
 			// Nixie 1.3.1: a playlist in its own order: each item's place, then the order (before the items, so they come sorted)
@@ -1989,7 +2085,11 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			IsLoadingMore = reader is { IsDone: false };
 
 			// a Retry starts from what the server has now
-			_byId.Clear();
+			lock (_marksLock)
+			{
+				_byId.Clear();
+			}
+
 			_all.Clear();
 			_tally.Clear(); // Nixie 1.14.5
 			StopSorting(); // 1.12.5: an order on its way, or one kept, was the old titles'
@@ -2006,7 +2106,8 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			}
 			// Nixie 1.13 (D2): a genre page whose first page holds none of its genre's titles (the library's newest 100: a rare genre's
 			// are further on) reads on until one comes, or every page is in: "Nothing in Western here" only when it is so
-			while (_genre is not null && _all.Count == 0 && reader is { IsDone: false, HasFailed: false } && await reader.ReadNextAsync(cancellationToken) is { } more)
+			// (1.23.10: the first screen waits on these pages, so not through a pause the server asks for: it fails, and the page says why)
+			while (_genre is not null && _all.Count == 0 && reader is { IsDone: false, HasFailed: false } && await reader.ReadNextAsync(cancellationToken, waitPauses: false) is { } more)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 				Add(more);
@@ -2098,7 +2199,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			{
 				if (reader is { HasFailed: true })
 				{
-					return LoadMessages.CouldNotLoad("this library"); // its pages stopped before any of the genre's came
+					return LoadMessages.CouldNotLoad("this library", mayBeGone: true); // its pages stopped before any of the genre's came
 				}
 
 				return LoadOutcome.Empty($"Nothing in {genre.Genre} here", $"{CollectionNames.DisplayView(dto)} has no titles in {genre.Genre} now.");

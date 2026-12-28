@@ -23,10 +23,10 @@ public sealed class LibraryFilterModelTests
 		UserData = new UserItemDataDto { Played = played, IsFavorite = favorite },
 	};
 
-	private static async Task<LibraryViewModel> Library(IEnumerable<BaseItemDto> items, BaseItemDto? library = null, ILocalSettingsService? settings = null)
+	private static async Task<LibraryViewModel> Library(IEnumerable<BaseItemDto> items, BaseItemDto? library = null, ILocalSettingsService? settings = null, Guid? user = null)
 	{
 		var client = new Mock<IJellyfinClient>();
-		client.SetupGet(x => x.UserId).Returns(Guid.NewGuid());
+		client.SetupGet(x => x.UserId).Returns(user ?? Guid.NewGuid());
 		client.SetupLibrary([.. items]);
 		var vm = new LibraryViewModel(client.Object, settings);
 		await vm.OnNavigatedTo(library ?? Movies);
@@ -263,24 +263,31 @@ public sealed class LibraryFilterModelTests
 
 	// ---- items 12 and 13: each library's view, kept
 
+	private sealed class Removed(string folder) : IDisposable
+	{
+		public void Dispose() => TestFolder.Delete(folder);
+	}
+
 	[Fact]
 	public async Task EachLibrarysView_IsKept_ByLibrary()
 	{
-		var store = new Dictionary<string, string>();
-		var settings = new Mock<ILocalSettingsService>();
-		settings.Setup(x => x.ReadSetting(LibraryViews.Key, It.IsAny<string>())).Returns(() => store.GetValueOrDefault(LibraryViews.Key, ""));
-		settings.Setup(x => x.SaveSetting(LibraryViews.Key, It.IsAny<string>())).Callback<string, string>((k, v) => store[k] = v);
+		// 1.23.10: a view is kept by server and user (Libraries12310Tests: two users, two servers), in the kept choices: a real store
+		var root = Path.Combine(Path.GetTempPath(), "nixie-library-views-" + Guid.NewGuid().ToString("N"));
+		Directory.CreateDirectory(root);
+		using var folder = new Removed(root);
+		ILocalSettingsService kept = new FluentFin.Core.Services.LocalSettingsService(new FluentFin.Core.KnownFolders(root));
+		var user = Guid.NewGuid();
 
 		var shows = new BaseItemDto { Id = Guid.NewGuid(), Name = "Shows", CollectionType = BaseItemDto_CollectionType.Tvshows };
-		var vm = await Library(Sample(), Movies, settings.Object);
+		var vm = await Library(Sample(), Movies, kept, user);
 		Assert.Equal((LibraryDensity.Medium, LibraryLayout.Grid, LibraryArt.Stills), (vm.Density, vm.Layout, vm.Art));
 		vm.SetDensity(LibraryDensity.Small);
 		vm.SetLayout(LibraryLayout.List);
 		vm.SetArt(LibraryArt.Posters);
 
-		var again = await Library(Sample(), Movies, settings.Object);
+		var again = await Library(Sample(), Movies, kept, user);
 		Assert.Equal((LibraryDensity.Small, LibraryLayout.List, LibraryArt.Posters, true), (again.Density, again.Layout, again.Art, again.IsList));
-		var other = await Library(Sample(), shows, settings.Object);
+		var other = await Library(Sample(), shows, kept, user);
 		Assert.Equal((LibraryDensity.Medium, LibraryLayout.Grid), (other.Density, other.Layout));
 	}
 

@@ -84,6 +84,13 @@ public sealed class ServerClient : IJellyfinClient, IJournalServer
 
 	public bool SortsLibraryBy(ItemSortBy sortBy) => _active.SortsLibraryBy(sortBy);
 
+	// 1.23.10
+	public TimeSpan PauseAsked => _active.PauseAsked;
+
+	public Task WaitOutPause(CancellationToken cancellationToken) => _active.WaitOutPause(cancellationToken);
+
+	public bool CardsLackPlays => _active.CardsLackPlays;
+
 	public Task ResetProgress(Guid id) => _active.ResetProgress(id);
 
 	public Task<bool> SetResumePosition(Guid id, long positionTicks) => _active.SetResumePosition(id, positionTicks);

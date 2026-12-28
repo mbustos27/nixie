@@ -111,23 +111,64 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 	/// The next page; null when every page is in (<see cref="IsDone"/>) or a page failed every try (<see cref="HasFailed"/>).
 	/// Throws <see cref="OperationCanceledException"/> when <paramref name="cancellationToken"/> is cancelled.
 	/// </summary>
-	public async Task<IReadOnlyList<BaseItemDto>?> ReadNextAsync(CancellationToken cancellationToken = default)
+	/// <remarks>
+	/// Nixie 1.23.10 (the Libraries review's Major 2): a page that failed while the server's own pause runs (native Silo's 429 or 503 with a
+	/// <c>Retry-After</c>: <see cref="IJellyfinClient.PauseAsked"/>) waits the pause out and is asked again, the same size, and the wait is
+	/// no failed try. One pause of 30 s used up all three tries in 3 s (each failed at once, with nothing sent), and the library stayed part
+	/// read. A pause of up to <see cref="PauseMost"/> is waited, <see cref="PausesMost"/> in a row for one page; past either the reader
+	/// stops (<see cref="HasFailed"/>) and <see cref="Resume"/> lets it go on from the same page. Not with
+	/// <paramref name="waitPauses"/> off (a first screen that waits on this page: it fails as before, and its page says why).
+	/// </remarks>
+	public async Task<IReadOnlyList<BaseItemDto>?> ReadNextAsync(CancellationToken cancellationToken = default, bool waitPauses = true)
 	{
 		if (IsDone || HasFailed)
 		{
 			return null;
 		}
 
+		// the person asked to go on (Resume) while the server's pause still runs: that one pause is waited out, up to AskedPauseMost
+		if (_asked)
+		{
+			_asked = false;
+			if (waitPauses && PauseLeft() is var left && left > PauseMost && left <= AskedPauseMost)
+			{
+				Log?.LogInformation("Library {Library}: asked to go on; the server's pause has {Seconds:0} s left, then the page from {Start}", library.Name, left.TotalSeconds, Next);
+				await client.WaitOutPause(cancellationToken).ConfigureAwait(false);
+			}
+		}
+
+		var pauses = 0;
 		for (var tried = 1; ; tried++)
 		{
 			cancellationToken.ThrowIfCancellationRequested();
 			var size = Size;
-			var (answer, took) = await AskAsync(Next, size, withTotal: false, cancellationToken).ConfigureAwait(false);
+			// a pause still running that is longer than is waited: the page would fail with nothing sent
+			(BaseItemDtoQueryResult? Answer, TimeSpan Took) asked = waitPauses && PauseLeft() > PauseMost
+				? (null, TimeSpan.Zero)
+				: await AskAsync(Next, size, withTotal: false, cancellationToken).ConfigureAwait(false);
+			var (answer, took) = asked;
 			cancellationToken.ThrowIfCancellationRequested();
 			if (answer?.Items is { } items)
 			{
 				Took(items.Count, size, took, items);
 				return items;
+			}
+
+			// 1.23.10: the server asked for a pause: waited out, then the same page again; not a failed try
+			if (waitPauses && PauseLeft() is var pause && pause > TimeSpan.Zero)
+			{
+				if (pause > PauseMost || pauses >= PausesMost)
+				{
+					HasFailed = true;
+					Log?.LogWarning("Library {Library}: stopped at {Read} of {Total} titles: the server asked for a pause of {Seconds:0} s ({Pauses} waited for this page)", library.Name, Next, Total?.ToString() ?? "?", pause.TotalSeconds, pauses);
+					return null;
+				}
+
+				pauses++;
+				tried--;
+				Log?.LogInformation("Library {Library}: the server asked for a pause; the page from {Start} is asked again in {Seconds:0.0} s", library.Name, Next, pause.TotalSeconds);
+				await client.WaitOutPause(cancellationToken).ConfigureAwait(false);
+				continue;
 			}
 
 			// failed or too slow: smaller, after a pause
@@ -143,6 +184,42 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 			await Pause(tried, cancellationToken).ConfigureAwait(false);
 		}
 	}
+
+	// ---- Nixie 1.23.10: the server's own pause -----------------------------------------------------------------------------------
+
+	/// <summary>The longest pause the server asks for that a page waits out; a longer one stops the reader (the page offers to go on).</summary>
+	public static readonly TimeSpan PauseMost = TimeSpan.FromMinutes(2);
+
+	/// <summary>How many pauses in a row one page waits out before the reader stops.</summary>
+	public const int PausesMost = 3;
+
+	// what is left of the pause the server asked for (none for a reader of another request: it has no client)
+	private TimeSpan PauseLeft() => client is null ? TimeSpan.Zero : client.PauseAsked;
+
+	/// <summary>
+	/// A reader that stopped part way (<see cref="HasFailed"/>, after its first page) reads on from the page it stopped at with the next
+	/// <see cref="ReadNextAsync"/>. False when there is nothing to go on with.
+	/// </summary>
+	public bool Resume()
+	{
+		if (!HasFailed || IsDone || Next <= 0)
+		{
+			return false;
+		}
+
+		HasFailed = false;
+		_asked = true;
+		return true;
+	}
+
+	/// <summary>
+	/// The longest pause waited out once the person asked to go on (<see cref="Resume"/>): the button would else do nothing they can see
+	/// for as long as the server's pause runs. A longer one stops the reader again at once.
+	/// </summary>
+	public static readonly TimeSpan AskedPauseMost = TimeSpan.FromMinutes(10);
+
+	private bool _asked;
+	// end 1.23.10
 
 	/// <summary>Every page, one after another; null when one failed every try.</summary>
 	public async Task<IReadOnlyList<BaseItemDto>?> ReadAllAsync(CancellationToken cancellationToken = default)

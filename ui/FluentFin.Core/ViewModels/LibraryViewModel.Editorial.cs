@@ -26,6 +26,12 @@ public partial class LibraryViewModel
 			return IsLoadingMore ? $"Loading… {_all.Count:N0} of {count}" : $"{_all.Count:N0} of {count} · the rest didn't load";
 		}
 
+		if (_all.Count > 0 && CanLoadRest)
+		{
+			// 1.23.10: stopped with no count from the server: never said whole while it can go on
+			return $"{EditorialLibrary.Count(_all.Count, _library?.CollectionType)} · the rest didn't load";
+		}
+
 		return EditorialLibrary.Summary(_all, _library?.CollectionType, DateTimeOffset.UtcNow);
 	}
 

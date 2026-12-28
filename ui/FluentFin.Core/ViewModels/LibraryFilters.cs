@@ -146,6 +146,40 @@ public static class LibraryViews
 	private static readonly Lock s_lock = new();
 	private static readonly Dictionary<string, LibraryView> s_session = [];
 
+	// ---- Nixie 1.23.10 (the Libraries review's Minor 7): per server and user ----
+
+	/// <summary>The view's name among the kept choices (<see cref="KeptChoices"/>).</summary>
+	public static string ViewOf(Guid library) => $"library:{library:N}:view";
+
+	/// <summary>
+	/// The library's view for this server and user (<see cref="KeptChoices"/>, as its sort and its filters): the id alone was the key, and a
+	/// native Silo library has the same id on every Silo server, so one server's list with small rows opened on the other, and two profiles
+	/// of one server shared a view. A view kept before this (by the id alone) is still read until its user picks one here, so nobody
+	/// loses theirs. With no user or no settings (tests), by the id alone as before.
+	/// </summary>
+	public static LibraryView Read(ILocalSettingsService? settings, string? serverUrl, Guid user, Guid? library)
+	{
+		if (settings is null || user == Guid.Empty || library is not { } id)
+		{
+			return Read(settings, library);
+		}
+
+		return KeptChoices.Read(settings, serverUrl, user, ViewOf(id)) is { } kept ? Decode(kept) : Read(settings, library);
+	}
+
+	/// <summary>Keeps the library's view for this server and user (forgotten with the server: <see cref="KeptChoices.ForgetServer"/>).</summary>
+	public static void Save(ILocalSettingsService? settings, string? serverUrl, Guid user, Guid? library, LibraryView view)
+	{
+		if (settings is null || user == Guid.Empty || library is not { } id)
+		{
+			Save(settings, library, view);
+			return;
+		}
+
+		KeptChoices.Save(settings, serverUrl, user, ViewOf(id), Encode(view));
+	}
+	// end 1.23.10
+
 	public static LibraryView Read(ILocalSettingsService? settings, Guid? library)
 	{
 		if (library is not { } id)
