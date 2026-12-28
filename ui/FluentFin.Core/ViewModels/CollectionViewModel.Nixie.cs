@@ -229,7 +229,7 @@ public partial class CollectionViewModel
 		var silo = SiloCollections.Of(JellyfinClient);
 		SavesToSilo = silo is not null;
 		var siloMay = silo?.CanSaveAsync() ?? Task.FromResult<bool?>(false);
-		var items = await nixie.LoadItems(JellyfinClient);
+		var items = await nixie.LoadItems(JellyfinClient, UntilLeft());
 		var mayMake = await siloMay;
 		if (items is null)
 		{

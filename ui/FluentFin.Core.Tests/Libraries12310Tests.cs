@@ -270,6 +270,24 @@ public sealed class Libraries12310Tests : IDisposable
 		Assert.Equal(LibraryPageReader.FirstPageSize + size, reader.Next);
 	}
 
+	// the review round: a read that shows nothing until every page is in (a saved filter's page) waits out no pause: it fails as in 1.23.9
+	[Fact]
+	public async Task AWholeReadForAPageThatShowsNothingMeanwhile_WaitsOutNoPause_AndFailsAsBefore()
+	{
+		_fake.List = FakeSiloCatalog.Films(Big);
+		var movies = await Movies();
+		_pagesAsked = 0;
+		_refuses = asked => asked == 3 ? new SiloException(SiloFailure.Busy, 429, TimeSpan.FromSeconds(90), code: "rate_limited") : null;
+		var reader = new LibraryPageReader(_client, movies) { Pause = (_, _) => Task.CompletedTask };
+
+		Assert.Null(await reader.ReadAllAsync().WaitAsync(TimeSpan.FromSeconds(30)));
+		Assert.True(reader.HasFailed);
+		lock (_waited)
+		{
+			Assert.DoesNotContain(_waited, x => x > TimeSpan.FromSeconds(10)); // the 90 s were not waited
+		}
+	}
+
 	[Fact]
 	public async Task AJellyfinServer_WaitsForNoPause_AndFailsAPageAsBefore()
 	{
@@ -514,6 +532,55 @@ public sealed class LibraryMinors12310Tests : IDisposable
 		Assert.Empty(vm.AppliedFilters);
 		Assert.Equal((0, false, false, 3), (vm.FilterCount, vm.Filter.Unwatched, vm.Filter.Favorites, vm.UnwatchedCount));
 		Assert.Null(KeptChoices.Read(Start(), null, user, LibraryFilterKeep.ViewOf(Movies.Id!.Value)));
+	}
+
+	// ---- the review round ----
+
+	// a saved filter's page reads its whole library before it shows anything: leaving the page ends the read (it read on for nobody)
+	[Fact]
+	public async Task LeavingASavedFiltersPage_EndsItsWholeLibraryRead()
+	{
+		var client = new Mock<IJellyfinClient>();
+		client.Setup(x => x.GetUserViews()).ReturnsAsync([Movies]);
+		var asked = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
+		client.Setup(x => x.GetLibraryItems(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+			.Returns<BaseItemDto, int, int, bool, CancellationToken>(async (_, _, _, _, ct) =>
+			{
+				asked.TrySetResult(ct);
+				await Task.Delay(Timeout.Infinite, ct); // a server that takes its time
+				return null;
+			});
+		var commands = new GlobalCommands(Mock.Of<INavigationServiceCore>(), client.Object, Mock.Of<INavigationViewServiceCore>(), Mock.Of<FluentFin.Core.Settings.ISettings>());
+		var vm = new CollectionViewModel(client.Object, commands);
+		var saved = new FluentFin.Core.SmartCollections.SmartCollection("saved:probe", FluentFin.Core.SmartCollections.SmartCollectionKind.Saved, "Probe", "", false, [])
+		{
+			Filter = new FluentFin.Core.SmartCollections.SavedFilter(Movies.Id!.Value, "Movies", Unwatched: true),
+		};
+
+		var opening = vm.OnNavigatedTo(new NixieCollection(saved));
+		var token = await asked.Task.WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.False(token.IsCancellationRequested);
+		await vm.OnNavigatedFrom();
+
+		Assert.True(token.IsCancellationRequested, "the read went on after the page was left");
+		await opening.WaitAsync(TimeSpan.FromSeconds(20));
+		Assert.NotEqual(LoadStatus.Failed, vm.State.Status); // left, not failed: no "Couldn't load" waits on a page nobody is on
+	}
+
+	// ServerClient passes the three on to the client in use: without it a Silo sign-in read as Jellyfin (both sorts offered, no pause waited)
+	[Fact]
+	public async Task ServerClient_PassesOn_CardsLackPlays_PauseAsked_AndWaitOutPause()
+	{
+		var inUse = new Mock<IJellyfinClient>();
+		inUse.SetupGet(x => x.CardsLackPlays).Returns(true);
+		inUse.SetupGet(x => x.PauseAsked).Returns(TimeSpan.FromSeconds(7));
+		using var stop = new CancellationTokenSource();
+		IJellyfinClient router = new ServerClient(inUse.Object, Mock.Of<IJellyfinClient>());
+
+		Assert.True(router.CardsLackPlays);
+		Assert.Equal(TimeSpan.FromSeconds(7), router.PauseAsked);
+		await router.WaitOutPause(stop.Token);
+		inUse.Verify(x => x.WaitOutPause(stop.Token), Times.Once);
 	}
 
 	// ---- 6 ----

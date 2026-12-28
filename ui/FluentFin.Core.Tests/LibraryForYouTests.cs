@@ -284,10 +284,11 @@ public sealed class LibraryForYouTests : IDisposable
 	private sealed record Opened(LibraryViewModel Vm, Mock<IJellyfinClient> Client, FakeIndex Index);
 
 	private static async Task<Opened> Open(ILocalSettingsService settings, Guid user, object parameter, FakeIndex index, IReadOnlyList<BaseItemDto>? items = null, bool reloaded = false,
-		bool laterPagesWait = false, IReadOnlyList<BaseItemDto>? resume = null, TimeSpan? resumeWait = null)
+		bool laterPagesWait = false, IReadOnlyList<BaseItemDto>? resume = null, TimeSpan? resumeWait = null, bool lacksPlays = false)
 	{
 		var client = new Mock<IJellyfinClient>();
 		client.SetupGet(x => x.UserId).Returns(user);
+		client.SetupGet(x => x.CardsLackPlays).Returns(lacksPlays); // 1.23.10: as native Silo says of its own cards
 		client.SetupLibrary(items ?? Cards(Small()));
 		if (resume is not null)
 		{
@@ -718,6 +719,27 @@ public sealed class LibraryForYouTests : IDisposable
 
 	// the review's Major 1: a genre page read every page of the library from the server and kept the genre's (about 190 requests on
 	// 190,000 titles; an old genre showed placeholders for minutes). It is made from the library index on this PC: every title at once
+	// Nixie 1.23.10 (the review round): on native Silo the library's own cards carry no last play and no play count, so its Sort offers
+	// neither; a genre page's cards are the index's, which keeps both: its Sort offers them and they sort. Only a genre page on the server's
+	// cards (no index on this PC yet) loses them.
+	[Fact]
+	public async Task TheGenrePage_OnAServerWhoseCardsLackPlays_StillSortsByDatePlayedAndPlayCount_FromTheIndex()
+	{
+		var titles = Enumerable.Range(0, 6).Select(i => Film($"Western {i}", ["Western"], i, played: i is 2 or 4, last: i == 2 ? Now.AddDays(-1) : i == 4 ? Now.AddDays(-9) : null)).ToList();
+		var genre = (await Open(Start(), Guid.NewGuid(), new LibraryGenre(Movies, "Western", Unwatched: false), new FakeIndex(Index(titles)), Cards(titles), lacksPlays: true)).Vm;
+
+		Assert.Contains(ItemSortBy.DatePlayed, genre.SortKeys);
+		Assert.Contains(ItemSortBy.PlayCount, genre.SortKeys);
+		genre.SetSort(ItemSortBy.DatePlayed, SortOrder.Descending);
+		Assert.Equal(["Western 2", "Western 4"], genre.Items.Take(2).Select(x => x.Name)); // the last played first
+		Assert.Equal(ItemSortBy.DatePlayed, genre.SortBy);
+
+		// the library's own page there: neither (its cards are the server's)
+		var library = (await Open(Start(), Guid.NewGuid(), Movies, new FakeIndex(Index(titles)), Cards(titles), lacksPlays: true)).Vm;
+		Assert.DoesNotContain(ItemSortBy.DatePlayed, library.SortKeys);
+		Assert.DoesNotContain(ItemSortBy.PlayCount, library.SortKeys);
+	}
+
 	[Fact]
 	public async Task TheGenrePage_IsMadeFromTheLibraryIndexOnThisPC_EveryTitleAtOnce_NoServerPageRead()
 	{

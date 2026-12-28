@@ -716,7 +716,17 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// Nixie 1.23.10 (the Libraries review's Major 3): not "Date played" or "Play count" where the cards carry neither (native Silo:
 	/// <see cref="IJellyfinClient.CardsLackPlays"/>). Both were offered there, and the grid stayed A to Z under "Date played · newest first".
 	/// </remarks>
-	public IReadOnlyList<ItemSortBy> SortKeys => LibraryBrowse.SortKeysWith(watchlist: HasWatchlist, myRating: OffersMyRating, plays: !JellyfinClient.CardsLackPlays);
+	public IReadOnlyList<ItemSortBy> SortKeys => LibraryBrowse.SortKeysWith(watchlist: HasWatchlist, myRating: OffersMyRating, plays: !LacksPlays);
+
+	/// <summary>
+	/// Whether this page's cards lack a last play and a play count: the server's own cards do on native Silo, but a genre page's cards are
+	/// made from the library index on this PC, which keeps both (1.23.10, the review round: both sorts worked there and were hidden with
+	/// the library's). Only while the index hasn't the library does a genre page show the server's cards (<see cref="_serverCards"/>).
+	/// </summary>
+	private bool LacksPlays => JellyfinClient.CardsLackPlays && (!IsGenreView || _serverCards);
+
+	// a genre page whose titles came from the server's pages (no library index on this PC yet)
+	private bool _serverCards;
 
 	/// <summary>Bumped when the user's ratings change under "My rating": the grid is sorted again.</summary>
 	[ObservableProperty]
@@ -792,7 +802,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	// a key Sort doesn't offer now ("My rating" kept from a Silo sign-in that has ended) is the title order
 	// 1.23.10: nor a sort by plays the cards don't carry (kept from a Jellyfin sign-in, or from before 1.23.10)
 	private ItemSortBy Offered(ItemSortBy sortBy) =>
-		(sortBy == LibraryBrowse.MyRating && !OffersMyRating) || (sortBy is ItemSortBy.DatePlayed or ItemSortBy.PlayCount && JellyfinClient.CardsLackPlays) ? ItemSortBy.Name : sortBy;
+		(sortBy == LibraryBrowse.MyRating && !OffersMyRating) || (sortBy is ItemSortBy.DatePlayed or ItemSortBy.PlayCount && LacksPlays) ? ItemSortBy.Name : sortBy;
 	// end 1.12 (silo, B4)
 
 	public ReadOnlyObservableCollection<BaseItemViewModel> Items => _items;
@@ -2068,6 +2078,17 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// server's pages (read whole, the genre's kept) only while the index hasn't the library
 			var fromIndex = !playlist && IsGenreView ? await GenreTitlesAsync(dto, cancellationToken) : null;
 			cancellationToken.ThrowIfCancellationRequested();
+			// 1.23.10 (the review round): a genre page on the server's cards has no plays to sort by where the server's cards lack them
+			if (_serverCards != (IsGenreView && fromIndex is null))
+			{
+				_serverCards = IsGenreView && fromIndex is null;
+				OnPropertyChanged(nameof(SortKeys));
+				if (Offered(SortBy) != SortBy)
+				{
+					SetSort(ItemSortBy.Name, SortOrder.Ascending);
+				}
+			}
+
 			var reader = playlist || fromIndex is not null ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger, Order = asked };
 			_reader = reader; // 1.7.5
 			var first = playlist ? (await JellyfinClient.GetPlaylistItems(dto.Id!.Value))?.Items : fromIndex?.Select(x => x.Dto).ToList() ?? await reader!.ReadFirstAsync(cancellationToken);

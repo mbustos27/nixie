@@ -222,6 +222,11 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 	// end 1.23.10
 
 	/// <summary>Every page, one after another; null when one failed every try.</summary>
+	/// <remarks>
+	/// Nixie 1.23.10 (the review round): the server's pauses are not waited out here. Its callers show nothing until every page is in (a
+	/// saved filter's page), so a pause held the page on its loading state for minutes with no word; it fails as in 1.23.9, in about 3 s,
+	/// and the page says why with Try again.
+	/// </remarks>
 	public async Task<IReadOnlyList<BaseItemDto>?> ReadAllAsync(CancellationToken cancellationToken = default)
 	{
 		if (await ReadFirstAsync(cancellationToken).ConfigureAwait(false) is not { } first)
@@ -230,7 +235,7 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 		}
 
 		var all = new List<BaseItemDto>(first);
-		while (await ReadNextAsync(cancellationToken).ConfigureAwait(false) is { } page)
+		while (await ReadNextAsync(cancellationToken, waitPauses: false).ConfigureAwait(false) is { } page)
 		{
 			all.AddRange(page);
 		}

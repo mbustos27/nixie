@@ -274,8 +274,23 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		}
 	}
 
+	// Nixie 1.23.10 (the review round): a Nixie collection's read (a saved filter reads its whole library) ends when the page is left;
+	// it read on for nobody. A new one for each visit.
+	private CancellationTokenSource _left = new();
+
+	private CancellationToken UntilLeft()
+	{
+		if (_left.IsCancellationRequested)
+		{
+			_left = new CancellationTokenSource();
+		}
+
+		return _left.Token;
+	}
+
 	public Task OnNavigatedFrom()
 	{
+		_left.Cancel(); // 1.23.10
 		Pictures.Leave(); // 1.21.1
 		ListenToRatings(false); // 1.12 (silo, B4)
 		return Task.CompletedTask;
@@ -309,7 +324,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		{
 			await State.RefreshBehindAsync(async newest =>
 			{
-				if (await nixie.LoadItems(JellyfinClient) is not { } items)
+				if (await nixie.LoadItems(JellyfinClient, UntilLeft()) is not { } items)
 				{
 					return LoadMessages.CouldNotLoad("this collection");
 				}
