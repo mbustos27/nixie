@@ -12,6 +12,6 @@
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native' }
         RunArgs = @{ LatencyRule = '^/api/v2/collections/server=status:403' }
         Themes = @('Classic', 'Cinematic'); Sizes = 'none'; Dev = $true; Minutes = 8
-        Fails173 = 'not revert-run on an older build as a whole: on 1.23.8 (0ae6cf3a) there is no warning (the UnreadBar check fails, the page reads as if there were none) and the collection page shows both buttons (their check fails)'
+        Fails173 = 'run on 1.23.8''s code (0ae6cf3a) during 1.23.10: Classic 11 of 14, Cinematic 11 of 14: there is no warning (not drawn, no Try again), so its words and its place under the heading fail too, and the run stops there. The collection page''s buttons are not reached on that code, so their check has no run on it.'
     }
 ) }
