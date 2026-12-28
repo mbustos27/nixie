@@ -368,6 +368,45 @@ public sealed class CollectionsPageTests : IDisposable
 		await vm.OnNavigatedTo(set);
 
 		Assert.True(vm.CanMarkWatched);
+		Assert.True(vm.CanFavorite); // 1.23.9: a Jellyfin server's box set keeps both, as before
+	}
+
+	// 1.23.9 (the shipped-feature review's 2): a server that takes no mark for a collection (Silo): neither button, nothing sent; a Nixie
+	// collection there keeps its Favorite (kept on this PC)
+	[Fact]
+	public async Task OnAServerThatTakesNoMarkForACollection_ItsPageOffersNeitherButton_AndANixieCollectionKeepsFavorite()
+	{
+		_client.As<IItemMarks>().Setup(x => x.TakesMarks(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => x.Type != BaseItemDto_Type.BoxSet);
+		var set = BoxSet("Marvel", null, 2, 2);
+		_client.Setup(x => x.GetItem(set.Id!.Value)).ReturnsAsync(set);
+		_client.Setup(x => x.GetItems(It.IsAny<BaseItemDto>(), It.IsAny<bool>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [_films[0], _films[1]] });
+		var vm = new CollectionViewModel(_client.Object, Commands());
+		var raised = new List<string?>();
+		vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+		await vm.OnNavigatedTo(set);
+
+		Assert.True(vm.State.IsLoaded);
+		Assert.False(vm.CanMarkWatched);
+		Assert.False(vm.CanFavorite);
+		Assert.Contains(nameof(CollectionViewModel.CanMarkWatched), raised); // the page hears it with the set
+		Assert.Contains(nameof(CollectionViewModel.CanFavorite), raised);
+		await vm.SetWatched(true);
+		await vm.SetFavorite(true);
+		Assert.DoesNotContain(_client.Invocations, i => i.Method.Name is nameof(IJellyfinClient.SetPlayed) or nameof(IJellyfinClient.SetIsFavorite));
+
+		var (nixie, _) = await NixiePage();
+		Assert.False(nixie.CanMarkWatched);
+		Assert.True(nixie.CanFavorite);
+	}
+
+	[Fact]
+	public void TheCollectionPage_HidesTheFavoriteToggle_ByTheViewModel()
+	{
+		var xaml = File.ReadAllText(Path.Combine(RepoRoot(), "ui", "FluentFin", "Views", "CollectionPage.xaml"));
+		var toggle = xaml[xaml.IndexOf("x:Name=\"FavoriteToggle\"", StringComparison.Ordinal)..];
+		toggle = toggle[..toggle.IndexOf('>', StringComparison.Ordinal)];
+		Assert.Contains("Visibility=\"{x:Bind ViewModel.CanFavorite, Mode=OneWay}\"", toggle);
 	}
 
 	// 1.6 integration (the final pass's then-160-collections run): each stream left the eyebrow and the why line to the other's

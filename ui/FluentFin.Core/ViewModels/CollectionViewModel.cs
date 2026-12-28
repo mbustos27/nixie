@@ -90,6 +90,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	/// <summary>The box set or the playlist.</summary>
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(Title), nameof(Overview), nameof(IsFavorite), nameof(Kind), nameof(OrderLabel), nameof(OrderButtonName), nameof(OwnOrderText))]
+	[NotifyPropertyChangedFor(nameof(CanMarkWatched), nameof(CanFavorite))] // 1.23.9: what the server takes a mark for follows the set shown
 	[NotifyPropertyChangedFor(nameof(DirectionWords), nameof(OtherDirectionWords), nameof(DirectionGlyph), nameof(DirectionButtonName), nameof(DirectionToolTip))] // 1.8: a box set's own order (its DisplayOrder) says the direction's words
 	public partial BaseItemDto? Collection { get; private set; }
 
@@ -564,7 +565,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 			return;
 		}
 
-		if (Collection is not { Id: not null } collection)
+		if (Collection is not { Id: not null } collection || !CanMarkWatched) // 1.23.9: nothing is sent where the server takes no mark for a collection (Silo)
 		{
 			return;
 		}
@@ -586,7 +587,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 			return;
 		}
 
-		if (Collection is { } collection)
+		if (Collection is { } collection && CanFavorite) // 1.23.9: as SetWatched
 		{
 			await commands.SetFavorite(collection, favorite);
 			OnPropertyChanged(nameof(IsFavorite));

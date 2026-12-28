@@ -209,10 +209,12 @@
                                 ToolTipService.ToolTip="{x:Bind local:CollectionPage.WatchedName(ViewModel.Kind), Mode=OneWay}">
                                 <FontIcon Glyph="&#xE73E;" />
                             </ToggleButton>
+                            <!--  1.23.9: hidden, as Watched is, on a collection the server keeps no favorite for (Silo); a Nixie collection's is kept on this PC  -->
                             <ToggleButton
                                 x:Name="FavoriteToggle"
                                 AutomationProperties.Name="Favorite"
                                 Click="FavoriteToggle_Click"
+                                Visibility="{x:Bind ViewModel.CanFavorite, Mode=OneWay}"
                                 IsChecked="{x:Bind ViewModel.IsFavorite, Mode=OneWay}"
                                 Style="{StaticResource NixieIconToggleButtonStyle}"
                                 ToolTipService.ToolTip="Favorite">

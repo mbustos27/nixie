@@ -45,6 +45,24 @@ public static class HomeDismissals
 }
 
 /// <summary>
+/// Nixie 1.23.9 (the shipped-feature review's 2): a server that keeps a watched mark and a favorite for some of what the pages show, not
+/// all of it. Silo keeps them for catalog titles (a film, a show, a season, an episode) and has no route for a collection, so a
+/// collection's page there offers neither button (they sent nothing, and the notice's advice couldn't help).
+/// </summary>
+public interface IItemMarks
+{
+	/// <summary>Whether a watched mark or a favorite of <paramref name="item"/> can be sent (what <c>SetPlayed</c> and <c>SetIsFavorite</c> would send).</summary>
+	bool TakesMarks(BaseItemDto item);
+}
+
+/// <summary>Nixie 1.23.9: whether the client in use takes a mark for an item, through the app's router; a Jellyfin server takes one for anything.</summary>
+public static class ItemMarks
+{
+	public static bool Taken(IJellyfinClient? client, BaseItemDto? item) =>
+		item is null || (client is ServerClient router ? router.Active : client) is not IItemMarks marks || marks.TakesMarks(item);
+}
+
+/// <summary>
 /// Nixie 1.11 (silo, S4): what Home's members need of the other streams, in one place: S1's native session (an authenticated request of any
 /// method, refreshed and counted in the account's budget) and S2's catalog (its mappers, the server's ids, its reads). <see cref="SiloClient"/>
 /// reaches them only through this: in the app, <see cref="SiloClient.NativeHomeSession"/>.
@@ -104,8 +122,14 @@ internal interface ISiloHomeSession
 /// addresses; nothing throws but cancellation.</item>
 /// </list>
 /// </summary>
-public sealed partial class SiloClient : IHomeDismissals
+public sealed partial class SiloClient : IHomeDismissals, IItemMarks
 {
+	/// <summary>
+	/// 1.23.9: a mark goes to a title with a content id only (<see cref="ContentIdOf"/>, the same lookup the writes use). With no native
+	/// session nothing is known of the id: true, and the write says the sign-in has ended.
+	/// </summary>
+	public bool TakesMarks(BaseItemDto item) => item?.Id is not { } id || HomeSession is not { } session || ContentIdOf(session, id) is not null;
+
 	/// <summary>The most Continue watching cards a server with no home sections lists from its progress (Jellyfin's resume list asks 12).</summary>
 	public const int ContinueMost = 12;
 

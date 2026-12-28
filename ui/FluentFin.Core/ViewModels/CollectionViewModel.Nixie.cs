@@ -159,7 +159,7 @@ public partial class CollectionViewModel
 {
 	/// <summary>The Nixie collection shown; null on a server's box set or playlist.</summary>
 	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(Eyebrow), nameof(Why), nameof(IsNixie), nameof(IsSavedFilter), nameof(CanMarkWatched))]
+	[NotifyPropertyChangedFor(nameof(Eyebrow), nameof(Why), nameof(IsNixie), nameof(IsSavedFilter), nameof(CanMarkWatched), nameof(CanFavorite))]
 	public partial NixieCollection? Nixie { get; private set; }
 
 	public bool IsNixie => Nixie is not null;
@@ -494,7 +494,17 @@ public partial class CollectionViewModel
 	/// nothing to the server but "Save as playlist" (the plan): its toggle is hidden, and a call from anywhere else changes
 	/// nothing (true: it was a Nixie collection, and nothing was sent).
 	/// </summary>
-	public bool CanMarkWatched => Nixie is null;
+	public bool CanMarkWatched => Nixie is null && ServerTakesMarks;
+
+	/// <summary>
+	/// 1.23.9 (the shipped-feature review's 2): the Favorite toggle shows on a Nixie collection (kept on this PC) and on a server's set
+	/// the server keeps a favorite for. Silo keeps none for a collection: the press sent nothing, and the notice said to open the page
+	/// again and try again, which gave the same result every time.
+	/// </summary>
+	public bool CanFavorite => Nixie is not null || ServerTakesMarks;
+
+	// a Jellyfin server takes a mark for a box set or a playlist; Silo has no route for a collection (Services.ItemMarks)
+	private bool ServerTakesMarks => Services.ItemMarks.Taken(JellyfinClient, Collection);
 
 	private Task<bool> SetNixieWatched(bool played)
 	{

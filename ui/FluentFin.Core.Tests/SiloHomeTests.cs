@@ -1049,6 +1049,98 @@ public sealed class SiloHomeTests
 		Assert.Null(await _client.GetBoxSets());
 	}
 
+	// ---- 1.23.9 (the shipped-feature review's 2): a collection's page offers only what Silo takes ----
+
+	// Silo keeps a watched mark and a favorite for catalog titles only. A collection's page offered both: a press sent nothing and the
+	// notice said to open the page again and try again, which gave the same result every time
+	[Fact]
+	public async Task ASiloCollectionsPage_OffersNoWatchedOrFavorite_AndAPressSendsNothing()
+	{
+		_silo.Answer = (_, _, _) => new(204);
+		var set = new BaseItemDto { Id = SiloIds.Compat(SiloIdKind.Collection, "77"), Name = "Zombie Classics", Type = BaseItemDto_Type.BoxSet, UserData = new UserItemDataDto() };
+		var said = new List<string>();
+		void Refused(object? s, string text) { lock (said) { said.Add(text); } }
+		ItemUserData.Refused += Refused;
+		try
+		{
+			var vm = new CollectionViewModel(_client, new GlobalCommands(Moq.Mock.Of<INavigationServiceCore>(), _client, Moq.Mock.Of<INavigationViewServiceCore>(), Moq.Mock.Of<FluentFin.Core.Settings.ISettings>()));
+			await vm.OnNavigatedTo(set);
+			var before = _silo.Sent.Count;
+
+			// every button the page offers sends a request
+			if (vm.CanMarkWatched)
+			{
+				await vm.SetWatched(true);
+				Assert.Contains(_silo.Sent.Skip(before), x => x.Path.Contains("/watched/", StringComparison.Ordinal));
+			}
+
+			if (vm.CanFavorite)
+			{
+				await vm.SetFavorite(true);
+				Assert.Contains(_silo.Sent.Skip(before), x => x.Path.Contains("/favorites/", StringComparison.Ordinal));
+			}
+
+			Assert.False(vm.CanMarkWatched);
+			Assert.False(vm.CanFavorite);
+
+			// and a call from anywhere else sends nothing and says nothing
+			await vm.SetWatched(true);
+			await vm.SetFavorite(true);
+			Assert.DoesNotContain(_silo.Sent.Skip(before), x => x.Path.Contains("/watched/", StringComparison.Ordinal) || x.Path.Contains("/favorites/", StringComparison.Ordinal));
+			Assert.Empty(said);
+			Assert.False(vm.IsFavorite);
+		}
+		finally
+		{
+			ItemUserData.Refused -= Refused;
+		}
+	}
+
+	// what the pages ask (ItemMarks.Taken) and what a write does agree for every kind of Silo id: a kind forgotten on one side shows here
+	[Theory]
+	[InlineData(SiloIdKind.Library)]
+	[InlineData(SiloIdKind.Item)]
+	[InlineData(SiloIdKind.MediaSource)]
+	[InlineData(SiloIdKind.Season)]
+	[InlineData(SiloIdKind.PlaySession)]
+	[InlineData(SiloIdKind.Genre)]
+	[InlineData(SiloIdKind.Studio)]
+	[InlineData(SiloIdKind.Person)]
+	[InlineData(SiloIdKind.ImageProxy)]
+	[InlineData(SiloIdKind.Collection)]
+	[InlineData(SiloIdKind.ThemeSong)]
+	public async Task WhatSiloTakesAMarkFor_IsWhatAWriteIsSentFor(SiloIdKind kind)
+	{
+		_silo.Answer = (_, _, _) => new(204);
+		var dto = new BaseItemDto { Id = SiloIds.Compat(kind, "77"), Name = "Seventy-seven" };
+
+		var offered = ItemMarks.Taken(_client, dto);
+		var watched = await _client.SetPlayed(dto, true);
+		var favorite = await _client.SetIsFavorite(dto, true);
+
+		Assert.Equal(offered, watched is not null);
+		Assert.Equal(offered, favorite is not null);
+		Assert.Equal(offered ? 2 : 0, _silo.Sent.Count);
+		Assert.Equal(kind is SiloIdKind.Item or SiloIdKind.Season, offered);
+	}
+
+	[Fact]
+	public void EveryKindOfSiloId_IsInTheMarksCheck()
+	{
+		var checkedKinds = typeof(SiloHomeTests).GetMethod(nameof(WhatSiloTakesAMarkFor_IsWhatAWriteIsSentFor))!
+			.GetCustomAttributesData().Where(x => x.AttributeType == typeof(InlineDataAttribute))
+			.Select(x => (SiloIdKind)(byte)((System.Collections.ObjectModel.ReadOnlyCollection<System.Reflection.CustomAttributeTypedArgument>)x.ConstructorArguments[0].Value!)[0].Value!);
+		Assert.Equal(Enum.GetValues<SiloIdKind>().Order(), checkedKinds.Order());
+	}
+
+	[Fact]
+	public void AJellyfinServer_TakesAMarkForACollection_AsBefore()
+	{
+		var set = new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.BoxSet };
+		Assert.True(ItemMarks.Taken(Moq.Mock.Of<IJellyfinClient>(), set));
+		Assert.True(ItemMarks.Taken(null, set));
+	}
+
 	[Fact]
 	public async Task PartOf_IsTheCatalogsRead()
 	{
