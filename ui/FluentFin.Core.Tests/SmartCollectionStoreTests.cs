@@ -2,6 +2,7 @@ using System.Reactive.Subjects;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Services;
 using FluentFin.Core.SmartCollections;
+using FluentFin.Core.SmartCollections.Builders;
 using FluentFin.Core.ViewModels;
 using Jellyfin.Sdk.Generated.Models;
 using Jellyfin.Sdk.WebSockets;
@@ -174,6 +175,292 @@ public sealed class SmartCollectionStoreTests : IDisposable
 		Assert.Equal("Mine", Assert.Single(await NewStore().SavedAsync()).Title);
 		Assert.Equal(["franchise:2344"], await here.FavoritesAsync()); // and it shows in this window
 		Assert.Equal(["decade:movie:1990"], (await other.LineupDaysAsync())["2026-12-27"]);
+	}
+
+	// ---- 1.23.10 (the Silo review's Minors 2 and 3) ----
+
+	// Wednesday 25 November 2026 in California: ISO week 48
+	private static readonly DateTimeOffset Wednesday = new(2026, 11, 25, 20, 0, 0, TimeSpan.FromHours(-8));
+
+	private string Key => HomeCache.FileKey("http://server", _user);
+
+	// the store, with the file held by another program for as long as a build reads what was kept, and free again when it keeps
+	private sealed class HeldWhileRead(SmartCollectionStore store, Func<IDisposable> hold) : ICategoryWeeks, ILineupDays, ISpotlightPicks
+	{
+		public int Reads { get; private set; }
+
+		public int Saves { get; private set; }
+
+		public async Task<IReadOnlyDictionary<string, CategoryWeek>> CategoryWeeksAsync(string? of = null)
+		{
+			Reads++;
+			using (hold())
+			{
+				return await store.CategoryWeeksAsync(of);
+			}
+		}
+
+		public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> LineupDaysAsync(string? of = null)
+		{
+			Reads++;
+			using (hold())
+			{
+				return await store.LineupDaysAsync(of);
+			}
+		}
+
+		public async Task<IReadOnlyDictionary<string, string>> SpotlightPicksAsync(string? of = null)
+		{
+			Reads++;
+			using (hold())
+			{
+				return await store.SpotlightPicksAsync(of);
+			}
+		}
+
+		public Task SaveCategoryWeek(string week, CategoryWeek shown, string? of = null, long? since = null)
+		{
+			Saves++;
+			return store.SaveCategoryWeek(week, shown, of, since);
+		}
+
+		public Task SaveLineupDay(string day, IReadOnlyList<string> shown, string? of = null, long? since = null)
+		{
+			Saves++;
+			return store.SaveLineupDay(day, shown, of, since);
+		}
+
+		public Task SaveSpotlightPick(string week, string id, string? of = null)
+		{
+			Saves++;
+			return store.SaveSpotlightPick(week, id, of);
+		}
+	}
+
+	[Fact]
+	public async Task TheWeeksCategoriesAndTheDaysLineup_ChosenWhileTheFileCouldntBeRead_AreNotKeptOverTheOnesKept()
+	{
+		var week = FluentFin.Core.SmartCollections.Builders.SpotlightWeek.Of(Wednesday).Seed;
+		var first = NewStore();
+		await first.SaveCategoryWeek(week, new CategoryWeek(["micro:kept-a", "micro:kept-b"], "micro:kept-a"), Key);
+		await first.SaveLineupDay("2026-11-25", ["kept:day"], Key);
+		var before = File.ReadAllText(StoreFile);
+		var held = new HeldWhileRead(NewStore(), Hold); // Nixie starts; a backup holds the file while the page's build reads it
+		// films only: a library with none of the shows' summaries to wait for keeps its week at once
+		var index = new IndexSnapshot([], MicroGenreFixture.Library(4_000, 0, seed: 7), new Dictionary<Guid, SeriesPlays>(), HasPeople: false, Wednesday) { Key = Key };
+
+		var made = await CollectionLineup.BuildAsync(index, Wednesday, outside: FluentFin.Core.Outside.OutsideListsSnapshot.Empty, weeks: held);
+
+		Assert.NotEmpty(made.Lineup.Categories); // shown, as chosen now
+		Assert.True(held.Reads >= 2, $"{held.Reads} reads"); // the weeks and the days were asked for, and neither could be read
+		Assert.Equal(before, File.ReadAllText(StoreFile)); // 1.23.9: this week's categories and the day's lineup were written over
+		Assert.Equal(["micro:kept-a", "micro:kept-b"], (await NewStore().CategoryWeeksAsync(Key))[week].Ids);
+		Assert.Equal(["kept:day"], (await NewStore().LineupDaysAsync(Key))["2026-11-25"]);
+
+		// the file free at the next build: what it reads is what was kept, and what it keeps is written
+		var free = NewStore();
+		Assert.False(Assert.IsAssignableFrom<IKeptRead>(await free.CategoryWeeksAsync(Key)).Unread);
+		await free.SaveLineupDay("2026-11-25", ["another:day"], Key);
+		Assert.Equal(["another:day"], (await NewStore().LineupDaysAsync(Key))["2026-11-25"]);
+	}
+
+	[Fact]
+	public async Task TheWeeksSpotlight_PickedWhileTheFileCouldntBeRead_IsNotKeptOverTheWeeksOwn()
+	{
+		static IndexEntry Title(int n, string name, double rating, string[]? genres = null) => new()
+		{
+			Id = Guid.Parse($"{n:D8}-0000-0000-0000-000000012310"),
+			Name = name,
+			Kind = IndexKind.Movie,
+			Year = 2005,
+			Genres = genres ?? ["Drama"],
+			Tags = [],
+			Rating = rating,
+			Critic = 70,
+			TagCount = 10,
+			PrimaryTag = "p",
+			RunTimeTicks = TimeSpan.FromMinutes(100).Ticks,
+		};
+
+		var week = FluentFin.Core.SmartCollections.Builders.SpotlightWeek.Of(Wednesday).Seed;
+		await NewStore().SaveSpotlightPick(week, "spotlight:studio:kept", Key);
+		var before = File.ReadAllText(StoreFile);
+		List<IndexEntry> entries =
+		[
+			.. Enumerable.Range(0, 120).Select(i => Title(i + 1, $"Filler {i:D3}", 3.0 + (i % 40 * 0.1))),
+			.. Enumerable.Range(0, 7).Select(i => Title(i + 200, $"Toy film {i}", 8.9 - (i * 0.1), ["Animation", "Family"]) with { Studios = ["Pixar"], Year = 1995 + (i * 2) }),
+		];
+		var index = new IndexSnapshot([], entries, new Dictionary<Guid, SeriesPlays>(), HasPeople: true, Wednesday) { Key = Key };
+		var empty = FluentFin.Core.Outside.OutsideListsSnapshot.Empty;
+
+		var held = new HeldWhileRead(NewStore(), Hold);
+		var shown = Assert.Single(await SmartCollectionCatalog.BuildLaterAsync(index, Wednesday, outside: empty, picks: held));
+
+		Assert.Equal("spotlight:studio:pixar", shown.Id); // shown, as picked now
+		Assert.Equal(1, held.Reads);
+		Assert.Equal(0, held.Saves); // 1.23.9: kept, over the week's own
+		Assert.Equal(before, File.ReadAllText(StoreFile));
+		Assert.Equal("spotlight:studio:kept", (await NewStore().SpotlightPicksAsync(Key))[week]);
+
+		// read with the file free, a pick is kept as before
+		var free = NewStore();
+		Assert.Single(await SmartCollectionCatalog.BuildLaterAsync(index with { }, Wednesday, outside: empty, picks: free));
+		Assert.Equal("spotlight:studio:pixar", (await NewStore().SpotlightPicksAsync(Key))[week]);
+	}
+
+	[Fact]
+	public async Task HomesWeek_WhoseKeptClustersCantBeReadJustNow_IsNotWrittenWithoutThem()
+	{
+		var store = NewStore();
+		await store.SaveCategoryWeek("2026-W48", new CategoryWeek(["micro:a"]) { Clusters = ["cluster:one"] }, Key);
+		var before = File.ReadAllText(StoreFile);
+		var home = new HomeViewModel.ClustersKept(new HeldWhileRead(NewStore(), Hold));
+
+		await home.SaveCategoryWeek("2026-W48", new CategoryWeek(["micro:b"]), Key);
+
+		Assert.Equal(before, File.ReadAllText(StoreFile));
+	}
+
+	private string Aside => Path.Combine(_folder, "SmartCollections", Key + ".damaged");
+
+	[Theory]
+	[InlineData("half")]     // cut short: a power loss, a disk fault
+	[InlineData("version")]  // written by a version this one can't read
+	[InlineData("pins")]     // JSON, with pins that are not a list
+	public async Task ADamagedFile_IsKeptAsideOnce_BeforeItIsWrittenOver_AndAReadableOneIsNeverTouched(string how)
+	{
+		await NewStore().SetFavorite("franchise:2344", true, "The Matrix");
+		await NewStore().SaveLineupDay("2026-12-26", ["decade:movie:1980"]); // an automatic save over a readable file ...
+		Assert.False(File.Exists(Aside));                                    // ... keeps nothing aside
+		var good = File.ReadAllText(StoreFile);
+		var damaged = how switch
+		{
+			"half" => good[..(good.Length / 2)],
+			"version" => good.Replace("\"Version\":1", "\"Version\":99", StringComparison.Ordinal),
+			_ => good.Replace("\"Favorites\":[\"franchise:2344\"]", "\"Favorites\":{\"franchise:2344\":true}", StringComparison.Ordinal),
+		};
+		Assert.NotEqual(good, damaged);
+		File.WriteAllText(StoreFile, damaged);
+
+		var store = NewStore(); // Nixie starts
+		Assert.Empty(await store.FavoritesAsync()); // nothing of it can be shown
+		Assert.Equal(damaged, File.ReadAllText(StoreFile)); // and reading it changed nothing
+		Assert.False(File.Exists(Aside));
+
+		await store.SaveLineupDay("2026-12-27", ["decade:movie:1990"]); // the day's automatic save: 1.23.9 wrote over the pins here, for good
+
+		Assert.Equal(damaged, File.ReadAllText(Aside)); // the file as it was, beside the new one
+		Assert.Equal(["decade:movie:1990"], (await NewStore().LineupDaysAsync())["2026-12-27"]);
+
+		var copied = File.GetLastWriteTimeUtc(Aside);
+		Assert.True(await store.SetFavorite("franchise:87096", true, "Avatar")); // the saves after it are over this version's own file
+		await NewStore().SaveLineupDay("2026-12-28", ["decade:movie:2000"]);
+		Assert.Equal(damaged, File.ReadAllText(Aside));
+		Assert.Equal(copied, File.GetLastWriteTimeUtc(Aside));
+
+		// damaged again, later: the one copy kept is the newer
+		File.WriteAllText(StoreFile, "{ again");
+		await NewStore().SaveLineupDay("2026-12-29", ["decade:movie:2010"]);
+		Assert.Equal("{ again", File.ReadAllText(Aside));
+		Assert.Equal(new[] { Key + ".damaged", Key + ".json" }, Directory.GetFiles(Path.Combine(_folder, "SmartCollections")).Select(x => Path.GetFileName(x)).Order(StringComparer.Ordinal).ToArray());
+	}
+
+	[Fact]
+	public async Task ADamagedFile_ThatCantBeCopiedAside_IsNotWrittenOver_AndAnEmptyOneKeepsTheCopyKeptBefore()
+	{
+		await NewStore().SetFavorite("franchise:2344", true, "The Matrix");
+		File.WriteAllText(StoreFile, "{ damaged");
+		Directory.CreateDirectory(Aside); // nothing can be copied there
+
+		var store = NewStore();
+		await store.SaveLineupDay("2026-12-27", ["decade:movie:1990"]);
+		Assert.False(await store.SetFavorite("franchise:87096", true, "Avatar")); // not kept, and not said kept
+
+		Assert.Equal("{ damaged", File.ReadAllText(StoreFile));
+
+		Directory.Delete(Aside);
+		Assert.True(await store.SetFavorite("franchise:87096", true, "Avatar"));
+		Assert.Equal("{ damaged", File.ReadAllText(Aside));
+
+		File.WriteAllText(StoreFile, ""); // emptied later: nothing in it to keep
+		await NewStore().SaveLineupDay("2026-12-28", ["decade:movie:2000"]);
+		Assert.Equal("{ damaged", File.ReadAllText(Aside));
+		Assert.Equal(["decade:movie:2000"], (await NewStore().LineupDaysAsync())["2026-12-28"]);
+	}
+
+	[Fact]
+	public async Task TheCopyKeptAside_GoesWithTheUsersFile_WhenTheySignOut()
+	{
+		await NewStore().SetFavorite("franchise:2344", true, "The Matrix");
+		File.WriteAllText(StoreFile, "{ damaged");
+		await NewStore().SaveLineupDay("2026-12-27", ["decade:movie:1990"]);
+		Assert.True(File.Exists(Aside));
+		var folder = Path.Combine(_folder, "SmartCollections");
+
+		await _homeCache.Forget("http://server", _user);
+		for (var i = 0; i < 100 && Directory.GetFiles(folder).Length > 0; i++)
+		{
+			await Task.Delay(20);
+		}
+
+		Assert.Empty(Directory.GetFiles(folder));
+	}
+
+	// ---- 1.23.10 (the Silo review's Minor 7): two windows saving in the same instant ----
+
+	[Fact]
+	public async Task TwoWindowsPinningInTheSameInstant_KeepEveryPinOfBoth()
+	{
+		var here = NewStore();
+		var other = NewStore(); // a second window of Nixie: its own store over the same file
+		Assert.Empty(await here.FavoritesAsync());
+		Assert.Empty(await other.FavoritesAsync());
+
+		var said = await Task.WhenAll(Enumerable.Range(0, 25).SelectMany(i => new[]
+		{
+			Task.Run(() => here.SetFavorite($"franchise:{1000 + i}", true)),
+			Task.Run(() => other.SetFavorite($"franchise:{2000 + i}", true)),
+		}));
+
+		Assert.All(said, Assert.True); // each was said kept ...
+		Assert.Equal(50, (await NewStore().FavoritesAsync()).Count); // ... and each is: 1.23.9 lost the pins of whichever window wrote first
+		Assert.Equal(50, (await here.FavoritesAsync()).Count);
+	}
+
+	[Fact]
+	public async Task ASave_WaitsForAnotherWindowThatHoldsTheFile_AndReadsWhatItWrote()
+	{
+		var here = NewStore();
+		Assert.True(await here.SetFavorite("franchise:1", true));
+		var other = new UserFiles(Path.Combine(_folder, "SmartCollections"), _homeCache, new CoreListLogger<SmartCollectionStore>());
+
+		Task<bool> save;
+		using (Assert.IsAssignableFrom<IDisposable>(await other.AcrossProcesses(Key, TimeSpan.FromSeconds(30)))) // the other window is mid-save
+		{
+			save = Task.Run(() => here.SetFavorite("franchise:2", true));
+			Assert.NotSame(save, await Task.WhenAny(save, Task.Delay(300))); // 1.23.9: it read and wrote meanwhile
+			// what the other window writes while it holds the file: a pin of its own beside the first
+			File.WriteAllText(StoreFile, File.ReadAllText(StoreFile).Replace("[\"franchise:1\"]", "[\"franchise:1\",\"franchise:3\"]", StringComparison.Ordinal));
+		}
+
+		Assert.True(await save.WaitAsync(TimeSpan.FromSeconds(30)));
+		Assert.Equal(new[] { "franchise:1", "franchise:2", "franchise:3" }, (await NewStore().FavoritesAsync()).Order(StringComparer.Ordinal).ToArray());
+	}
+
+	[Fact]
+	public async Task AWindowThatNeverLetsTheFileGo_IsNotWaitedForForever()
+	{
+		var here = NewStore();
+		var other = new UserFiles(Path.Combine(_folder, "SmartCollections"), _homeCache, new CoreListLogger<SmartCollectionStore>());
+		Directory.CreateDirectory(Path.Combine(_folder, "SmartCollections"));
+
+		using (await other.AcrossProcesses(Key, TimeSpan.FromSeconds(30)))
+		{
+			Assert.Null(await other.AcrossProcesses(Key, TimeSpan.FromMilliseconds(50))); // held: not to be had
+			Assert.True(await here.SetFavorite("franchise:1", true).WaitAsync(TimeSpan.FromSeconds(30))); // saved all the same, after its wait
+		}
+
+		Assert.Equal(["franchise:1"], await NewStore().FavoritesAsync());
 	}
 
 	[Fact]

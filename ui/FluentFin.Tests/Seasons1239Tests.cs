@@ -171,10 +171,22 @@ public sealed class Seasons1239Tests
 		// a press on the seasons' scroll bar
 		var pressed = rest[rest.IndexOf("internal void Pressed(bool touch, DependencyObject? on)", StringComparison.Ordinal)..rest.IndexOf("internal void Wheeled(int delta)", StringComparison.Ordinal)];
 		// (the review's M1: once it moves them; a press on the bar that moves nothing is no scroll)
-		Assert.Contains("_onTheBar = OnAScrollBar(on);\n\t\tif (_onTheBar)\n\t\t{\n\t\t\t_barAt = View().Offset;\n\t\t}\n\t\telse\n\t\t{\n\t\t\t_scrolledSincePress = false;", pressed);
-		Assert.DoesNotContain("UserScrolled();", pressed);
+		// (1.23.10: the press is StripReveal.BarPress's, down until the button is let go; its rule is held in FluentFin.Core.Tests)
+		Assert.Contains("_bar.Pressed(OnAScrollBar(on), View().Offset);\n\t\tif (!_bar.Down)\n\t\t{\n\t\t\t_scrolledSincePress = false;", pressed);
+		Assert.DoesNotContain("UserScrolled();", pressed[..pressed.IndexOf("internal void Released()", StringComparison.Ordinal)]);
 		var changed = rest[rest.IndexOf("private void Scrolled(bool intermediate)", StringComparison.Ordinal)..rest.IndexOf("private DispatcherQueueTimer? NewMoment()", StringComparison.Ordinal)];
-		Assert.Contains("if (_onTheBar && StripReveal.ScrollMoves(_barAt, now.Offset, Math.Max(0, now.Extent - now.Viewport)))\n\t\t{\n\t\t\t_onTheBar = false;\n\t\t\tUserScrolled();", changed);
+		Assert.Contains("if (_bar.Scrolled(now.Offset, Math.Max(0, now.Extent - now.Viewport)))\n\t\t{\n\t\t\tUserScrolled();", changed);
+		// 1.23.10 (the review's R2-m2): the press ends when the button is let go, the pointer is taken from what held it, or the
+		// page is left: the real release (handled ones too: the bar's thumb handles its own), a lost capture and a cancel all go to
+		// one entry point, which the harness's pointer calls too
+		Assert.Contains("area.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Released()), true);", rest);
+		Assert.Contains("area.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => Released()), true);", rest);
+		var released = rest[rest.IndexOf("internal void Released()", StringComparison.Ordinal)..rest.IndexOf("internal void Wheeled(int delta)", StringComparison.Ordinal)];
+		Assert.Contains("if (_bar.Released(now.Offset, Math.Max(0, now.Extent - now.Viewport)))\n\t\t{\n\t\t\tUserScrolled();", released);
+		Assert.Contains("internal void Canceled()\n\t{\n\t\tReleased();\n\t\tOver(false);", rest);
+		Assert.Contains("_bar.Left();", rest[rest.IndexOf("area.Unloaded += (_, _) =>", StringComparison.Ordinal)..rest.IndexOf("private static bool IsTouch(", StringComparison.Ordinal)]);
+		Assert.Contains("rest.Released();", rest[rest.IndexOf("internal static void HarnessReleased()", StringComparison.Ordinal)..rest.IndexOf("private static bool IsInside(", StringComparison.Ordinal)]);
+		Assert.Contains("await Task.Delay(40);\n\t\tPointerRest.HarnessReleased();", Source("Services", "HarnessPointer.cs"));
 		// the user's scroll ends a wait with no settle, and is remembered until the next press on the seasons
 		var browse = rest[rest.IndexOf("public void UserScrolled()", StringComparison.Ordinal)..rest.IndexOf("private bool OnAScrollBar(", StringComparison.Ordinal)];
 		Assert.Contains("_scrolledSincePress = true;\n\t\tif (_held)\n\t\t{\n\t\t\tRelease();\n\t\t\t_browsed?.Invoke();", browse);

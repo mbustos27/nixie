@@ -295,6 +295,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	{
 		FocusRequest = -1;
 		RatingsBack(); // 1.12 (silo, B4): a rating changed on a title's page orders "My rating" again
+		MarksAsNow(); // 1.23.10: the session may have begun since the page was left
 		if (!stale)
 		{
 			Pictures.Again(); // 1.21.1: the posters the last visit left blank
@@ -384,6 +385,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		Collection = given;
 		IsPlaylist = given?.Type == BaseItemDto_Type.Playlist;
 		await State.RunAsync(() => Load(id.Value, given));
+		MarksAsNow(); // 1.23.10: the session may have begun while the set was read
 		await AfterServerLoad(); // 1.6 collections: "Also in your library" on an admin's box set
 	}
 
@@ -567,6 +569,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 
 		if (Collection is not { Id: not null } collection || !CanMarkWatched) // 1.23.9: nothing is sent where the server takes no mark for a collection (Silo)
 		{
+			MarksAsNow(); // 1.23.10: a button still showing from before the session began goes, and is not left lit
 			return;
 		}
 
@@ -612,6 +615,25 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 			await commands.SetFavorite(collection, favorite);
 			OnPropertyChanged(nameof(IsFavorite));
 		}
+		else
+		{
+			MarksAsNow(); // 1.23.10: as SetWatched
+		}
+	}
+
+	/// <summary>
+	/// 1.23.10 (the Silo review's Minor 7): the Watched and Favorite buttons as the sign-in is now. Whether the server takes a mark
+	/// for the set is asked of the client (<see cref="Services.ItemMarks"/>), and Silo answers yes until its session has begun (it
+	/// knows nothing of the id before). A page shown before that kept both buttons, since nothing said so when the session began:
+	/// a press then sent nothing, said nothing and left the button lit. Said again when a load ends, when Back shows the page,
+	/// and at a press that sends nothing.
+	/// </summary>
+	private void MarksAsNow()
+	{
+		OnPropertyChanged(nameof(CanMarkWatched));
+		OnPropertyChanged(nameof(CanFavorite));
+		OnPropertyChanged(nameof(IsWatched));
+		OnPropertyChanged(nameof(IsFavorite));
 	}
 
 	/// <summary>A to Z: the first title under that letter gets the focus.</summary>

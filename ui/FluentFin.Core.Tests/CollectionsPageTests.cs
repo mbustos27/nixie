@@ -368,7 +368,8 @@ public sealed class CollectionsPageTests : IDisposable
 	// Silo reads the server's collections and the profile's own apart: one refused and the other empty came as an empty list, a success
 	[Theory]
 	[InlineData(false, LoadStatus.Failed, "Couldn't load your collections")] // nothing else to show
-	[InlineData(true, LoadStatus.Loaded, "Some of the server's collections couldn't be loaded")] // over what Nixie made
+	// (1.23.10, the Silo review's Minor 8: "some collections": the list that wasn't read may be the profile's own, not the server's)
+	[InlineData(true, LoadStatus.Loaded, "Some collections couldn't be loaded")] // over what Nixie made
 	public async Task ACollectionsList_ReadInPart_AndEmpty_IsNotNoCollectionsYet(bool films, LoadStatus status, string title)
 	{
 		if (!films)
@@ -387,6 +388,118 @@ public sealed class CollectionsPageTests : IDisposable
 		Assert.Equal(status, vm.State.Status);
 		Assert.Equal(title, vm.State.Title);
 		Assert.Equal("Try again", vm.State.RetryText);
+	}
+
+	// ---- 1.23.10 (the Silo review's Minor 6): a failure known at once is not kept behind the spinner of a first library read ----
+
+	// the index's first read, held until the test lets it go (minutes on a big library)
+	private TaskCompletionSource AFirstReadHeld()
+	{
+		var gate = new TaskCompletionSource();
+		_client.Setup(x => x.GetLibraryIndexPage(It.IsAny<BaseItemDto>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+			.Returns(async (BaseItemDto _, int start, int limit, bool _, CancellationToken _) =>
+			{
+				await gate.Task;
+				return new BaseItemDtoQueryResult { Items = [.. _films.Skip(start).Take(limit)], TotalRecordCount = _films.Count };
+			});
+		return gate;
+	}
+
+	private static async Task Ended(Task load, string what)
+	{
+		Assert.True(ReferenceEquals(load, await Task.WhenAny(load, Task.Delay(TimeSpan.FromSeconds(20)))), $"{what}: the page still loads while the libraries are read");
+		await load;
+	}
+
+	[Fact]
+	public async Task TheMainPage_SaysAtOnceThatItsListsCouldntBeLoaded_AndShowsWhatNixieMakes_WithTheWarning_WhenItComes()
+	{
+		var gate = AFirstReadHeld();
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+
+		await Ended(vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All)), "the main page");
+
+		// the libraries are still being read: the failure shows, with Try again, not a spinner
+		Assert.Equal((LoadStatus.Failed, "Couldn't load your collections", "Try again"), (vm.State.Status, vm.State.Title, vm.State.RetryText));
+		Assert.Empty(vm.Rows);
+
+		gate.SetResult();
+		await vm.Reading;
+		for (var i = 0; i < 400 && !vm.State.HasProblem; i++)
+		{
+			await Task.Delay(25);
+		}
+
+		// what Nixie made came: its rows show, with the warning over them (as a load that had them from the start says it)
+		Assert.Contains(vm.Rows, r => r.Title == "Franchises");
+		Assert.Equal(LoadStatus.Loaded, vm.State.Status);
+		Assert.Equal("The server's collections couldn't be loaded", vm.State.Title);
+		Assert.Equal("Try again", vm.State.RetryText);
+	}
+
+	// a grid of the server's own lists: nothing Nixie makes ever fills it, so nothing is waited for
+	[Fact]
+	public async Task SeeAllOfAServersList_SaysAtOnceWhatItIs_WhileTheLibrariesAreStillRead()
+	{
+		var gate = AFirstReadHeld();
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+
+		var sets = new CollectionsViewModel(_client.Object, Commands(), index, store);
+		await Ended(sets.OnNavigatedTo(new CollectionsPlace(CollectionsSection.Server, SeeAll: true)), "See all of the server's collections");
+		Assert.Equal((LoadStatus.Failed, "Couldn't load the server's collections"), (sets.State.Status, sets.State.Title));
+
+		var lists = new CollectionsViewModel(_client.Object, Commands(), index, store);
+		await Ended(lists.OnNavigatedTo(new CollectionsPlace(CollectionsSection.Playlists, SeeAll: true)), "See all of the playlists");
+		Assert.Equal(LoadStatus.Empty, lists.State.Status); // read, and none: said at once too
+
+		gate.SetResult();
+		await sets.Reading;
+		await lists.Reading;
+		Assert.Equal(LoadStatus.Failed, sets.State.Status); // and what Nixie made changes neither
+		Assert.Equal(LoadStatus.Empty, lists.State.Status);
+	}
+
+	// with every list read, a page with nothing to show yet still waits for the first rows (never "No collections yet" over a read under way)
+	[Fact]
+	public async Task TheMainPage_WithItsListsReadAndEmpty_StillWaitsForTheFirstRows()
+	{
+		var gate = AFirstReadHeld();
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+
+		var load = vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All));
+		await Task.Delay(300);
+		Assert.False(load.IsCompleted);
+		Assert.True(vm.State.IsLoading);
+
+		gate.SetResult();
+		await load;
+		Assert.Equal(LoadStatus.Loaded, vm.State.Status);
+		Assert.Contains(vm.Rows, r => r.Title == "Franchises");
+	}
+
+	// 1.23.10 (the Silo review's Minor 8): the warning names only what is known to be missing. A list read in part does not say whose
+	// part it was (on Silo: the server's collections, or the profile's own and shared ones), so it never says "the server's"
+	[Theory]
+	[InlineData("Part", "Whole", "Some collections couldn't be loaded")]
+	[InlineData("Part", "None", "Some collections and your playlists couldn't be loaded")]
+	[InlineData("None", "Whole", "The server's collections couldn't be loaded")]
+	[InlineData("Whole", "None", "Your playlists couldn't be loaded")]
+	[InlineData("None", "None", "The server's collections and your playlists couldn't be loaded")]
+	public void TheWarningOverTheRows_NamesOnlyWhatIsKnownToBeMissing(string collections, string playlists, string title)
+	{
+		var sets = Enum.Parse<CollectionsViewModel.ListRead>(collections);
+		var lists = Enum.Parse<CollectionsViewModel.ListRead>(playlists);
+		Assert.Equal(title, CollectionsViewModel.UnreadTitle(sets, lists));
+		Assert.Equal(sets == CollectionsViewModel.ListRead.None, title.Contains("server's", StringComparison.Ordinal));
+		Assert.DoesNotContain("your server", title, StringComparison.OrdinalIgnoreCase);
 	}
 
 	// a refusal or a busy server is never "check this PC's connection"; no answer is; nothing sends the person to the server
@@ -603,6 +716,106 @@ public sealed class CollectionsPageTests : IDisposable
 		var (nixie, _) = await NixiePage();
 		Assert.False(nixie.CanMarkWatched);
 		Assert.True(nixie.CanFavorite);
+	}
+
+	// 1.23.10 (the Silo review's Minor 7): Silo answers "takes a mark" until its session has begun (it knows nothing of the id
+	// before). A page shown before that kept Watched and Favorite, since nothing said so afterwards: a press then sent nothing, said
+	// nothing and left the button lit
+	[Fact]
+	public async Task ACollectionPageShownBeforeTheSessionBegan_LosesWatchedAndFavorite_WhenItsLoadEnds()
+	{
+		var sessionKnown = false;
+		_client.As<IItemMarks>().Setup(x => x.TakesMarks(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !sessionKnown || x.Type != BaseItemDto_Type.BoxSet);
+		var set = BoxSet("Marvel", null, 2, 2);
+		_client.Setup(x => x.GetItem(set.Id!.Value)).ReturnsAsync(set);
+		var vm = new CollectionViewModel(_client.Object, Commands());
+		var shown = new List<(bool Watched, bool Favorite)>(); // what the two buttons' bindings read, each time they are told to read
+		vm.PropertyChanged += (_, e) =>
+		{
+			if (e.PropertyName is nameof(CollectionViewModel.CanMarkWatched) or nameof(CollectionViewModel.CanFavorite))
+			{
+				shown.Add((vm.CanMarkWatched, vm.CanFavorite));
+			}
+		};
+		// the session begins while the set's films are read: after the set itself was shown, with both buttons
+		_client.Setup(x => x.GetItems(It.IsAny<BaseItemDto>(), It.IsAny<bool>())).ReturnsAsync(() =>
+		{
+			Assert.Contains((true, true), shown);
+			sessionKnown = true;
+			return new BaseItemDtoQueryResult { Items = [_films[0], _films[1]] };
+		});
+
+		await vm.OnNavigatedTo(set);
+
+		Assert.True(vm.State.IsLoaded);
+		Assert.Equal((false, false), shown[^1]); // the buttons were told once more, and are gone
+	}
+
+	[Fact]
+	public async Task APressOnAButtonLeftFromBeforeTheSessionBegan_SendsNothing_HidesBoth_AndLeavesNeitherLit()
+	{
+		var sessionKnown = false;
+		_client.As<IItemMarks>().Setup(x => x.TakesMarks(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !sessionKnown || x.Type != BaseItemDto_Type.BoxSet);
+		var set = BoxSet("Marvel", null, 2, 2);
+		_client.Setup(x => x.GetItem(set.Id!.Value)).ReturnsAsync(set);
+		_client.Setup(x => x.GetItems(It.IsAny<BaseItemDto>(), It.IsAny<bool>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [_films[0], _films[1]] });
+		var vm = new CollectionViewModel(_client.Object, Commands());
+		await vm.OnNavigatedTo(set);
+		Assert.True(vm.CanMarkWatched); // shown before the session: both buttons
+		Assert.True(vm.CanFavorite);
+
+		foreach (var watched in new[] { true, false })
+		{
+			sessionKnown = false;
+			await vm.Returned(set, stale: false); // (both buttons again, as before the session)
+			sessionKnown = true; // the session begins; nothing tells the page
+			var raised = new List<string?>();
+			vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+			if (watched)
+			{
+				await vm.SetWatched(true);
+			}
+			else
+			{
+				await vm.SetFavorite(true);
+			}
+
+			Assert.DoesNotContain(_client.Invocations, i => i.Method.Name is nameof(IJellyfinClient.SetPlayed) or nameof(IJellyfinClient.SetIsFavorite));
+			Assert.False(vm.CanMarkWatched);
+			Assert.False(vm.CanFavorite);
+			// both buttons hear that they are gone, and what they show (the pressed one lit itself at the press)
+			Assert.Contains(nameof(CollectionViewModel.CanMarkWatched), raised);
+			Assert.Contains(nameof(CollectionViewModel.CanFavorite), raised);
+			Assert.Contains(nameof(CollectionViewModel.IsWatched), raised);
+			Assert.Contains(nameof(CollectionViewModel.IsFavorite), raised);
+			Assert.False(vm.IsWatched);
+			Assert.False(vm.IsFavorite);
+		}
+	}
+
+	// Back to a page kept from before the session began: the buttons are told again as the page is shown
+	[Fact]
+	public async Task BackToACollectionPageKeptFromBeforeTheSessionBegan_ShowsNeitherButton()
+	{
+		var sessionKnown = false;
+		_client.As<IItemMarks>().Setup(x => x.TakesMarks(It.IsAny<BaseItemDto>())).Returns((BaseItemDto x) => !sessionKnown || x.Type != BaseItemDto_Type.BoxSet);
+		var set = BoxSet("Marvel", null, 2, 2);
+		_client.Setup(x => x.GetItem(set.Id!.Value)).ReturnsAsync(set);
+		_client.Setup(x => x.GetItems(It.IsAny<BaseItemDto>(), It.IsAny<bool>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [_films[0], _films[1]] });
+		var vm = new CollectionViewModel(_client.Object, Commands());
+		await vm.OnNavigatedTo(set);
+		await vm.OnNavigatedFrom();
+		sessionKnown = true;
+		var raised = new List<string?>();
+		vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+		await vm.Returned(set, stale: false);
+
+		Assert.Contains(nameof(CollectionViewModel.CanMarkWatched), raised);
+		Assert.Contains(nameof(CollectionViewModel.CanFavorite), raised);
+		Assert.False(vm.CanMarkWatched);
+		Assert.False(vm.CanFavorite);
 	}
 
 	[Fact]

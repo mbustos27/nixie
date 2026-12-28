@@ -70,19 +70,116 @@ public sealed class BridgeClientTests : IDisposable
 	[Fact]
 	public async Task NoResponseInTime_TimesOut_AndALateResponseIsIgnored()
 	{
-		// the write itself must finish within the timeout too: 0.2 s failed a loaded run with "did not read its input"
-		var pending = _client.SendAsync(Bridge.Commands.Ping, timeout: TimeSpan.FromSeconds(1));
-		var request = await _pipes.ReadRequest();
+		// 1.23.10: the deadline runs on the test's own clock, and the request goes to a writer that never waits, so it is written,
+		// and its answer waited for, before SendAsync returns. The time runs out when the test says: after the request went, never
+		// during a write a busy machine made slow. On the real clock the write had to finish within the same deadline (0.2 s, then
+		// 1 s, each failed a loaded run with "did not read its input": the request was "not sent", not unanswered)
+		using var pipes = new PipePair();
+		var time = new ManualTime();
+		var sent = new StringWriter();
+		using var client = new BridgeClient(pipes.UiReader, sent) { Time = time, DefaultTimeout = TimeSpan.FromHours(1) };
+		client.Start();
+		JsonObject Sent(int index) => JsonNode.Parse(sent.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)[index])!.AsObject();
 
+		var pending = client.SendAsync(Bridge.Commands.Ping, timeout: TimeSpan.FromSeconds(1));
+		var request = Sent(0);
+		Assert.Equal(1, time.Timers); // the answer is waited for, with the deadline's timer set
+
+		time.Advance(TimeSpan.FromMilliseconds(999));
+		Assert.False(pending.IsCompleted); // not before its time
+		time.Advance(TimeSpan.FromMilliseconds(1));
 		await Assert.ThrowsAsync<BridgeTimeoutException>(() => pending);
 
 		// the late answer must not complete anything else or break the reader
-		await _pipes.SendFromBackend($$$"""{"id":{{{request["id"]}}},"ok":true,"result":{}}""");
-		var next = _client.SendAsync(Bridge.Commands.Ping);
-		var nextRequest = await _pipes.ReadRequest();
+		await pipes.SendFromBackend($$$"""{"id":{{{request["id"]}}},"ok":true,"result":{}}""");
+		var next = client.SendAsync(Bridge.Commands.Ping);
+		var nextRequest = Sent(1);
 		Assert.NotEqual((long)request["id"]!, (long)nextRequest["id"]!);
-		await _pipes.SendFromBackend($$$"""{"id":{{{nextRequest["id"]}}},"ok":true,"result":{"n":2}}""");
+		await pipes.SendFromBackend($$$"""{"id":{{{nextRequest["id"]}}},"ok":true,"result":{"n":2}}""");
 		Assert.Equal(2, (int?)(await next)!["n"]);
+	}
+
+	// a clock that moves when a test says, with the timers set on it (Task.WaitAsync's deadline)
+	private sealed class ManualTime : TimeProvider
+	{
+		private readonly Lock _lock = new();
+		private readonly List<Timer> _timers = [];
+		private long _ticks;
+
+		public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+		public override long GetTimestamp() => 1_000_000 + Interlocked.Read(ref _ticks);
+
+		/// <summary>The timers set and not yet fired or dropped.</summary>
+		public int Timers
+		{
+			get
+			{
+				lock (_lock)
+				{
+					return _timers.Count;
+				}
+			}
+		}
+
+		public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+		{
+			var timer = new Timer(this, callback, state);
+			timer.Change(dueTime, period);
+			return timer;
+		}
+
+		public void Advance(TimeSpan by)
+		{
+			List<Timer> due;
+			lock (_lock)
+			{
+				var now = Interlocked.Add(ref _ticks, by.Ticks);
+				due = [.. _timers.Where(x => x.DueAt <= now)];
+				_timers.RemoveAll(due.Contains);
+			}
+
+			foreach (var timer in due)
+			{
+				timer.Fire();
+			}
+		}
+
+		private sealed class Timer(ManualTime time, TimerCallback callback, object? state) : ITimer
+		{
+			public long DueAt { get; private set; }
+
+			public void Fire() => callback(state);
+
+			public bool Change(TimeSpan dueTime, TimeSpan period)
+			{
+				lock (time._lock)
+				{
+					time._timers.Remove(this);
+					if (dueTime != Timeout.InfiniteTimeSpan)
+					{
+						DueAt = Interlocked.Read(ref time._ticks) + dueTime.Ticks;
+						time._timers.Add(this);
+					}
+				}
+
+				return true;
+			}
+
+			public void Dispose()
+			{
+				lock (time._lock)
+				{
+					time._timers.Remove(this);
+				}
+			}
+
+			public ValueTask DisposeAsync()
+			{
+				Dispose();
+				return ValueTask.CompletedTask;
+			}
+		}
 	}
 
 	[Fact]

@@ -87,6 +87,13 @@ internal sealed class UserFiles
 
 	public string PathOf(string key) => Path.Combine(_folder, key + ".json");
 
+	/// <summary>
+	/// 1.23.10: where a damaged file of <paramref name="key"/> is kept aside before it is written over. It begins with the key and is
+	/// not a .json file: it goes with the user's file at their sign-out (<see cref="Delete"/> goes by the name's start), and nothing
+	/// reads it as the user's file.
+	/// </summary>
+	public string AsideOf(string key) => Path.Combine(_folder, key + ".damaged");
+
 	/// <param name="since">1.6.1: the <see cref="Generation"/> the data was read after; null: written whatever came since.</param>
 	/// <summary>
 	/// 1.8 (BH-180-m2): as <see cref="Write"/>, a typed document streamed to the file (<paramref name="document"/> is given the
@@ -130,7 +137,11 @@ internal sealed class UserFiles
 	/// Nixie 1.23.9 (the shipped-feature review's 4): whether the file was written. It answered nothing, so a full disk or a file held
 	/// by another program read as "saved" to whoever asked (a pin, a saved filter), and was gone after a restart.
 	/// </returns>
-	public async Task<bool> Write(string key, JsonObject root, string? login, long? since = null)
+	/// <param name="keepAside">
+	/// 1.23.10: the file there now is damaged (it can't be parsed, or isn't this version's): it is copied aside first
+	/// (<see cref="AsideOf"/>, one kept: a later one replaces it), and nothing is written when that copy can't be made.
+	/// </param>
+	public async Task<bool> Write(string key, JsonObject root, string? login, long? since = null, bool keepAside = false)
 	{
 		root["Login"] = login;
 		await _writing.WaitAsync().ConfigureAwait(false);
@@ -146,6 +157,11 @@ internal sealed class UserFiles
 			{
 				Directory.CreateDirectory(_folder);
 				var path = PathOf(key);
+				if (keepAside && new FileInfo(path) is { Exists: true, Length: > 0 }) // (an empty file holds nothing to keep: the copy kept before stays)
+				{
+					File.Copy(path, AsideOf(key), overwrite: true); // (a throw here: nothing is written over the file)
+				}
+
 				var temporary = path + ".tmp";
 				File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(root));
 				File.Move(temporary, path, overwrite: true);
@@ -160,6 +176,70 @@ internal sealed class UserFiles
 		finally
 		{
 			_writing.Release();
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.23.10 (the Silo review's Minor 7): one process at a time reads, changes and writes <paramref name="key"/>'s file. Two
+	/// windows of Nixie are two processes over one file: each read it, each wrote its own change, and the later write lost the
+	/// earlier one's. A named semaphore of this sign-in session (not a mutex: it is let go on another thread, after awaits), named
+	/// by the file's path, hashed. Dispose lets it go. Null when it couldn't be had within <paramref name="wait"/> (a window that
+	/// hangs while it holds it), or isn't to be had at all: the caller goes on without it, as before 1.23.10.
+	/// </summary>
+	public async Task<IDisposable?> AcrossProcesses(string key, TimeSpan wait)
+	{
+		if (!OperatingSystem.IsWindows())
+		{
+			return null; // named semaphores are Windows': elsewhere there is one window
+		}
+
+		Semaphore? gate = null;
+		try
+		{
+			var path = Path.GetFullPath(PathOf(key)).ToUpperInvariant();
+			var name = @"Local\Nixie.UserFiles." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path)))[..40];
+			gate = new Semaphore(1, 1, name);
+			var mine = gate;
+			if (gate.WaitOne(0) || await Task.Run(() => mine.WaitOne(wait)).ConfigureAwait(false)) // (free, as nearly always: no thread waits)
+			{
+				gate = null;
+				return new Held(mine);
+			}
+
+			_logger.LogInformation("Another window still holds a {File} file after {Ms} ms: going on without waiting for it", Path.GetFileName(_folder), (int)wait.TotalMilliseconds);
+			return null;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or PlatformNotSupportedException or AbandonedMutexException)
+		{
+			_logger.LogInformation("A {File} file can't be held across windows ({Error})", Path.GetFileName(_folder), ex.GetType().Name);
+			return null;
+		}
+		finally
+		{
+			gate?.Dispose();
+		}
+	}
+
+	private sealed class Held(Semaphore gate) : IDisposable
+	{
+		private int _done;
+
+		public void Dispose()
+		{
+			if (Interlocked.Exchange(ref _done, 1) != 0)
+			{
+				return;
+			}
+
+			try
+			{
+				gate.Release();
+			}
+			catch (Exception ex) when (ex is SemaphoreFullException or IOException or ObjectDisposedException)
+			{
+			}
+
+			gate.Dispose();
 		}
 	}
 

@@ -87,6 +87,12 @@ public enum WatchlistRequest
 
 	/// <summary>The profile's own, sent on already (approved, processing, or a state Nixie doesn't know): it stays.</summary>
 	Sent,
+
+	/// <summary>
+	/// 1.23.10: the profile's own, pending when the page came, and not readable since (Silo refused the list of titles at a removal):
+	/// whether taking the title off withdraws it is not known. The page says so, and the next press removes the title.
+	/// </summary>
+	Unread,
 }
 
 /// <summary>
@@ -348,6 +354,7 @@ public static class WatchlistWords
 	{
 		WatchlistRequest.Pending => $"Remove {name} from your watchlist and withdraw its request",
 		WatchlistRequest.Sent => $"Remove {name} from your watchlist (its request was sent already and stays)",
+		WatchlistRequest.Unread => $"Remove {name} from your watchlist (its request may stay)",
 		_ => $"Remove {name} from your watchlist",
 	};
 
@@ -356,6 +363,7 @@ public static class WatchlistWords
 	{
 		WatchlistRequest.Pending => "Requested. Removing it from your watchlist withdraws the request.",
 		WatchlistRequest.Sent => "Request sent. It stays if you remove this from your watchlist.",
+		WatchlistRequest.Unread => "Requested. Nixie couldn't check the request just now, so it may stay if you remove this from your watchlist.",
 		_ => "",
 	};
 
@@ -375,6 +383,15 @@ public static class WatchlistWords
 	/// </summary>
 	public static string SentSince(string name) =>
 		$"{name} is still on your watchlist. Its request was sent already and stays if you remove {name}. Press “{MarkTip}” once more to remove it.";
+
+	/// <summary>
+	/// Nixie 1.23.10 (the Silo review's Minor 4): a removal that would have withdrawn the request, not sent: the request couldn't be read
+	/// again, so what the removal does to it is not known. 1.23.9 sent nothing on every press, and the title couldn't be taken off the
+	/// watchlist from its page while Silo refused the list. It says what is so and what a second press does, as <see cref="SentSince"/>;
+	/// the second press removes the title and says only that (<see cref="OutsideRemoved"/>).
+	/// </summary>
+	public static string RequestUnread(string name) =>
+		$"{name} is still on your watchlist. Nixie couldn't check its request just now, so the request may stay if you remove {name}. Press “{MarkTip}” once more to remove it.";
 
 	/// <summary>An add that requested it, undone while the request was pending.</summary>
 	public static string Withdrawn(string name) => $"Took {name} off your watchlist and withdrew its request.";
@@ -500,23 +517,34 @@ public static class WatchlistActions
 					}
 				}
 
-				if (!onWatchlist && offerUndo && request == WatchlistRequest.Pending)
+				if (!onWatchlist && offerUndo && request is WatchlistRequest.Pending or WatchlistRequest.Unread)
 				{
 					// 1.23.9 (the shipped-feature review's 7): the page believes its request pending, and says a removal withdraws it. It
 					// may have been sent on since the page came: read again first, as an add's Undo does. Sent on: nothing is removed
 					// (a removal has no Undo), the page follows, and the next press removes it knowing the request stays
 					if (await list.ReadTitlesAsync() is not { } titles)
 					{
-						ItemUserData.SayRefused(Refused(WatchlistWords.NotTaken(title, false), trace));
-						return null;
+						// 1.23.10 (the Silo review's Minor 4): not readable. The first press removes nothing and says the request may
+						// stay; the next press removes the title, the person knowing that (it sent nothing on every press, and the
+						// title couldn't be taken off from this page while Silo refused the list)
+						if (request == WatchlistRequest.Pending)
+						{
+							requestChanged?.Invoke(WatchlistRequest.Unread);
+							ItemUserData.SayRefused(WatchlistWords.RequestUnread(title));
+							return null;
+						}
 					}
-
-					request = titles.FirstOrDefault(x => x.Kind == kind && x.TmdbId == tmdbId)?.Request ?? WatchlistRequest.None;
-					if (request == WatchlistRequest.Sent)
+					else
 					{
-						requestChanged?.Invoke(request);
-						ItemUserData.SayRefused(WatchlistWords.SentSince(title));
-						return null;
+						var now = titles.FirstOrDefault(x => x.Kind == kind && x.TmdbId == tmdbId)?.Request ?? WatchlistRequest.None;
+						if (now == WatchlistRequest.Sent && request == WatchlistRequest.Pending)
+						{
+							requestChanged?.Invoke(now);
+							ItemUserData.SayRefused(WatchlistWords.SentSince(title));
+							return null;
+						}
+
+						request = now; // (after "may stay" was said, a request read as sent is removed with its own words: it stays)
 					}
 				}
 

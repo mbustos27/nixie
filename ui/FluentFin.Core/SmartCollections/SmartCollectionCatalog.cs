@@ -331,7 +331,9 @@ public static class SmartCollectionCatalog
 			// (a studio's, the people not read yet) held the whole week against the directors and actors that came minutes later.
 			// 1.9 (the lineup's review, item 7): nor while the played episodes are due: the draw leans on what the user watched
 			// (SpotlightCandidate.Taste), and a pick made without them held the week against them
-			if (picks is not null && index.PeopleCovered && !index.PlaysDue && made.FirstOrDefault() is { } spotlight && kept?.GetValueOrDefault(week) != spotlight.Id)
+			// 1.23.10: nor when the picks kept couldn't be read (IKeptRead): a pick made from "none" is not kept over the week's own
+			if (picks is not null && kept is not IKeptRead { Unread: true } && index.PeopleCovered && !index.PlaysDue && made.FirstOrDefault() is { } spotlight
+				&& kept?.GetValueOrDefault(week) != spotlight.Id)
 			{
 				await picks.SaveSpotlightPick(week, spotlight.Id, index.Key).ConfigureAwait(false);
 			}

@@ -834,7 +834,84 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 	/// shared ones (<c>collections</c>, one list), in Silo's own order (1.12, B5). A list that can't be read is left out; null only when
 	/// neither could be.
 	/// </summary>
-	public async Task<BaseItemDtoQueryResult?> GetBoxSets(CancellationToken cancellationToken = default) => (await ReadBoxSets(cancellationToken)).Sets;
+	/// <remarks>
+	/// 1.23.10 (asked many times at the start): this is the read of everything but the Collections page (Home's rows, the libraries'
+	/// landing page, the For you tab, the shell's read for the tidy names): each asked by itself, and a list Silo refused was kept
+	/// nowhere, so every one of them asked again: 8 requests of a refused list within two seconds of the start. They now share one
+	/// request while it is under way, and a list that couldn't be read whole is not asked again for <see cref="BoxSetsUnreadKept"/>:
+	/// they get what that read gave. It is asked again by the Collections page (opened, Back, its Try again:
+	/// <see cref="ReadBoxSets"/> always asks), after another sign-in, and after a save into a collection.
+	/// </remarks>
+	public async Task<BaseItemDtoQueryResult?> GetBoxSets(CancellationToken cancellationToken = default)
+	{
+		Task<BoxSetsRead> asking;
+		TaskCompletionSource<BoxSetsRead>? mine = null;
+		lock (_boxSetsLock)
+		{
+			if (_boxSetsUnread is { } unread && unread.Key == HomeKey
+				&& HomeTime.GetUtcNow() - unread.At is var age && age >= TimeSpan.Zero && age < BoxSetsUnreadKept)
+			{
+				return unread.Read.Sets;
+			}
+
+			if (_boxSetsAsking is { IsCompleted: false } underWay)
+			{
+				asking = underWay;
+			}
+			else
+			{
+				mine = new(TaskCreationOptions.RunContinuationsAsynchronously);
+				asking = _boxSetsAsking = mine.Task;
+			}
+		}
+
+		if (mine is not null)
+		{
+			_ = AskFor(mine);
+		}
+
+		return (await asking.WaitAsync(cancellationToken)).Sets;
+
+		// not under the first caller's token: the others wait for the same answer (each leaves at its own)
+		async Task AskFor(TaskCompletionSource<BoxSetsRead> shared)
+		{
+			try
+			{
+				shared.SetResult(await ReadBoxSets(CancellationToken.None));
+			}
+			catch (Exception)
+			{
+				shared.SetResult(new BoxSetsRead(null, false)); // the session ended under it: nothing read, nothing kept
+			}
+		}
+	}
+
+	/// <summary>1.23.10: how long a collections list that couldn't be read whole is not asked again by <see cref="GetBoxSets"/>.</summary>
+	internal static readonly TimeSpan BoxSetsUnreadKept = TimeSpan.FromMinutes(5);
+
+	private readonly Lock _boxSetsLock = new();
+	private Task<BoxSetsRead>? _boxSetsAsking;
+	private (string Key, DateTimeOffset At, BoxSetsRead Read)? _boxSetsUnread;
+
+	// what the last read of the list gave: kept when a list behind it wasn't read, forgotten when both were
+	private BoxSetsRead NoteBoxSets(BoxSetsRead read)
+	{
+		lock (_boxSetsLock)
+		{
+			_boxSetsUnread = read.Whole ? null : (HomeKey, HomeTime.GetUtcNow(), read);
+		}
+
+		return read;
+	}
+
+	/// <summary>1.23.10: the collections may have changed (another sign-in, a save into one): the next <see cref="GetBoxSets"/> asks.</summary>
+	internal void ForgetBoxSetsUnread()
+	{
+		lock (_boxSetsLock)
+		{
+			_boxSetsUnread = null;
+		}
+	}
 
 	/// <summary>
 	/// 1.23.9 (the shipped-feature review's 3): <see cref="GetBoxSets"/>, saying when one of its two lists couldn't be read
@@ -892,7 +969,7 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		cancellationToken.ThrowIfCancellationRequested();
 		if (read == 0)
 		{
-			return new BoxSetsRead(null, false);
+			return NoteBoxSets(new BoxSetsRead(null, false)); // 1.23.10: kept, so that the other pages' reads don't each ask again
 		}
 
 		session.Saved();
@@ -902,7 +979,7 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		List<BaseItemDto> named = [.. sets.DistinctBy(x => x.Id)];
 		ViewModels.CollectionNames.RememberBoxSets(named); // as JellyfinClient's: tidy names stay unique against the list read
 		_logger.LogDebug("[silo] the collections list read in {Ms} ms ({Count}{Part})", watch.ElapsedMilliseconds, named.Count, read < 2 ? ", one list unread" : "");
-		return new BoxSetsRead(new BaseItemDtoQueryResult { Items = named, TotalRecordCount = named.Count, StartIndex = 0 }, InPart: read < 2);
+		return NoteBoxSets(new BoxSetsRead(new BaseItemDtoQueryResult { Items = named, TotalRecordCount = named.Count, StartIndex = 0 }, InPart: read < 2));
 	}
 
 	// a collection of either list into S2's collection card (SectionCollectionCard: id, source, title, poster, count, library), then mapped

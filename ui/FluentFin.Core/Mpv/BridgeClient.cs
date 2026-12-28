@@ -31,6 +31,9 @@ public sealed class BridgeClient(TextReader input, TextWriter output, ILogger? l
 
 	public TimeSpan DefaultTimeout { get; init; } = TimeSpan.FromSeconds(10);
 
+	/// <summary>1.23.10: the clock a request's deadline runs on (tests: their own, so a deadline ends when the test says).</summary>
+	public TimeProvider Time { get; init; } = TimeProvider.System;
+
 	/// <summary>Events in the order they arrive; completes when the connection closes.</summary>
 	public IObservable<BridgeEvent> Events => _events.AsObservable();
 
@@ -65,10 +68,10 @@ public sealed class BridgeClient(TextReader input, TextWriter output, ILogger? l
 		}
 
 		var limit = timeout ?? DefaultTimeout;
-		var started = Environment.TickCount64;
+		var started = Time.GetTimestamp();
 		TimeSpan Left() => limit == Timeout.InfiniteTimeSpan
 			? Timeout.InfiniteTimeSpan
-			: TimeSpan.FromMilliseconds(Math.Max(0, limit.TotalMilliseconds - (Environment.TickCount64 - started)));
+			: TimeSpan.FromMilliseconds(Math.Max(0, limit.TotalMilliseconds - Time.GetElapsedTime(started).TotalMilliseconds));
 
 		var id = Interlocked.Increment(ref _lastId);
 		var pending = new Pending(command, new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously));
@@ -118,7 +121,7 @@ public sealed class BridgeClient(TextReader input, TextWriter output, ILogger? l
 
 			try
 			{
-				await write.WaitAsync(Left(), cancellationToken);
+				await write.WaitAsync(Left(), Time, cancellationToken);
 			}
 			catch (TimeoutException)
 			{
@@ -149,7 +152,7 @@ public sealed class BridgeClient(TextReader input, TextWriter output, ILogger? l
 
 		try
 		{
-			return await pending.Response.Task.WaitAsync(Left(), cancellationToken);
+			return await pending.Response.Task.WaitAsync(Left(), Time, cancellationToken);
 		}
 		catch (TimeoutException)
 		{

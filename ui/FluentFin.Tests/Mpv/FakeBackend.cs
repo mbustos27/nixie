@@ -99,6 +99,12 @@ internal sealed class FakeBackendProcess : IMpvBackendProcess
 	/// <summary>Like a process that ends: its ends of all three pipes close (a write the UI has pending on stdin fails).</summary>
 	public void Exit(int code) => Exit(code, seenAfter: null);
 
+	/// <summary>
+	/// 1.23.10: as <see cref="Exit(int)"/>, with the exit seen <paramref name="after"/> the pipes closed, on a thread-pool thread: the
+	/// real launcher's order (the process's handles close with it; the wait for its exit answers on another thread).
+	/// </summary>
+	public void ExitSeenAfter(int code, TimeSpan after) => Exit(code, seenAfter: after);
+
 	private void Exit(int code, TimeSpan? seenAfter)
 	{
 		MarkEnded();

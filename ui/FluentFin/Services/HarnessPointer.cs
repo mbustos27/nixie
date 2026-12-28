@@ -445,6 +445,7 @@ public static class HarnessPointer
 		}
 
 		await Task.Delay(40);
+		PointerRest.HarnessReleased(); // 1.23.10: the button let go, as the seasons' own release handler hears it
 		// Nixie 1.12.4's review: the press ends before the button's click, the order a button that lets go of its capture
 		// first gives (the player's PointerCaptureLost, then Click): its click must still be the pointer's
 		player?.PointerEnded();

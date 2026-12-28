@@ -31,6 +31,36 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	private readonly UserFiles _files;
 	private readonly ILogger _logger;
 	private readonly SemaphoreSlim _lock = new(1, 1);
+
+	// 1.23.10 (the Silo review's Minor 7): each use is one at a time in this window (_lock), and across the windows of Nixie over
+	// the same file (UserFiles.AcrossProcesses): what one window reads, changes and writes is whole before another reads. Two
+	// windows that pinned in the same instant each read the file, and the later write lost the earlier pin
+	private IDisposable? _across;
+
+	/// <summary>How long a use waits for another window that holds the file, before it goes on without (as before 1.23.10).</summary>
+	internal static readonly TimeSpan AcrossWindowsWait = TimeSpan.FromSeconds(2);
+
+	private async Task Enter()
+	{
+		await _lock.WaitAsync().ConfigureAwait(false);
+		try
+		{
+			_across = await _files.AcrossProcesses(HomeCache.FileKey(_client.BaseUrl, _client.UserId), AcrossWindowsWait).ConfigureAwait(false);
+		}
+		catch (Exception ex)
+		{
+			_logger.LogInformation("The saved collections can't be held across windows ({Error})", ex.GetType().Name);
+		}
+	}
+
+	private void Leave()
+	{
+		var across = _across;
+		_across = null;
+		across?.Dispose();
+		_lock.Release();
+	}
+
 	private string? _key;
 	private State _state = new([], []);
 
@@ -60,6 +90,9 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	// 1.23.9: the file as this store last read or wrote it (UserFiles.Stamp): another window of Nixie that wrote since is read again
 	// before anything here is trusted or saved, so its pin isn't lost to this window's older copy
 	private (DateTime Written, long Length)? _stamp;
+
+	// 1.23.10: the file as last read is there and can't be used (Load): kept aside before the first write over it (Save)
+	private bool _damaged;
 
 	/// <summary>
 	/// 1.23.9 (the shipped-feature review's 4): what a save the person asked for throws when it wasn't written (the disk is full, the
@@ -107,7 +140,11 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			return new State([], []) { Unreadable = true };
 		}
 
-		if (read is { } root && root["Version"]?.GetValue<int>() == FormatVersion)
+		// 1.23.10 (the Silo review's Minor 3): a file that is there and can't be used (broken JSON, pins or filters that can't be
+		// parsed, another version's) was shown as "none", and the next automatic save replaced it: the pins were gone for good. It
+		// is still shown as none, and kept aside before the first write over it (Save)
+		var damaged = read is null && written is not null;
+		if (read is { } root && root["Version"] is JsonValue version && version.TryGetValue<int>(out var format) && format == FormatVersion)
 		{
 			try
 			{
@@ -120,6 +157,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			catch (Exception ex)
 			{
 				_logger.LogInformation(ex, "Ignoring the saved collections");
+				damaged = true;
 			}
 
 			// 1.9 (the rebuild): weeks chosen by an older lineup are dropped, once (WeeksRevision)
@@ -168,8 +206,17 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 				_logger.LogInformation("Ignoring the saved days' lineups ({Error})", ex.GetType().Name);
 			}
 		}
+		else if (read is not null)
+		{
+			damaged = true; // not this version's (or none said): not ours to read, and not ours to lose
+		}
 
-		(_key, _state, _stamp) = (key, state, written);
+		if (damaged)
+		{
+			_logger.LogInformation("The saved collections file can't be used as it is: it is kept aside before anything is written over it");
+		}
+
+		(_key, _state, _stamp, _damaged) = (key, state, written, damaged);
 		if (stale)
 		{
 			await Save(state, changed: false, since: began).ConfigureAwait(false); // stamped now: the reset is once
@@ -203,12 +250,14 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			["WeeksRevision"] = WeeksRevision, // 1.9 (the rebuild)
 		};
 		var key = _key;
-		if (!await _files.Write(key, root, _homeCache.LoginKey(_client.BaseUrl, _client.UserId), since).ConfigureAwait(false))
+		// 1.23.10: a damaged file is copied aside before this first write over it (one copy kept; no copy, no write)
+		if (!await _files.Write(key, root, _homeCache.LoginKey(_client.BaseUrl, _client.UserId), since, keepAside: _damaged).ConfigureAwait(false))
 		{
 			_key = null;
 			return false;
 		}
 
+		_damaged = false; // what is there now is this write's
 		_stamp = _files.Stamp(key);
 		if (changed)
 		{
@@ -228,14 +277,16 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// </summary>
 	public async Task<IReadOnlyDictionary<string, string>> SpotlightPicksAsync(string? of = null)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var began = _files.Generation; // 1.9 (the review's Major 1): before the read
 			var state = await Load().ConfigureAwait(false);
 			if (state.Unreadable)
 			{
-				return new Dictionary<string, string>(StringComparer.Ordinal); // 1.23.9: not read just now: none to show, and none kept (Save)
+				// 1.23.9: not read just now: none to show, and none kept (Save). 1.23.10: and said so (IKeptRead), so that a pick made
+				// from it is not kept over the week's own once the file is free again
+				return new KeptSpotlightPicks(unread: true);
 			}
 
 			if (of is null || of == _key)
@@ -247,7 +298,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
@@ -258,7 +309,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// </summary>
 	public async Task SaveSpotlightPick(string week, string id, string? of = null)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var began = _files.Generation;
@@ -290,7 +341,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 	// 1.9 (the review's Major 1): the sign-outs' number each key's Spotlight picks were last read after
@@ -309,14 +360,14 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// </summary>
 	public async Task<IReadOnlyDictionary<string, CategoryWeek>> CategoryWeeksAsync(string? of = null)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var began = _files.Generation; // before the read: a sign-out during it counts
 			var state = await Load().ConfigureAwait(false);
 			if (state.Unreadable || (of is not null && of != _key)) // 1.23.9: or not read just now
 			{
-				return new KeptCategoryWeeks(began);
+				return new KeptCategoryWeeks(began) { Unread = state.Unreadable }; // 1.23.10: said so: not "no weeks kept" (IKeptRead)
 			}
 
 			_weeksRead[_key!] = began;
@@ -330,7 +381,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
@@ -346,7 +397,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// </summary>
 	public async Task SaveCategoryWeek(string week, CategoryWeek shown, string? of = null, long? since = null)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var began = _files.Generation;
@@ -378,23 +429,28 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
 	/// <summary>1.22: the collections This week showed each day, of <paramref name="of"/>'s server and user only; forgotten with the user's files on sign-out.</summary>
 	public async Task<IReadOnlyDictionary<string, IReadOnlyList<string>>> LineupDaysAsync(string? of = null)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var state = await Load().ConfigureAwait(false);
+			if (state.Unreadable)
+			{
+				return new KeptLineupDays(unread: true); // 1.23.10: not read just now: not "no days kept" (IKeptRead)
+			}
+
 			return of is not null && of != _key ? new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal)
 				: state.Days.ToDictionary(x => x.Key, x => (IReadOnlyList<string>)x.Value, StringComparer.Ordinal);
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
@@ -405,7 +461,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// </summary>
 	public async Task SaveLineupDay(string day, IReadOnlyList<string> shown, string? of = null, long? since = null)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var began = _files.Generation;
@@ -427,7 +483,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
@@ -448,14 +504,14 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// <summary>The saved filters, as collections (their titles are found when one is opened).</summary>
 	public async Task<IReadOnlyList<SmartCollection>> SavedAsync()
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			return [.. (await Load().ConfigureAwait(false)).Filters.Select(ToCollection)];
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
@@ -474,7 +530,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// </summary>
 	public async Task<SmartCollection> SaveFilter(string name, SavedFilter filter)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var state = await Load().ConfigureAwait(false);
@@ -492,7 +548,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
@@ -507,7 +563,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// </summary>
 	public async Task<bool> RemoveSaved(string id)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var state = await Load().ConfigureAwait(false);
@@ -527,7 +583,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
@@ -540,7 +596,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// </summary>
 	public async Task<int> RemoveWhere(Func<string?, bool> gone)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var state = await Load().ConfigureAwait(false);
@@ -557,7 +613,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 	// end 1.7.5
@@ -565,21 +621,21 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// <summary>The Nixie collections pinned with Favourite (their ids).</summary>
 	public async Task<IReadOnlySet<string>> FavoritesAsync()
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			return (await Load().ConfigureAwait(false)).Favorites.ToHashSet();
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
 	/// <summary>1.22: the pin on <paramref name="was"/> is <paramref name="now"/>'s from now on (one save: never lost, never both); nothing when it isn't pinned.</summary>
 	public async Task MoveFavorite(string was, string now, string? title)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var state = await Load().ConfigureAwait(false);
@@ -599,7 +655,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
@@ -607,7 +663,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// <returns>1.23.9: whether the pin is kept as asked (false: it couldn't be written, or the file couldn't be read just now; nothing changed).</returns>
 	public async Task<bool> SetFavorite(string collectionId, bool favorite, string? title = null)
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			var state = await Load().ConfigureAwait(false);
@@ -630,21 +686,21 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 
 	/// <summary>1.8 (BH-180-m1): the titles kept with the pins (a pin made before 1.8's fix has none).</summary>
 	public async Task<IReadOnlyDictionary<string, string>> PinnedTitlesAsync()
 	{
-		await _lock.WaitAsync().ConfigureAwait(false);
+		await Enter().ConfigureAwait(false);
 		try
 		{
 			return new Dictionary<string, string>((await Load().ConfigureAwait(false)).PinnedTitles, StringComparer.Ordinal);
 		}
 		finally
 		{
-			_lock.Release();
+			Leave();
 		}
 	}
 }

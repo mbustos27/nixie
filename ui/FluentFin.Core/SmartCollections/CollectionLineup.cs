@@ -117,9 +117,36 @@ public sealed record LineupRepeats(int Picks, int Repeated, int Capped, int Days
 /// were read after (1.6.1's <c>UserFiles.Generation</c>): the week kept after them passes it on, so a sign-out during the
 /// build leaves the user's file gone.
 /// </summary>
-public sealed class KeptCategoryWeeks(long readAfter) : Dictionary<string, CategoryWeek>(StringComparer.Ordinal)
+public sealed class KeptCategoryWeeks(long readAfter) : Dictionary<string, CategoryWeek>(StringComparer.Ordinal), IKeptRead
 {
 	public long ReadAfter { get; } = readAfter;
+
+	/// <summary>1.23.10: the file couldn't be read just now: these are not the weeks kept (<see cref="IKeptRead"/>).</summary>
+	public bool Unread { get; init; }
+}
+
+/// <summary>
+/// Nixie 1.23.10 (the Silo review's Minor 2): what a read of the kept weeks, days or Spotlight picks answers when the file couldn't be
+/// read just now (held by another program for a moment). It is empty, and it is not "none kept": a choice made from it must not be
+/// kept. 1.23.9 answered an ordinary empty list, so with the file free again a moment later the new choice was written over the
+/// week's kept one: this week's categories, its Spotlight or the day's lineup changed mid-week.
+/// </summary>
+public interface IKeptRead
+{
+	/// <summary>Whether what was kept couldn't be read.</summary>
+	bool Unread { get; }
+}
+
+/// <summary>1.23.10: the Spotlight picks kept, as read (<see cref="IKeptRead"/>).</summary>
+public sealed class KeptSpotlightPicks(bool unread = false) : Dictionary<string, string>(StringComparer.Ordinal), IKeptRead
+{
+	public bool Unread { get; } = unread;
+}
+
+/// <summary>1.23.10: the days' lineups kept, as read (<see cref="IKeptRead"/>).</summary>
+public sealed class KeptLineupDays(bool unread = false) : Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal), IKeptRead
+{
+	public bool Unread { get; } = unread;
 }
 
 /// <summary>Nixie 1.9: what the week's choice of categories did (counts only: the lineup's log line says them).</summary>
@@ -1802,7 +1829,7 @@ public static class CollectionLineup
 			var made = Build(index, now, boxedFranchises, kindsOff, extra ?? [], lists, homeShown, history, days, held);
 			made = made with { MadeOf = ReferenceEquals(text, TextMatches.For(index)) ? text : null }; // changed during the build: unknown
 			await KeepWeek(kept, index, made.Lineup, now, history, made.MadeOf).ConfigureAwait(false);
-			await KeepDay(kept, index, made.Lineup, now, history).ConfigureAwait(false); // 1.22
+			await KeepDay(kept, index, made.Lineup, now, history, days).ConfigureAwait(false); // 1.22
 			return made;
 		});
 	}
@@ -1847,9 +1874,13 @@ public static class CollectionLineup
 	}
 
 	// 1.22: keeps what today shows, of a whole index (a first read's part shows what it has so far); written once the user is still signed in
-	private static async Task KeepDay(ICategoryWeeks? kept, IndexSnapshot index, Lineup lineup, DateTimeOffset now, IReadOnlyDictionary<string, CategoryWeek>? read)
+	// 1.23.10: nor when the weeks or the days it was chosen from couldn't be read (IKeptRead): a day chosen from "none" is not written
+	// over the day's kept one
+	private static async Task KeepDay(ICategoryWeeks? kept, IndexSnapshot index, Lineup lineup, DateTimeOffset now, IReadOnlyDictionary<string, CategoryWeek>? read,
+		IReadOnlyDictionary<string, IReadOnlyList<string>>? daysRead)
 	{
-		if (kept is not ILineupDays days || index.Key is null || index.Reading is not null || lineup.Picks.Count == 0)
+		if (kept is not ILineupDays days || index.Key is null || index.Reading is not null || lineup.Picks.Count == 0
+			|| read is IKeptRead { Unread: true } || daysRead is IKeptRead { Unread: true })
 		{
 			return;
 		}
@@ -1881,8 +1912,10 @@ public static class CollectionLineup
 	{
 		// 1.9 (the index's load, the review's item 4): nor while the index says titles were removed that it still has (a read of
 		// what changed, RemovalsDue): a week chosen with them would hold them all week
+		// 1.23.10 (the Silo review's Minor 2): nor when the weeks it was chosen from couldn't be read (IKeptRead): chosen from "none",
+		// it would be written over the week's kept one once the file is free again
 		if (weeks is null || index.Key is null || index.Reading is not null || index.PlaysDue || index.RemovalsDue || !index.KeywordsKnown || lineup.CategoryWeek is not { } shown
-			|| madeOf is null || !ReferenceEquals(madeOf, TextMatches.For(index)) || !SummariesRead(index, madeOf))
+			|| madeOf is null || !ReferenceEquals(madeOf, TextMatches.For(index)) || !SummariesRead(index, madeOf) || read is IKeptRead { Unread: true })
 		{
 			return;
 		}
@@ -1958,13 +1991,14 @@ public static class CollectionLineup
 			try
 			{
 				var history = await WeeksOf(kept, index).ConfigureAwait(false);
-				var data = LineupData.Of(index, lists, now, history) with { LineupDays = await DaysOf(kept, index).ConfigureAwait(false), Held = held ?? [] }; // 1.22: the days shown; 1.9 (fix 9): the day, as the builders'; the weeks' categories
+				var days = await DaysOf(kept, index).ConfigureAwait(false);
+				var data = LineupData.Of(index, lists, now, history) with { LineupDays = days, Held = held ?? [] }; // 1.22: the days shown; 1.9 (fix 9): the day, as the builders'; the weeks' categories
 				var candidates = Candidates([.. all, .. extra]);
 				var lineup = Assemble(candidates, data, now);
 				var home = homeShown is null ? lineup : HomeLineup(candidates, data, now, homeShown);
 				Say(index, lineup, data.ArtShare, all.Count + extra.Count, 0, 0, watch.ElapsedMilliseconds);
 				await KeepWeek(kept, index, lineup, now, history, madeOf).ConfigureAwait(false);
-				await KeepDay(kept, index, lineup, now, history).ConfigureAwait(false); // 1.22
+				await KeepDay(kept, index, lineup, now, history, days).ConfigureAwait(false); // 1.22
 				return new LineupBuild(all, lineup) { Home = home, MadeOf = madeOf };
 			}
 			catch (Exception ex) when (ex is not OutOfMemoryException)

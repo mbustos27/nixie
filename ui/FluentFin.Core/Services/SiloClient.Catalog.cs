@@ -155,6 +155,7 @@ public sealed partial class SiloClient
 
 		_views = null;
 		_searchCaps = null;
+		ForgetBoxSetsUnread(); // 1.23.10: another sign-in is asked its collections again
 		lock (_refusedSorts)
 		{
 			_refusedSorts.Clear(); // 1.12.3: another sign-in (maybe another server) is asked each sort again

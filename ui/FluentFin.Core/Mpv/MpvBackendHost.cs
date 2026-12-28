@@ -482,6 +482,14 @@ public sealed class MpvBackendHost(IMpvBackendLauncher launcher,
 		}
 		catch (Exception ex) when (ex is TimeoutException or InvalidOperationException or OperationCanceledException)
 		{
+			if (ex is InvalidOperationException && !process.Exited.IsCompleted)
+			{
+				// 1.23.10: its output ended before it said hello: the process ended, and its exit is seen a moment after its pipes
+				// close (the launcher's wait runs on another thread). Read at once, the exit was "not yet": the failure then named
+				// no exit code and did not wait for the last stderr lines, which say why
+				await Task.WhenAny(process.Exited, Task.Delay(ExitHandlingTimeout));
+			}
+
 			if (process.Exited.IsCompleted)
 			{
 				// the last stderr lines usually say why

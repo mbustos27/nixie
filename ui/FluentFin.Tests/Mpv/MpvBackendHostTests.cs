@@ -62,6 +62,33 @@ public sealed class MpvBackendHostTests : IDisposable
 		Assert.Equal(MpvBackendState.Failed, host.Status.State);
 	}
 
+	// 1.23.10: the exit is seen after the pipes close (the real launcher's order, and the order the test above hit under load: its
+	// failure then named no exit code). The host waits for the exit it knows is coming before it says why the start failed
+	[Fact]
+	public async Task Start_NamesTheExitCodeAndTheLastStderrLine_WhenTheExitIsSeenAfterTheOutputEnded()
+	{
+		var seen = new TaskCompletionSource<FakeBackendProcess>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var host = new MpvBackendHost(new FakeLauncher(() =>
+		{
+			var process = new FakeBackendProcess(sayHello: false);
+			_ = Task.Run(async () =>
+			{
+				await process.Stderr("Traceback (most recent call last):");
+				await process.Stderr("ModuleNotFoundError: No module named 'jellyfin_mpv_shim.bridge'");
+				process.ExitSeenAfter(3, TimeSpan.FromMilliseconds(400));
+				seen.SetResult(process);
+			});
+			return process;
+		}), new FakeSurface(), _log) { HelloTimeout = TimeSpan.FromSeconds(30), ExitHandlingTimeout = TimeSpan.FromSeconds(30) };
+
+		var error = await Assert.ThrowsAsync<BridgeException>(() => host.StartAsync());
+
+		Assert.True((await seen.Task).Exited.IsCompleted); // it waited for the exit: never said while the exit was still unseen
+		Assert.Contains("exited while starting (exit code 3)", error.Message);
+		Assert.Contains("No module named 'jellyfin_mpv_shim.bridge'", error.Message);
+		Assert.Equal(MpvBackendState.Failed, host.Status.State);
+	}
+
 	[Fact]
 	public async Task Start_RefusesAnotherProtocolVersion()
 	{

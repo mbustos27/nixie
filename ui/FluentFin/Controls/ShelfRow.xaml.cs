@@ -1180,6 +1180,12 @@ internal static class SmoothScroll
 			Moving = Math.Abs(Target - current) >= 0.5;
 			return Moving;
 		}
+
+		/// <summary>
+		/// The view is where it is, going nowhere (1.23.10): its page was left, or is shown again. A glide cut by leaving
+		/// the page sends no last change, and its target must not outlive it.
+		/// </summary>
+		public void Rest() => Moving = false;
 	}
 
 	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ScrollViewer, Pending> s_vertical = new();
@@ -1322,6 +1328,11 @@ internal static class SmoothScroll
 					state.Moving = false;
 				}
 			};
+			// 1.23.10 (the season review's R2-m1): a page left mid-glide never gets the glide's last change, so the target stayed
+			// (as for a ScrollView, above). Come back to by Back, the row counted its next notch or arrow from that target: at
+			// the row's end it read as moving nothing (EdgeScroller's UserScrolled), and the row read as still gliding.
+			viewer.Loaded += (_, _) => state.Rest();
+			viewer.Unloaded += (_, _) => state.Rest();
 		}
 
 		return state;

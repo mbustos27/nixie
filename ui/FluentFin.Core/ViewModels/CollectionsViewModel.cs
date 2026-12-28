@@ -819,13 +819,17 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		return unread ? LoadOutcome.Partly(UnreadTitle(sets, lists), _unreadWhy) : LoadOutcome.Loaded;
 	}
 
-	/// <summary>The warning's title over the rows shown: what is missing from them.</summary>
+	/// <summary>
+	/// The warning's title over the rows shown: what is missing from them. 1.23.10 (the Silo review's Minor 8): a list read in part
+	/// is "some collections": on Silo the part that wasn't read may be the profile's own and shared collections, with the server's
+	/// read whole, and "some of the server's collections" was not true of it.
+	/// </summary>
 	internal static string UnreadTitle(ListRead sets, ListRead lists) => (sets, lists) switch
 	{
 		(ListRead.None, ListRead.Whole) => "The server's collections couldn't be loaded",
-		(ListRead.Part, ListRead.Whole) => "Some of the server's collections couldn't be loaded",
+		(ListRead.Part, ListRead.Whole) => "Some collections couldn't be loaded",
 		(ListRead.Whole, _) => "Your playlists couldn't be loaded",
-		(ListRead.Part, _) => "Some of the server's collections and your playlists couldn't be loaded",
+		(ListRead.Part, _) => "Some collections and your playlists couldn't be loaded",
 		_ => "The server's collections and your playlists couldn't be loaded",
 	};
 
@@ -834,6 +838,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 
 	private async Task<LoadOutcome> Load()
 	{
+		var load = ++_loads; // 1.23.10
 		var boxSets = Services.BoxSetsReads.ReadAsync(JellyfinClient); // 1.23.9: with whether the list is whole
 		var playlists = JellyfinClient.GetPlaylists();
 		var mine = PinsAndFilters(); // 1.7.3: after the retired kinds' pins and filters are removed
@@ -899,11 +904,64 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			var reading = Reading = ReadIndex();
 			if (Rows.Count == 0 && GridTiles.Count == 0)
 			{
+				// 1.23.10 (the Silo review's Minor 6): what is known now is said now. The wait is for rows the first read may bring,
+				// and it hid a failure known at once behind the spinner for as long as that read took (minutes on a big library)
+				if (Place.SeeAll && Place.Section is CollectionsSection.Server or CollectionsSection.Playlists)
+				{
+					return Outcome(); // a grid of the server's own lists: nothing Nixie makes ever fills it
+				}
+
+				if (Outcome() is { Status: LoadStatus.Failed } failed)
+				{
+					// a read that brings rows within a moment (a small library, a saved index's first pages) shows them with the
+					// warning, as before: the failure is not flashed for a second ahead of them
+					await Task.WhenAny(reading, _firstRows.Task, Task.Delay(FailureGrace));
+					if (Rows.Count == 0 && GridTiles.Count == 0 && !reading.IsCompleted)
+					{
+						_ = ShowRowsOverTheFailure(reading, load); // Made by Nixie's rows, when they come, show with the warning over them
+						return failed;
+					}
+
+					return Outcome();
+				}
+
 				await Task.WhenAny(reading, _firstRows.Task);
 			}
 		}
 
 		return Outcome(); // 1.23.9: a list that couldn't be read is a failure or a warning, never "No collections yet"
+	}
+
+	// 1.23.10: each load's number: what an earlier load left waiting acts only while its load is still the page's
+	private int _loads;
+
+	/// <summary>1.23.10: how long a first visit with a list unread and nothing to show waits for the first read's rows before it says so.</summary>
+	internal TimeSpan FailureGrace { get; set; } = TimeSpan.FromSeconds(1);
+
+	/// <summary>
+	/// 1.23.10: the page said at once that a list couldn't be read (nothing else to show yet). When the first read's rows come, the
+	/// page shows them with the warning over them, as a load that had them from the start would. Only while that failure is still
+	/// what the page shows: a Try again, a newer load or a page left meanwhile has its own.
+	/// </summary>
+	private async Task ShowRowsOverTheFailure(Task reading, int load)
+	{
+		await Task.WhenAny(reading, _firstRows.Task);
+		void Show()
+		{
+			if (load == _loads && State.IsFailed && (Rows.Count > 0 || GridTiles.Count > 0))
+			{
+				_ = State.RefreshBehindAsync(() => Task.FromResult(Outcome()));
+			}
+		}
+
+		if (_ui is { } ui && ui != SynchronizationContext.Current)
+		{
+			ui.Post(_ => Show(), null);
+		}
+		else
+		{
+			Show();
+		}
 	}
 
 	/// <summary>The first read of the index while the page shows (tests wait for it); done when there is none.</summary>

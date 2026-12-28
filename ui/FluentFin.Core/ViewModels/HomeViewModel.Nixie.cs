@@ -643,7 +643,13 @@ public partial class HomeViewModel
 
 		public async Task SaveCategoryWeek(string week, CategoryWeek shown, string? of = null, long? since = null)
 		{
-			if (shown.Clusters.Count == 0 && (await weeks.CategoryWeeksAsync(of).ConfigureAwait(false)).GetValueOrDefault(week) is { Clusters.Count: > 0 } kept)
+			var now = shown.Clusters.Count == 0 ? await weeks.CategoryWeeksAsync(of).ConfigureAwait(false) : null;
+			if (now is IKeptRead { Unread: true })
+			{
+				return; // 1.23.10: the week's kept clusters can't be read just now: nothing is written without them
+			}
+
+			if (now?.GetValueOrDefault(week) is { Clusters.Count: > 0 } kept)
 			{
 				shown = shown with { Clusters = kept.Clusters };
 			}

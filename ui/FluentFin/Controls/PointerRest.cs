@@ -40,8 +40,7 @@ internal sealed class PointerRest
 	private bool _gliding; // such a glide was under way when the wait began: its tail is no browse (StripReveal.AfterAScroll)
 	private readonly bool _wheel;
 	private bool _scrolledSincePress; // the user scrolled the seasons by their own input since the last press on them (StripReveal.AfterAPick)
-	private bool _onTheBar;           // the last press was on the seasons' scroll bar, and has not moved them yet
-	private double _barAt;            // where the seasons were at that press
+	private readonly StripReveal.BarPress _bar = new(); // a press on the seasons' scroll bar, while the button is down
 
 	/// <summary>Whether the scroller's last change was not its last: a glide is under way (1.23.9, the review's m2).</summary>
 	public bool Moving => _moving;
@@ -72,6 +71,9 @@ internal sealed class PointerRest
 		area.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Pressed(IsTouch(e), e.OriginalSource as DependencyObject)), true);
 		area.PointerExited += (_, _) => Exited();
 		area.PointerCanceled += (_, _) => Canceled();
+		// 1.23.10: the button let go, or the pointer taken from what held it (the bar's thumb handles its own release: handled events too)
+		area.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, _) => Released()), true);
+		area.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, _) => Released()), true);
 		area.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) => Wheeled(NotchOf(e))), true);
 		if (scroller is not null)
 		{
@@ -92,7 +94,7 @@ internal sealed class PointerRest
 			_over = false;
 			_moving = false; // 1.23.9: a glide's last change never comes to a page that left mid-glide: the next pick is not made in it
 			_scrolledSincePress = false;
-			_onTheBar = false;
+			_bar.Left();
 			Release();
 		};
 	}
@@ -124,14 +126,24 @@ internal sealed class PointerRest
 		// 1.23.9: a press on the seasons' own scroll bar is the start of the user's scroll, once it moves them (the review's
 		// M1: a press on the bar that moves nothing is no scroll; Scrolled); any other press is one a pick may follow: what the
 		// user scrolls from here on is after it (Hold)
-		_onTheBar = OnAScrollBar(on);
-		if (_onTheBar)
-		{
-			_barAt = View().Offset;
-		}
-		else
+		_bar.Pressed(OnAScrollBar(on), View().Offset);
+		if (!_bar.Down)
 		{
 			_scrolledSincePress = false;
+		}
+	}
+
+	/// <summary>
+	/// 1.23.10: the pointer's button was let go, or the pointer taken away. A press on the scroll bar is over: what moves the
+	/// seasons from here on is not that press (1.23.9 kept a press that had moved nothing until the next move, so a later
+	/// layout that shifted the list ended a pick's wait as the user's scroll).
+	/// </summary>
+	internal void Released()
+	{
+		var now = View();
+		if (_bar.Released(now.Offset, Math.Max(0, now.Extent - now.Viewport)))
+		{
+			UserScrolled();
 		}
 	}
 
@@ -182,7 +194,11 @@ internal sealed class PointerRest
 	internal void Exited() => Over(false);
 
 	/// <summary>The pointer was taken away (a touch turned into a pan, the window lost it).</summary>
-	internal void Canceled() => Over(false);
+	internal void Canceled()
+	{
+		Released();
+		Over(false);
+	}
 
 	/// <summary>
 	/// The pass right after a pick: true when the settle is put off (the caller moves nothing now, and <c>settle</c> runs later).
@@ -255,11 +271,10 @@ internal sealed class PointerRest
 	{
 		_moving = intermediate;
 		var now = View();
-		// 1.23.9: the scroll bar was pressed, and the seasons are somewhere else than at that press: the user's scroll, whatever
-		// glide it joins
-		if (_onTheBar && StripReveal.ScrollMoves(_barAt, now.Offset, Math.Max(0, now.Extent - now.Viewport)))
+		// 1.23.9: the scroll bar is pressed, and the seasons are somewhere else than at that press: the user's scroll, whatever
+		// glide it joins (1.23.10: only while the button is down; StripReveal.BarPress)
+		if (_bar.Scrolled(now.Offset, Math.Max(0, now.Extent - now.Viewport)))
 		{
-			_onTheBar = false;
 			UserScrolled();
 		}
 
@@ -401,6 +416,22 @@ internal sealed class PointerRest
 			if (weak.TryGetTarget(out var rest) && hit is not null && IsInside(hit, rest._area))
 			{
 				rest.Wheeled(delta);
+			}
+		}
+	}
+
+	/// <summary>
+	/// The off-screen harness's pointer let its button go (1.23.10), through the real handler's entry point: no press is down
+	/// on any seasons after it.
+	/// </summary>
+	internal static void HarnessReleased()
+	{
+		s_all.RemoveAll(w => !w.TryGetTarget(out _));
+		foreach (var weak in s_all.ToList())
+		{
+			if (weak.TryGetTarget(out var rest))
+			{
+				rest.Released();
 			}
 		}
 	}

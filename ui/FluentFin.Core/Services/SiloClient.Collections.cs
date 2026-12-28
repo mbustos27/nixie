@@ -284,6 +284,7 @@ public sealed partial class SiloClient : ISiloCollections
 		// a save into an earlier one: what it held, and what this save added
 		collection.ChildCount = into is null ? added : Math.Max(collection.ChildCount ?? 0, held) + added;
 		ForgetHome();
+		ForgetBoxSetsUnread(); // 1.23.10: the profile's collections changed: a list kept as unread is asked again
 		session.Saved();
 		_logger.LogInformation("[silo] Save as a Silo collection: {Added} of {Asked} titles in {Ms} ms ({Held} held already, {NotFound} not found, {NotSent} not sent){Into}",
 			added, ids.Count, watch.ElapsedMilliseconds, held, notFound, notSent, into is null ? "" : " into an earlier one");

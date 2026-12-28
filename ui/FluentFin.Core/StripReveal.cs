@@ -170,6 +170,54 @@ public static class StripReveal
 		&& Math.Abs(Math.Clamp(to, 0, scrollable) - Math.Clamp(from, 0, scrollable)) > 0.5;
 
 	/// <summary>
+	/// 1.23.10: a press on the seasons' own scroll bar, for as long as the button is down. It is the user's scroll once it
+	/// moves the seasons (<see cref="ScrollMoves"/>, from where they were at the press), and it is over when the button is let
+	/// go. 1.23.9 kept a press that moved nothing (the bar at its end) until the next move, however much later: a layout that
+	/// then shifted the list was read as the user's scroll, and ended a pick's wait with no settle.
+	/// </summary>
+	public sealed class BarPress
+	{
+		private bool _down;
+		private double _at;
+
+		/// <summary>Whether a press on the bar is down and has not moved the seasons yet.</summary>
+		public bool Down => _down;
+
+		/// <summary>A pointer was pressed: <paramref name="onTheBar"/> or anywhere else on the seasons, which are at <paramref name="offset"/>.</summary>
+		public void Pressed(bool onTheBar, double offset)
+		{
+			_down = onTheBar;
+			_at = offset;
+		}
+
+		/// <summary>The seasons' view changed. True, once, when the press on the bar has moved them: the user's scroll.</summary>
+		public bool Scrolled(double offset, double scrollable)
+		{
+			if (!_down || !ScrollMoves(_at, offset, scrollable))
+			{
+				return false;
+			}
+
+			_down = false;
+			return true;
+		}
+
+		/// <summary>
+		/// The button was let go (or the pointer taken away). True when the press moved the seasons and no change of the view
+		/// has said so yet; what moves them from here on is not this press.
+		/// </summary>
+		public bool Released(double offset, double scrollable)
+		{
+			var moved = Scrolled(offset, scrollable);
+			_down = false;
+			return moved;
+		}
+
+		/// <summary>The page was left: no press is down.</summary>
+		public void Left() => _down = false;
+	}
+
+	/// <summary>
 	/// 1.23.9 (the review's m2): whether a strip left where it was browsed is tidied now (<see cref="Kept"/>). Not while it
 	/// moves: <paramref name="gliding"/> (a glide of the user's wheel or arrow still runs, or one was just asked) or
 	/// <paramref name="dragging"/> (a drag is under way). Tidying sets the strip's place at once, which stopped the glide

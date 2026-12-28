@@ -698,11 +698,15 @@ public sealed class SiloWatchlistTests : IDisposable
 		Assert.Empty(notices.Offers);
 	}
 
-	// the request can't be read just now: nothing is removed (what a removal does isn't known), and it says it couldn't
-	[Fact]
-	public async Task RemovingATitle_WhoseRequestCantBeReadAgain_SendsNothing_AndSaysItCouldnt()
+	// the request can't be read just now: the first press removes nothing (what a removal does isn't known) and says so.
+	// 1.23.10 (the Silo review's Minor 4): the next press removes the title and says only that. 1.23.9 sent nothing on every press, so the
+	// title couldn't be taken off the watchlist from its page for as long as Silo refused the list of titles
+	[Theory]
+	[InlineData(500)]
+	[InlineData(403)]
+	public async Task RemovingATitle_WhoseRequestCantBeReadAgain_SendsNothingAtFirst_SaysTheRequestMayStay_AndTheNextPressRemovesIt(int refused)
 	{
-		_silo.Answer = (_, path, _) => path == TitlesPath ? new(500, """{"status":500}""") : new(204);
+		_silo.Answer = (_, path, _) => path == TitlesPath ? new(refused, $$"""{"status":{{refused}}}""") : new(204);
 		Watchlists.App = _client;
 		using var notices = new Notices();
 		var title = new OutsideTitleViewModel(_client, ListedKind.Movie, 9500007, "Elsewhere 7", 2008) { OnWatchlist = true, Request = WatchlistRequest.Pending };
@@ -710,9 +714,46 @@ public sealed class SiloWatchlistTests : IDisposable
 		await title.ToggleCommand.ExecuteAsync(null);
 
 		Assert.DoesNotContain(_silo.Paths, x => x.StartsWith("DELETE", StringComparison.Ordinal));
-		Assert.StartsWith("Couldn't remove Elsewhere 7 from your watchlist", notices.Said[^1], StringComparison.Ordinal);
+		Assert.Equal("Elsewhere 7 is still on your watchlist. Nixie couldn't check its request just now, so the request may stay if you remove Elsewhere 7. Press “On your watchlist” once more to remove it.", notices.Said[^1]);
 		Assert.DoesNotContain("withdrew", notices.Said[^1], StringComparison.Ordinal);
-		Assert.Equal((true, WatchlistRequest.Pending), (title.OnWatchlist, title.Request));
+		Assert.DoesNotContain("connection", notices.Said[^1], StringComparison.OrdinalIgnoreCase); // a refusal is not a connection problem
+		Assert.DoesNotContain("your server", notices.Said[^1], StringComparison.OrdinalIgnoreCase);
+		Assert.Equal((true, WatchlistRequest.Unread), (title.OnWatchlist, title.Request));
+		// the page follows: the button it names reads as before, and its name and the line under the title say what is known
+		Assert.Equal(WatchlistWords.MarkTip, title.ButtonText);
+		Assert.Equal("Remove Elsewhere 7 from your watchlist (its request may stay)", title.ButtonName);
+		Assert.Equal("Requested. Nixie couldn't check the request just now, so it may stay if you remove this from your watchlist.", title.RequestNote);
+		Assert.True(title.ToggleCommand.CanExecute(null));
+
+		await title.ToggleCommand.ExecuteAsync(null); // pressed once more, Silo still refusing the list
+
+		Assert.Equal("DELETE /api/v2/watchlist/titles/movie/9500007", _silo.Paths[^1]);
+		Assert.Equal("Removed Elsewhere 7 from your watchlist.", notices.Said[^1]); // only what is known: nothing about the request
+		Assert.Equal((false, WatchlistRequest.None), (title.OnWatchlist, title.Request));
+		Assert.Empty(notices.Offers); // no Undo: it would request the title again
+		Assert.Equal("", title.RequestNote);
+	}
+
+	// the list reads again by the second press: the removal says what became of the request, as a removal that knew from the start
+	[Theory]
+	[InlineData("pending", "Removed Elsewhere 7 from your watchlist and withdrew its request.")]
+	[InlineData("approved", "Removed Elsewhere 7 from your watchlist. Its request was sent already, so it stays.")]
+	public async Task RemovingATitle_WhoseRequestReadsAgainByTheSecondPress_RemovesIt_WithWhatBecameOfTheRequest(string state, string said)
+	{
+		var readable = false;
+		_silo.Answer = (_, path, _) => path != TitlesPath ? new(204) : readable ? new(200, TitlesOf(Entry(9500007, state))) : new(403, """{"status":403}""");
+		Watchlists.App = _client;
+		using var notices = new Notices();
+		var title = new OutsideTitleViewModel(_client, ListedKind.Movie, 9500007, "Elsewhere 7", 2008) { OnWatchlist = true, Request = WatchlistRequest.Pending };
+		await title.ToggleCommand.ExecuteAsync(null);
+		Assert.Equal(WatchlistRequest.Unread, title.Request);
+
+		readable = true;
+		await title.ToggleCommand.ExecuteAsync(null);
+
+		Assert.Equal("DELETE /api/v2/watchlist/titles/movie/9500007", _silo.Paths[^1]);
+		Assert.Equal(said, notices.Said[^1]);
+		Assert.False(title.OnWatchlist);
 	}
 
 	[Fact]

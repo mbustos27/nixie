@@ -1046,7 +1046,9 @@ public sealed class SiloHomeTests
 		Assert.Equal(["Weekend Films"], (await _client.GetBoxSets())!.Items!.Select(x => x.Name));
 
 		_silo.Answer = (_, _, _) => new(500, Problem("internal"));
-		Assert.Null(await _client.GetBoxSets());
+		// (1.23.10: read as the Collections page reads it, which always asks; GetBoxSets keeps a list that wasn't read whole a while)
+		Assert.Null((await ((IBoxSetsReads)_client).ReadBoxSets()).Sets);
+		Assert.Null(await _client.GetBoxSets()); // and what the others get is that read's
 	}
 
 	// 1.23.9 (the shipped-feature review's 3): the list says when one of its two reads was refused; an empty answer beside a refused one
@@ -1074,6 +1076,88 @@ public sealed class SiloHomeTests
 
 		var none = await BoxSetsReads.ReadAsync(new SiloClient()); // no session: nothing read
 		Assert.Equal((null, false), (none.Sets, none.InPart));
+	}
+
+	// 1.23.10 (asked many times at the start): Home's rows, the libraries' page, the For you tab and the shell each read the collections
+	// for themselves, and a refused list was kept nowhere: an off-screen run counted 8 requests of it within two seconds of the start
+	[Fact]
+	public async Task ARefusedCollectionsList_IsAskedOnceByTheStartsReads_AndAgainOnlyByThePage_ALaterTime_OrAChange()
+	{
+		const string server = "/api/v2/collections/server";
+		FakeHomeSession.Reply Lists(string path) =>
+			path == "/api/v2/collections" ? new(200, Json(new { groups = Array.Empty<object>(), items = Array.Empty<object>() })) : new(200, Json(new { libraries = Array.Empty<object>() }));
+		_silo.Answer = (_, path, _) => path == server ? new(403, Problem("refused")) : Lists(path);
+		int Asked() => _silo.Sent.Count(x => x.Path == server);
+
+		// the start: eight reads at once, before Silo has answered the first
+		var answering = new TaskCompletionSource();
+		_silo.Hold = answering.Task;
+		var atOnce = Enumerable.Range(0, 8).Select(_ => _client.GetBoxSets()).ToList();
+		_silo.Hold = null;
+		answering.SetResult();
+		var results = await Task.WhenAll(atOnce);
+		Assert.Equal(1, Asked());
+		Assert.All(results, x => Assert.Empty(x!.Items!)); // each got what came: the profile's own list, read and empty
+
+		// and the ones after it, with the refusal known
+		Assert.NotNull(await _client.GetBoxSets());
+		Assert.NotNull(await _client.GetBoxSets());
+		Assert.Equal(1, Asked());
+
+		// the Collections page asks for itself: opened, Back, and each Try again
+		Assert.True((await BoxSetsReads.ReadAsync(_client)).InPart);
+		Assert.Equal(2, Asked());
+		Assert.True((await BoxSetsReads.ReadAsync(_client)).InPart);
+		Assert.Equal(3, Asked());
+		await _client.GetBoxSets(); // the page's read is the one now kept: still not asked by the others
+		Assert.Equal(3, Asked());
+
+		// a save into a collection is a change: asked again, once
+		_client.ForgetBoxSetsUnread(); // (what SaveCollectionAsync calls once its titles are in)
+		await _client.GetBoxSets();
+		await _client.GetBoxSets();
+		Assert.Equal(4, Asked());
+
+		// later: asked again, once
+		_client.HomeTime = new FixedClock(_client.HomeTime.GetUtcNow() + SiloClient.BoxSetsUnreadKept);
+		await _client.GetBoxSets();
+		await _client.GetBoxSets();
+		Assert.Equal(5, Asked());
+
+		// Silo answers again and the page reads the list whole: nothing is kept as unread, and the others read it as before
+		_silo.Answer = (_, path, _) => Lists(path);
+		Assert.True((await BoxSetsReads.ReadAsync(_client)).Whole);
+		Assert.Equal(6, Asked());
+		await _client.GetBoxSets();
+		Assert.Equal(7, Asked());
+	}
+
+	// the whole list unread (both refused): kept the same way, and never as "none"
+	[Fact]
+	public async Task ACollectionsListWithNeitherListRead_IsAskedOnceByTheStartsReads_AndStaysUnread()
+	{
+		_silo.Answer = (_, _, _) => new(403, Problem("refused"));
+
+		Assert.Null(await _client.GetBoxSets());
+		Assert.Null(await _client.GetBoxSets());
+		Assert.Null(await _client.GetBoxSets());
+
+		Assert.Equal(1, _silo.Sent.Count(x => x.Path == "/api/v2/collections/server"));
+		Assert.Equal(1, _silo.Sent.Count(x => x.Path == "/api/v2/collections"));
+	}
+
+	// another sign-in is asked its own collections: nothing of the last one's refusal is kept
+	[Fact]
+	public async Task ARefusedCollectionsList_IsNotKeptForAnotherSignIn()
+	{
+		_silo.Answer = (_, _, _) => new(403, Problem("refused"));
+		Assert.Null(await _client.GetBoxSets());
+		var before = _silo.Sent.Count;
+
+		_client.EndCatalog(); // the session ends (a sign-out, another sign-in begins the next)
+		Assert.Null(await _client.GetBoxSets());
+
+		Assert.True(_silo.Sent.Count > before);
 	}
 
 	// ---- 1.23.9 (the shipped-feature review's 2): a collection's page offers only what Silo takes ----
