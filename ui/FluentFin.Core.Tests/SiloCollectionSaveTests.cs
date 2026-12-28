@@ -541,6 +541,47 @@ public sealed class SiloCollectionSavePageTests : IDisposable
 		NothingOfThePlaylists();
 	}
 
+	// 1.23.9 (the shipped-feature review's 8): saved before, and the list that says whether it is still there couldn't be read: Save made a
+	// second collection. Nothing is sent, it says it couldn't check, and Save stays on; once the list is read it finds the first
+	[Fact]
+	public async Task OnSilo_SavedBefore_AndTheListCantBeRead_SendsNothing_SaysItCouldntCheck_AndLeavesSaveOn()
+	{
+		var films = new[] { Title("Heat", BaseItemDto_Type.Movie), Title("Ronin", BaseItemDto_Type.Movie) };
+		Answers(new SiloCollectionSave(Set("Highly rated, not watched", 2), 201, null, 2, 0, 0), new SiloCollectionSave(Set("Highly rated, not watched", 2), 201, null, 2, 0, 0));
+		var first = await PageOf(films);
+		await first.SaveAsPlaylistCommand.ExecuteAsync(null);
+		Assert.Single(_saves);
+
+		_silo.Setup(x => x.OwnCollectionsAsync(It.IsAny<CancellationToken>())).ReturnsAsync((IReadOnlyList<BaseItemDto>?)null); // refused, or no answer
+		var again = await PageOf(films);
+		await again.SaveAsPlaylistCommand.ExecuteAsync(null);
+
+		Assert.Single(_saves); // no second collection
+		Assert.Equal("Nixie couldn't check whether “Highly rated, not watched” is already in your Silo collections, so nothing was saved. Press Save as a Silo collection to try again.",
+			again.PlaylistMessage);
+		Assert.True(again.CanSaveAsPlaylist);
+		Assert.True(again.OffersSaveAsPlaylist);
+
+		_silo.Setup(x => x.OwnCollectionsAsync(It.IsAny<CancellationToken>())).ReturnsAsync([Set("Highly rated, not watched", 2)]);
+		await again.SaveAsPlaylistCommand.ExecuteAsync(null); // the same button, once the list is read
+		Assert.Single(_saves);
+		Assert.Equal("Already in your Silo collections as “Highly rated, not watched”.", again.PlaylistMessage);
+	}
+
+	// never saved before: a list that can't be read doesn't stop the first save (as before)
+	[Fact]
+	public async Task OnSilo_NeverSavedBefore_AndTheListCantBeRead_StillSaves()
+	{
+		_silo.Setup(x => x.OwnCollectionsAsync(It.IsAny<CancellationToken>())).ReturnsAsync((IReadOnlyList<BaseItemDto>?)null);
+		Answers(new SiloCollectionSave(Set("Highly rated, not watched", 1), 201, null, 1, 0, 0));
+		var vm = await PageOf([Title("Heat", BaseItemDto_Type.Movie)]);
+
+		await vm.SaveAsPlaylistCommand.ExecuteAsync(null);
+
+		Assert.Single(_saves);
+		Assert.Equal("Saved to your Silo collections as “Highly rated, not watched”.", vm.PlaylistMessage);
+	}
+
 	[Fact]
 	public async Task OnSilo_AnEmptyOwnCollectionOfThatName_IsTheEarlierSave_AndIsFilled()
 	{

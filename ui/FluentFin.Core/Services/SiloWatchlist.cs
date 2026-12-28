@@ -49,7 +49,14 @@ public interface IWatchlist
 }
 
 /// <summary>The 1.12 review (Minor): the newest titles of the watchlist read (newest first), and whether they are the whole list.</summary>
-public sealed record WatchlistPart(IReadOnlyList<BaseItemDto> Items, bool Whole);
+public sealed record WatchlistPart(IReadOnlyList<BaseItemDto> Items, bool Whole)
+{
+	/// <summary>
+	/// Nixie 1.23.9 (the shipped-feature review's 9): the read ended early (a page after the first failed, or the list changed while it
+	/// was read): fewer titles than were asked for. Shown, never kept as the list (<see cref="SiloClient.WatchlistKept"/>).
+	/// </summary>
+	public bool Cut { get; init; }
+}
 
 /// <summary>Nixie 1.12 (B6): a watchlist entry for a title the library doesn't have (Silo's <c>WatchlistTitle</c>). No picture: Nixie shows none from TMDb.</summary>
 public sealed record WatchlistTitle(ListedKind Kind, long TmdbId, string Title, int? Year, DateTimeOffset AddedAt)
@@ -360,6 +367,13 @@ public static class WatchlistWords
 		_ => $"Removed {name} from your watchlist.",
 	};
 
+	/// <summary>
+	/// Nixie 1.23.9 (the shipped-feature review's 7): a removal that would have withdrawn the request, not sent: the request went on since
+	/// the page came, so it would stay. The button says so from now on, and a second press removes it.
+	/// </summary>
+	public static string SentSince(string name) =>
+		$"{name} wasn't removed: its request was sent already, so removing it won't withdraw the request. Remove it again to take it off your watchlist anyway.";
+
 	/// <summary>An add that requested it, undone while the request was pending.</summary>
 	public static string Withdrawn(string name) => $"Took {name} off your watchlist and withdrew its request.";
 
@@ -448,11 +462,13 @@ public static class WatchlistActions
 	/// <param name="request">For a removal: the profile's own request for it as the page knows it (the notice says what became of it).</param>
 	/// <param name="undone">Its Undo was taken: the title's state now (the page's button follows).</param>
 	public static Task<WatchlistTitleAnswer?> SetTitleAsync(IWatchlist? list, ListedKind kind, long tmdbId, string title, bool onWatchlist,
-		WatchlistRequest request = WatchlistRequest.None, bool? alsoRequests = null, Action<WatchlistTitleRules>? rulesChanged = null, Action<bool>? undone = null) =>
-		SetTitleAsync(list, kind, tmdbId, title, onWatchlist, request, alsoRequests, rulesChanged, undone, offerUndo: true);
+		WatchlistRequest request = WatchlistRequest.None, bool? alsoRequests = null, Action<WatchlistTitleRules>? rulesChanged = null, Action<bool>? undone = null,
+		Action<WatchlistRequest>? requestChanged = null) =>
+		SetTitleAsync(list, kind, tmdbId, title, onWatchlist, request, alsoRequests, rulesChanged, undone, offerUndo: true, requestChanged);
 
+	/// <param name="requestChanged">1.23.9: a removal found the request sent on since the page came (nothing sent): the page follows it.</param>
 	private static async Task<WatchlistTitleAnswer?> SetTitleAsync(IWatchlist? list, ListedKind kind, long tmdbId, string title, bool onWatchlist,
-		WatchlistRequest request, bool? alsoRequests, Action<WatchlistTitleRules>? rulesChanged, Action<bool>? undone, bool offerUndo)
+		WatchlistRequest request, bool? alsoRequests, Action<WatchlistTitleRules>? rulesChanged, Action<bool>? undone, bool offerUndo, Action<WatchlistRequest>? requestChanged = null)
 	{
 		var trace = AnswerTrace.Begin();
 		WatchlistTitleAnswer? answer = null;
@@ -478,6 +494,26 @@ public static class WatchlistActions
 					{
 						rulesChanged?.Invoke(rules);
 						ItemUserData.SayRefused(WatchlistWords.RulesChanged(title, rules));
+						return null;
+					}
+				}
+
+				if (!onWatchlist && offerUndo && request == WatchlistRequest.Pending)
+				{
+					// 1.23.9 (the shipped-feature review's 7): the page believes its request pending, and says a removal withdraws it. It
+					// may have been sent on since the page came: read again first, as an add's Undo does. Sent on: nothing is removed
+					// (a removal has no Undo), the page follows, and the next press removes it knowing the request stays
+					if (await list.ReadTitlesAsync() is not { } titles)
+					{
+						ItemUserData.SayRefused(Refused(WatchlistWords.NotTaken(title, false), trace));
+						return null;
+					}
+
+					request = titles.FirstOrDefault(x => x.Kind == kind && x.TmdbId == tmdbId)?.Request ?? WatchlistRequest.None;
+					if (request == WatchlistRequest.Sent)
+					{
+						requestChanged?.Invoke(request);
+						ItemUserData.SayRefused(WatchlistWords.SentSince(title));
 						return null;
 					}
 				}

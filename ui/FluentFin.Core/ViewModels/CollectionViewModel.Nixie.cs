@@ -341,7 +341,17 @@ public partial class CollectionViewModel
 		// 1.6.1 (BH-160-m2): saved before (this page left and opened again, another start, a 200 that named no playlist): the
 		// user's playlist of that name is the one, not a second copy
 		var key = SavedPlaylists.KeyOf(SessionInfo.ServerId, JellyfinClient.UserId, Nixie.Collection.Id);
-		if (await SavedBefore(Title, key) is { } before)
+		var (before, unknown) = await SavedBefore(Title, key);
+		if (unknown)
+		{
+			// 1.23.9 (the shipped-feature review's 8): saved before (its id is kept on this PC), and the list of playlists couldn't be
+			// read: nothing is sent (it made a second playlist), and Save stays on
+			PlaylistMessage = CouldntCheckText(Title, "playlists", "Save as playlist");
+			CanSaveAsPlaylist = true;
+			return;
+		}
+
+		if (before is not null)
 		{
 			SavedPlaylist = before;
 			SavedPlaylists.Set(key, before.Id);
@@ -384,15 +394,20 @@ public partial class CollectionViewModel
 	/// The review: the playlist this collection was saved as (<see cref="SavedPlaylists"/>) by its id first: renamed on the
 	/// server, it is still the one.
 	/// </summary>
-	private async Task<BaseItemDto?> SavedBefore(string title, string key)
+	private async Task<(BaseItemDto? Before, bool Unknown)> SavedBefore(string title, string key)
 	{
 		var name = title.Trim();
 		var playlists = await JellyfinClient.GetPlaylists();
-		if (SavedPlaylists.Of(key) is { } saved && playlists?.Items is { } listed)
+		if (SavedPlaylists.Of(key) is { } saved)
 		{
+			if (playlists?.Items is not { } listed)
+			{
+				return (null, true); // 1.23.9: saved before, and whether it is still there can't be read: nothing is sent
+			}
+
 			if (listed.FirstOrDefault(x => x.Id == saved && x.Type == BaseItemDto_Type.Playlist) is { } same)
 			{
-				return same;
+				return (same, false);
 			}
 
 			SavedPlaylists.Set(key, null); // deleted on the server: saved again
@@ -404,11 +419,11 @@ public partial class CollectionViewModel
 			// a server that couldn't say (null): the name, as before (a second copy is the worse mistake)
 			if (await JellyfinClient.IsOwnPlaylist(playlist.Id!.Value) is not false)
 			{
-				return playlist;
+				return (playlist, false);
 			}
 		}
 
-		return null;
+		return (null, false);
 	}
 
 	/// <summary>The most titles "Save as playlist" sends: the first ones in the collection's order (a "Highly rated" of thousands is not one request).</summary>

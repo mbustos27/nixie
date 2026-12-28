@@ -391,9 +391,9 @@ public sealed class CollectionsPageTests : IDisposable
 
 	// a refusal or a busy server is never "check this PC's connection"; no answer is; nothing sends the person to the server
 	[Theory]
-	[InlineData(System.Net.HttpStatusCode.Forbidden, "the server refused the request. Select Try again; if it keeps happening, its owner may need to know.")]
-	[InlineData(System.Net.HttpStatusCode.TooManyRequests, "the server is busy just now. Select Try again in a minute.")]
-	[InlineData(System.Net.HttpStatusCode.ServiceUnavailable, "the server is busy just now. Select Try again in a minute.")]
+	[InlineData(System.Net.HttpStatusCode.Forbidden, " refused the request. Select Try again; if it keeps happening, its owner may need to know.")]
+	[InlineData(System.Net.HttpStatusCode.TooManyRequests, " is busy just now. Select Try again in a minute.")]
+	[InlineData(System.Net.HttpStatusCode.ServiceUnavailable, " is busy just now. Select Try again in a minute.")]
 	[InlineData(null, "Check this PC's connection, then select Try again.")]
 	public async Task TheWordsOfAListThatCouldntBeRead_FollowWhatTheServerAnswered(System.Net.HttpStatusCode? answered, string words)
 	{
@@ -541,6 +541,39 @@ public sealed class CollectionsPageTests : IDisposable
 
 		Assert.True(vm.CanMarkWatched);
 		Assert.True(vm.CanFavorite); // 1.23.9: a Jellyfin server's box set keeps both, as before
+	}
+
+	// 1.23.9 (the shipped-feature review's 5): Watched that the server refused (nothing changed) is told to the button, which lit itself
+	// at the press and stayed lit; and a press while a write is under way sends nothing more
+	[Fact]
+	public async Task WatchedTheServerRefused_IsToldToTheButton_AndAPressWhileOneIsUnderWay_SendsNothing()
+	{
+		var set = BoxSet("Marvel", null, 2, 2);
+		_client.Setup(x => x.GetItem(set.Id!.Value)).ReturnsAsync(set);
+		_client.Setup(x => x.GetItems(It.IsAny<BaseItemDto>(), It.IsAny<bool>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [_films[0], _films[1]] });
+		var write = new TaskCompletionSource<UserItemDataDto?>(TaskCreationOptions.RunContinuationsAsynchronously);
+		var writes = 0;
+		_client.Setup(x => x.SetPlayed(It.IsAny<BaseItemDto>(), It.IsAny<bool>())).Returns(() => { writes++; return write.Task; }); // refused: nothing changes
+		var vm = new CollectionViewModel(_client.Object, Commands());
+		await vm.OnNavigatedTo(set);
+		Assert.False(vm.IsWatched);
+		var told = 0;
+		vm.PropertyChanged += (_, e) => told += e.PropertyName == nameof(CollectionViewModel.IsWatched) ? 1 : 0;
+
+		var first = vm.SetWatched(true);
+		var second = vm.SetWatched(false); // pressed again before the answer
+		Assert.True(second.IsCompleted);
+		write.SetResult(null);
+		await first;
+
+		Assert.Equal(1, writes);
+		Assert.False(vm.IsWatched);
+		Assert.True(told > 0); // the button hears what is so, though it is what it was
+
+		write = new(TaskCreationOptions.RunContinuationsAsynchronously); // the next press, once the first ended, is sent
+		write.SetResult(null);
+		await vm.SetWatched(true);
+		Assert.Equal(2, writes);
 	}
 
 	// 1.23.9 (the shipped-feature review's 2): a server that takes no mark for a collection (Silo): neither button, nothing sent; a Nixie
@@ -902,6 +935,15 @@ public sealed class CollectionsPageTests : IDisposable
 			Assert.Equal(made, again.SavedPlaylist?.Id);
 			Assert.Equal("Already in your playlists as “Neo night”.", again.PlaylistMessage);
 			_client.Verify(x => x.IsOwnPlaylist(It.IsAny<Guid>()), Times.Never); // known by its id: nothing to ask
+
+			// 1.23.9 (the shipped-feature review's 8): the list of playlists can't be read: whether the earlier one is still there isn't
+			// known, so nothing is sent (it made a second playlist), it says so, and Save stays on
+			_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+			var (unread, _) = await NixiePage();
+			await unread.SaveAsPlaylistCommand.ExecuteAsync(null);
+			_client.Verify(x => x.CreatePlaylist(It.IsAny<string>(), It.IsAny<IReadOnlyList<Guid>>()), Times.Once);
+			Assert.Equal("Nixie couldn't check whether “The Matrix” is already in your playlists, so nothing was saved. Press Save as playlist to try again.", unread.PlaylistMessage);
+			Assert.True(unread.CanSaveAsPlaylist);
 
 			// deleted on the server: forgotten, and saved again
 			_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });

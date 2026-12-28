@@ -187,7 +187,9 @@ public partial class OutsideTitleViewModel(IJellyfinClient client, ListedKind ki
 		try
 		{
 			// an add reads the server's rules again first (as offered: AlsoRequests); its Undo (the window's notice) puts the button back too
-			if (await WatchlistActions.SetTitleAsync(Watchlists.Of(client), Kind, TmdbId, Title, want, Request, want ? AlsoRequests : null, RulesChanged, Undone) is { } answer)
+			// 1.23.9 (the shipped-feature review's 7): a removal reads a pending request again first; sent on since, the button says so (Request)
+			if (await WatchlistActions.SetTitleAsync(Watchlists.Of(client), Kind, TmdbId, Title, want, Request, want ? AlsoRequests : null, RulesChanged, Undone,
+				now => Request = now) is { } answer)
 			{
 				Request = want ? answer.Request : WatchlistRequest.None;
 				OnWatchlist = want;

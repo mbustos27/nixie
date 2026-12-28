@@ -71,8 +71,27 @@ public sealed partial class SiloClient : IWatchlist
 		lock (_watchlistLock)
 		{
 			_watchlistRead = null;
+			_watchlistChanges++; // 1.23.9: a read under way began before this change (ReadWatchlistAsync)
 		}
 	}
+
+	// 1.23.9 (the shipped-feature review's 6): how many times the list changed here (a write Silo took, a live update, R), guarded by
+	// _watchlistLock. A read that began before a change and ended after it still named a title just taken off: its mark came back
+	private long _watchlistChanges;
+
+	private long WatchlistChanges
+	{
+		get
+		{
+			lock (_watchlistLock)
+			{
+				return _watchlistChanges;
+			}
+		}
+	}
+
+	/// <summary>How many times a list that changed while it was read is read again before what there is is shown, not kept.</summary>
+	internal const int WatchlistReadsAgain = 2;
 
 	// ---- the list ----
 
@@ -98,7 +117,8 @@ public sealed partial class SiloClient : IWatchlist
 		lock (_watchlistLock)
 		{
 			if (_watchlistRead is { } kept && kept.Key == key && (kept.Wanted >= count || kept.Read is { IsCompletedSuccessfully: true, Result.Whole: true })
-				&& (!kept.Read.IsCompleted || (kept.Read is { IsCompletedSuccessfully: true, Result: not null } && now - kept.At < WatchlistKept && now >= kept.At)))
+				// 1.23.9 (the shipped-feature review's 9): a read cut short isn't kept either (it answered ten minutes as "the newest N")
+				&& (!kept.Read.IsCompleted || (kept.Read is { IsCompletedSuccessfully: true, Result: { Cut: false } } && now - kept.At < WatchlistKept && now >= kept.At)))
 			{
 				read = kept.Read;
 			}
@@ -114,10 +134,28 @@ public sealed partial class SiloClient : IWatchlist
 
 	private async Task<WatchlistPart?> ReadWatchlistAsync(ISiloHomeSession session, SiloWatchlistMarks marks, int count)
 	{
+		// 1.23.9 (the shipped-feature review's 6): a list that changed while it was read (a title taken off, the answer on its way) is
+		// read again; past WatchlistReadsAgain what was read is shown without the titles known to be off, marks nothing and isn't kept
+		for (var again = 0; ; again++)
+		{
+			var changes = WatchlistChanges;
+			var part = await ReadWatchlistOnceAsync(session, marks, count, () => WatchlistChanges == changes, last: again >= WatchlistReadsAgain).ConfigureAwait(false);
+			if (part is null || WatchlistChanges == changes || again >= WatchlistReadsAgain)
+			{
+				return part;
+			}
+
+			_logger.LogDebug("[silo] the watchlist changed while it was read: read again");
+		}
+	}
+
+	private async Task<WatchlistPart?> ReadWatchlistOnceAsync(ISiloHomeSession session, SiloWatchlistMarks marks, int count, Func<bool> unchanged, bool last)
+	{
 		var watch = Stopwatch.StartNew();
 		var items = new List<BaseItemDto>();
 		var seen = new HashSet<Guid>();
 		var whole = false;
+		var cut = false;
 		var most = Math.Min(count, WatchlistMost);
 		try
 		{
@@ -149,12 +187,27 @@ public sealed partial class SiloClient : IWatchlist
 			{
 				return null;
 			}
+
+			cut = true; // 1.23.9 (the shipped-feature review's 9): a page after the first failed: shown, not kept as the list
 		}
 
 		session.Saved();
+		if (!unchanged())
+		{
+			if (!last)
+			{
+				return new WatchlistPart(items, whole) { Cut = true }; // read again (ReadWatchlistAsync)
+			}
+
+			// still changing: what was read, less the titles known to be off; no mark is made from it
+			items.RemoveAll(x => marks.Of(x.Id!.Value) == false);
+			_logger.LogDebug("[silo] the watchlist read in {Ms} ms ({Count}, changed meanwhile: not kept)", watch.ElapsedMilliseconds, items.Count);
+			return new WatchlistPart(items, Whole: false) { Cut = true };
+		}
+
 		marks.Read([.. items.Select(x => x.Id!.Value)], whole);
-		_logger.LogDebug("[silo] the watchlist read in {Ms} ms ({Count}{More})", watch.ElapsedMilliseconds, items.Count, whole ? "" : ", more not read");
-		return new WatchlistPart(items, whole);
+		_logger.LogDebug("[silo] the watchlist read in {Ms} ms ({Count}{More})", watch.ElapsedMilliseconds, items.Count, cut ? ", a page failed: not kept" : whole ? "" : ", more not read");
+		return new WatchlistPart(items, whole) { Cut = cut };
 	}
 
 	/// <summary>The most entries of titles the library doesn't have that are read.</summary>

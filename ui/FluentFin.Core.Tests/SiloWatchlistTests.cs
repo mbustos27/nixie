@@ -174,6 +174,87 @@ public sealed class SiloWatchlistTests : IDisposable
 		Assert.Equal(4, ListReads);
 	}
 
+	// 1.23.9 (the shipped-feature review's 6): a title taken off while a read of the list was on its way stays off: the read, which still
+	// names it, doesn't bring its mark back nor list it (it is read again)
+	[Fact]
+	public async Task ATitleTakenOff_WhileTheListWasBeingRead_StaysOff_AndIsNotListed()
+	{
+		var listReads = 0;
+		_silo.Answer = (method, path, _) => (method.Method, path) switch
+		{
+			// the first answer left Silo before the removal reached it
+			("GET", ListPath) => new(200, listReads++ == 0 ? Page(null, Card("movie-tmdb-1", "Heat"), Card("movie-tmdb-2", "Ronin")) : Page(null, Card("movie-tmdb-2", "Ronin"))),
+			_ => new(204),
+		};
+		_marks.Seen(ItemId("movie-tmdb-1"), true);
+		var slow = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_silo.Hold = slow.Task;
+		var read = _client.ReadNewestAsync(HomeViewModel.WatchlistRowLength); // Home's row, slow
+		_silo.Hold = null;
+
+		Assert.True(await _client.SetAsync(Movie("movie-tmdb-1"), false)); // taken off meanwhile
+		Assert.False(_client.OnWatchlist(ItemId("movie-tmdb-1")));
+		slow.SetResult();
+		var part = await read;
+
+		Assert.False(_client.OnWatchlist(ItemId("movie-tmdb-1"))); // it came back
+		Assert.Equal(["Ronin"], part!.Items.Select(x => x.Name));
+		Assert.Equal(2, ListReads);
+	}
+
+	private const int ReadsAgain = 2; // SiloClient.WatchlistReadsAgain
+
+	// a list that keeps changing is not read for ever: what was read is shown without the titles known to be off, and isn't kept
+	[Fact]
+	public async Task AListThatKeepsChanging_IsReadAFewTimes_ThenShownWithoutWhatIsOff_AndNotKept()
+	{
+		var listReads = 0;
+		_silo.Answer = (method, path, _) =>
+		{
+			if (method == HttpMethod.Get && path == ListPath)
+			{
+				if (listReads++ <= ReadsAgain)
+				{
+					_client.WatchlistHeard(ItemId("movie-tmdb-1"), false); // a live update during each read
+				}
+
+				return new(200, Page(null, Card("movie-tmdb-1", "Heat"), Card("movie-tmdb-2", "Ronin")));
+			}
+
+			return new(204);
+		};
+
+		var part = await _client.ReadNewestAsync(HomeViewModel.WatchlistRowLength);
+
+		Assert.Equal(1 + ReadsAgain, ListReads);
+		Assert.Equal(["Ronin"], part!.Items.Select(x => x.Name));
+		Assert.False(_client.OnWatchlist(ItemId("movie-tmdb-1")));
+		await _client.ReadNewestAsync(HomeViewModel.WatchlistRowLength);
+		Assert.Equal(2 + ReadsAgain, ListReads); // not kept: asked again
+	}
+
+	// 1.23.9 (the shipped-feature review's 9): a read whose later page failed is shown, and isn't kept as the list for ten minutes
+	[Fact]
+	public async Task AListWhoseLaterPageFailed_IsShown_ButNotKept()
+	{
+		var fails = true;
+		_silo.Answer = (method, path, _) => (method.Method, path) switch
+		{
+			("GET", ListPath) => new(200, Page("c-2", Cards(1, 100))),
+			("GET", ListPath + "&cursor=c-2") => fails ? new(500, """{"status":500}""") : new(200, Page(null, Cards(101, 50))),
+			_ => new(404),
+		};
+
+		var part = await _client.ReadAsync(); // the library's sort: the whole list asked for
+		Assert.Equal(100, part!.Count); // what was read is shown
+
+		fails = false;
+		Assert.Equal(150, (await _client.ReadAsync())!.Count); // the kept 100 answered as the whole list for ten minutes
+		Assert.Equal(4, ListReads);
+		await _client.ReadAsync();
+		Assert.Equal(4, ListReads); // a whole read is kept, as before
+	}
+
 	[Fact]
 	public async Task AFailedRead_IsNull_MarksNothing_AndIsAskedAgain()
 	{
@@ -557,7 +638,7 @@ public sealed class SiloWatchlistTests : IDisposable
 	[Fact]
 	public async Task RemovingAnOutsideTitle_SaysWhatBecomesOfItsRequest_BeforeAndAfter_AndOffersNoUndo()
 	{
-		_silo.Answer = (_, _, _) => new(204);
+		_silo.Answer = (_, path, _) => path == TitlesPath ? new(200, TitlesOf(Entry(9500007, "pending"))) : new(204);
 		Watchlists.App = _client;
 		using var notices = new Notices();
 
@@ -565,7 +646,7 @@ public sealed class SiloWatchlistTests : IDisposable
 		Assert.Equal("Remove Elsewhere 7 from your watchlist and withdraw its request", pending.ButtonName); // before
 		Assert.Equal("Requested. Removing it from your watchlist withdraws the request.", pending.RequestNote);
 		await pending.ToggleCommand.ExecuteAsync(null);
-		Assert.Equal(["DELETE /api/v2/watchlist/titles/movie/9500007"], _silo.Paths);
+		Assert.Equal("DELETE /api/v2/watchlist/titles/movie/9500007", _silo.Paths[^1]);
 		Assert.Equal("Removed Elsewhere 7 from your watchlist and withdrew its request.", notices.Said[^1]); // after
 		Assert.False(pending.OnWatchlist);
 		Assert.Equal(("", "Add Elsewhere 7 to your watchlist"), (pending.RequestNote, pending.ButtonName));
@@ -582,6 +663,52 @@ public sealed class SiloWatchlistTests : IDisposable
 		Assert.Equal("Removed Elsewhere 9 from your watchlist.", notices.Said[^1]);
 
 		Assert.Empty(notices.Offers); // no Undo of a removal: it would request the title again
+	}
+
+	// 1.23.9 (the shipped-feature review's 7): the page believed the request pending, and it was sent on since: a removal no longer
+	// withdraws it. It said "withdrew its request" all the same. The request is read again first: sent on, nothing is removed, the page
+	// says what a removal does now, and the next press removes it with the true words
+	[Fact]
+	public async Task RemovingATitle_WhoseRequestWasSentOnSinceThePageCame_SendsNothing_SaysSo_AndTheNextPressRemovesItTruthfully()
+	{
+		var listed = "approved";
+		_silo.Answer = (_, path, _) => path == TitlesPath ? new(200, TitlesOf(Entry(9500007, listed))) : new(204);
+		Watchlists.App = _client;
+		using var notices = new Notices();
+		var title = new OutsideTitleViewModel(_client, ListedKind.Movie, 9500007, "Elsewhere 7", 2008) { OnWatchlist = true, Request = WatchlistRequest.Pending };
+
+		await title.ToggleCommand.ExecuteAsync(null);
+
+		Assert.DoesNotContain(_silo.Paths, x => x.StartsWith("DELETE", StringComparison.Ordinal));
+		Assert.Equal("Elsewhere 7 wasn't removed: its request was sent already, so removing it won't withdraw the request. Remove it again to take it off your watchlist anyway.", notices.Said[^1]);
+		Assert.True(title.OnWatchlist);
+		Assert.Equal(WatchlistRequest.Sent, title.Request);
+		Assert.Equal("Remove Elsewhere 7 from your watchlist (its request was sent already and stays)", title.ButtonName); // the page follows
+		Assert.Equal("Request sent. It stays if you remove this from your watchlist.", title.RequestNote);
+		Assert.True(title.ToggleCommand.CanExecute(null));
+
+		await title.ToggleCommand.ExecuteAsync(null); // pressed again, knowing
+		Assert.Equal("DELETE /api/v2/watchlist/titles/movie/9500007", _silo.Paths[^1]);
+		Assert.Equal("Removed Elsewhere 7 from your watchlist. Its request was sent already, so it stays.", notices.Said[^1]);
+		Assert.False(title.OnWatchlist);
+		Assert.Empty(notices.Offers);
+	}
+
+	// the request can't be read just now: nothing is removed (what a removal does isn't known), and it says it couldn't
+	[Fact]
+	public async Task RemovingATitle_WhoseRequestCantBeReadAgain_SendsNothing_AndSaysItCouldnt()
+	{
+		_silo.Answer = (_, path, _) => path == TitlesPath ? new(500, """{"status":500}""") : new(204);
+		Watchlists.App = _client;
+		using var notices = new Notices();
+		var title = new OutsideTitleViewModel(_client, ListedKind.Movie, 9500007, "Elsewhere 7", 2008) { OnWatchlist = true, Request = WatchlistRequest.Pending };
+
+		await title.ToggleCommand.ExecuteAsync(null);
+
+		Assert.DoesNotContain(_silo.Paths, x => x.StartsWith("DELETE", StringComparison.Ordinal));
+		Assert.StartsWith("Couldn't remove Elsewhere 7 from your watchlist", notices.Said[^1], StringComparison.Ordinal);
+		Assert.DoesNotContain("withdrew", notices.Said[^1], StringComparison.Ordinal);
+		Assert.Equal((true, WatchlistRequest.Pending), (title.OnWatchlist, title.Request));
 	}
 
 	[Fact]

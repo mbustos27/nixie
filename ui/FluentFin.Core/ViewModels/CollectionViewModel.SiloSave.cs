@@ -78,7 +78,16 @@ public partial class CollectionViewModel
 		{
 			// saved before (this page left and opened again, another start): that one, not a second copy. An empty one (a save whose answer
 			// was lost) is filled instead
-			var before = await SiloSavedBefore(silo, Title, key);
+			var (before, unknown) = await SiloSavedBefore(silo, Title, key);
+			if (unknown)
+			{
+				// 1.23.9 (the shipped-feature review's 8): it was saved before (its id is kept on this PC) and the list that says
+				// whether it is still there couldn't be read: nothing is sent (it made a second copy), and Save stays on
+				PlaylistMessage = CouldntCheckText(Title, "Silo collections", SaveToSiloWords);
+				CanSaveAsPlaylist = true;
+				return;
+			}
+
 			if (before is { ChildCount: > 0 })
 			{
 				SavedPlaylist = before;
@@ -125,26 +134,37 @@ public partial class CollectionViewModel
 	/// name (ignoring case and the edges' spaces: a save whose answer was lost); null when there's none, or the list couldn't be read (Save then
 	/// makes it). The 1.12 bug hunt's m6: a same-named one that holds titles is another collection (made in Silo's own app), never this one.
 	/// </summary>
-	private static async Task<BaseItemDto?> SiloSavedBefore(ISiloCollections silo, string title, string key)
+	/// <returns>
+	/// 1.23.9 (the shipped-feature review's 8): <c>Unknown</c> when it was saved before (its id is kept) and the list couldn't be read:
+	/// whether that one is still there isn't known, so Save sends nothing (it made a second collection).
+	/// </returns>
+	private static async Task<(BaseItemDto? Before, bool Unknown)> SiloSavedBefore(ISiloCollections silo, string title, string key)
 	{
 		if (await silo.OwnCollectionsAsync() is not { } own)
 		{
-			return null;
+			return (null, SavedPlaylists.Of(key) is not null);
 		}
 
 		if (SavedPlaylists.Of(key) is { } saved)
 		{
 			if (own.FirstOrDefault(x => x.Id == saved) is { } same)
 			{
-				return same;
+				return (same, false);
 			}
 
 			SavedPlaylists.SetSilo(key, null, unfinished: false); // removed in Silo: saved again
 		}
 
 		var name = title.Trim();
-		return own.FirstOrDefault(x => (x.ChildCount ?? 0) == 0 && string.Equals(x.Name?.Trim(), name, StringComparison.CurrentCultureIgnoreCase));
+		return (own.FirstOrDefault(x => (x.ChildCount ?? 0) == 0 && string.Equals(x.Name?.Trim(), name, StringComparison.CurrentCultureIgnoreCase)), false);
 	}
+
+	/// <summary>
+	/// 1.23.9 (the shipped-feature review's 8): "Nixie couldn't check whether “Heists” is already in your Silo collections, so nothing was
+	/// saved. Press Save as a Silo collection to try again." (and "your playlists", "Save as playlist" on a Jellyfin server).
+	/// </summary>
+	public static string CouldntCheckText(string title, string where, string button) =>
+		$"{AppIdentity.Name} couldn't check whether “{title}” is already in your {where}, so nothing was saved. Press {button} to try again.";
 
 	/// <summary>What a collection of episodes only says if Save is pressed anyway (it isn't offered then).</summary>
 	public const string SiloEpisodesOnlyText = "This collection holds episodes only. A Silo collection holds films and shows.";

@@ -570,15 +570,35 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 			return;
 		}
 
-		await commands.SetWatched(collection, played);
-		var result = await ItemsOf(collection);
-		if (result?.Items is { } items)
+		// 1.23.9 (the shipped-feature review's 5): one write at a time (a second press before the answer sent the opposite, and
+		// whichever ended last won); the button is told what is so when it ends
+		if (_markingWatched)
 		{
-			_serverOrder = [.. items];
+			return;
 		}
 
-		Update();
+		_markingWatched = true;
+		try
+		{
+			await commands.SetWatched(collection, played);
+			var result = await ItemsOf(collection);
+			if (result?.Items is { } items)
+			{
+				_serverOrder = [.. items];
+			}
+
+			Update();
+		}
+		finally
+		{
+			_markingWatched = false;
+			// the button turned itself on (or off) at the press: a write the server refused changes nothing here, so nothing was
+			// raised and it stayed lit. Told whatever came of it
+			OnPropertyChanged(nameof(IsWatched));
+		}
 	}
+
+	private bool _markingWatched;
 
 	public async Task SetFavorite(bool favorite)
 	{
