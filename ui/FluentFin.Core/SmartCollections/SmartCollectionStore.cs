@@ -51,7 +51,21 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 
 		// 1.22: the collections This week showed each day ("2026-12-21" → their ids), the last days only
 		public Dictionary<string, string[]> Days { get; init; } = new(StringComparer.Ordinal);
+
+		// 1.23.9 (the shipped-feature review's 4): the file couldn't be read just now (held by another program): this is not what is
+		// saved, only what can be shown meanwhile. Never kept in memory (the next use reads again) and never written (Save)
+		public bool Unreadable { get; init; }
 	}
+
+	// 1.23.9: the file as this store last read or wrote it (UserFiles.Stamp): another window of Nixie that wrote since is read again
+	// before anything here is trusted or saved, so its pin isn't lost to this window's older copy
+	private (DateTime Written, long Length)? _stamp;
+
+	/// <summary>
+	/// 1.23.9 (the shipped-feature review's 4): what a save the person asked for throws when it wasn't written (the disk is full, the
+	/// file is held by another program): it read as saved, showed, and was gone after a restart.
+	/// </summary>
+	private static IOException NotKept() => new("The saved collections couldn't be written on this PC");
 
 	public SmartCollectionStore(IJellyfinClient client, HomeCache homeCache, KnownFolders folders, ILogger<SmartCollectionStore> logger)
 		: this(client, homeCache, Path.Combine(folders.ApplicationData, "SmartCollections"), logger)
@@ -75,7 +89,8 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	private async Task<State> Load()
 	{
 		var key = HomeCache.FileKey(_client.BaseUrl, _client.UserId);
-		if (_key == key)
+		var written = _files.Stamp(key);
+		if (_key == key && written == _stamp)
 		{
 			return _state;
 		}
@@ -83,7 +98,16 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		var state = new State([], []);
 		var began = _files.Generation; // 1.9 (the rebuild): the once-only reset's write, refused after a sign-out during the read
 		var (stale, dropped) = (false, false);
-		if (await _files.Read(key).ConfigureAwait(false) is { } root && root["Version"]?.GetValue<int>() == FormatVersion)
+		var (read, unreadable) = await _files.TryRead(key).ConfigureAwait(false);
+		if (unreadable)
+		{
+			// 1.23.9: held for a moment as Nixie starts (a backup, a virus scan). It was kept as "no pins, no filters" for as long as
+			// the process lived, and the day's automatic lineup save wrote that over the good file
+			_key = null;
+			return new State([], []) { Unreadable = true };
+		}
+
+		if (read is { } root && root["Version"]?.GetValue<int>() == FormatVersion)
 		{
 			try
 			{
@@ -145,7 +169,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			}
 		}
 
-		(_key, _state) = (key, state);
+		(_key, _state, _stamp) = (key, state, written);
 		if (stale)
 		{
 			await Save(state, changed: false, since: began).ConfigureAwait(false); // stamped now: the reset is once
@@ -156,8 +180,17 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 
 	/// <param name="changed">1.8: false for the week's Spotlight pick (nothing the pages list changed).</param>
 	/// <param name="since">1.9 (the review's Major 1): the sign-outs' number the data was read after (<see cref="UserFiles.Generation"/>); null: written whatever came since.</param>
-	private async Task Save(State state, bool changed = true, long? since = null)
+	/// <returns>
+	/// 1.23.9 (the shipped-feature review's 4): whether it was written. Not written: what this store holds in memory is let go (the
+	/// next use reads the file, which is what a restart would show), and nobody is told anything changed.
+	/// </returns>
+	private async Task<bool> Save(State state, bool changed = true, long? since = null)
 	{
+		if (state.Unreadable || _key is null)
+		{
+			return false; // never an empty copy over a file that couldn't be read
+		}
+
 		var root = new JsonObject
 		{
 			["Version"] = FormatVersion,
@@ -169,11 +202,20 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			["LineupDays"] = JsonSerializer.SerializeToNode(state.Days, Json), // 1.22
 			["WeeksRevision"] = WeeksRevision, // 1.9 (the rebuild)
 		};
-		await _files.Write(_key!, root, _homeCache.LoginKey(_client.BaseUrl, _client.UserId), since).ConfigureAwait(false);
+		var key = _key;
+		if (!await _files.Write(key, root, _homeCache.LoginKey(_client.BaseUrl, _client.UserId), since).ConfigureAwait(false))
+		{
+			_key = null;
+			return false;
+		}
+
+		_stamp = _files.Stamp(key);
 		if (changed)
 		{
 			Changed?.Invoke(this, EventArgs.Empty);
 		}
+
+		return true;
 	}
 
 	// 1.8 (stream s; the review's Minor 3)
@@ -191,6 +233,11 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		{
 			var began = _files.Generation; // 1.9 (the review's Major 1): before the read
 			var state = await Load().ConfigureAwait(false);
+			if (state.Unreadable)
+			{
+				return new Dictionary<string, string>(StringComparer.Ordinal); // 1.23.9: not read just now: none to show, and none kept (Save)
+			}
+
 			if (of is null || of == _key)
 			{
 				_picksRead[_key!] = began;
@@ -216,9 +263,9 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		{
 			var began = _files.Generation;
 			var state = await Load().ConfigureAwait(false);
-			if (of is not null && of != _key)
+			if (state.Unreadable || (of is not null && of != _key))
 			{
-				return; // another sign-in's store now
+				return; // another sign-in's store now; 1.23.9: or a file that couldn't be read just now (nothing is written over it)
 			}
 
 			// 1.9 (the review's Major 1, as the categories' week): not kept once the user signed out after the picks were read
@@ -267,7 +314,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		{
 			var began = _files.Generation; // before the read: a sign-out during it counts
 			var state = await Load().ConfigureAwait(false);
-			if (of is not null && of != _key)
+			if (state.Unreadable || (of is not null && of != _key)) // 1.23.9: or not read just now
 			{
 				return new KeptCategoryWeeks(began);
 			}
@@ -304,9 +351,9 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		{
 			var began = _files.Generation;
 			var state = await Load().ConfigureAwait(false);
-			if (of is not null && of != _key)
+			if (state.Unreadable || (of is not null && of != _key))
 			{
-				return; // another sign-in's store now
+				return; // another sign-in's store now; 1.23.9: or a file that couldn't be read just now
 			}
 
 			var after = since ?? (_weeksRead.TryGetValue(_key!, out var read) ? read : began);
@@ -363,7 +410,7 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		{
 			var began = _files.Generation;
 			var state = await Load().ConfigureAwait(false);
-			if ((of is not null && of != _key) || SignedOutSince(since ?? began)
+			if (state.Unreadable || (of is not null && of != _key) || SignedOutSince(since ?? began) // 1.23.9: or not read just now
 				|| (state.Days.TryGetValue(day, out var was) && was.SequenceEqual(shown, StringComparer.Ordinal)))
 			{
 				return;
@@ -436,7 +483,11 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			state.Filters.RemoveAll(x => x.Filter.LibraryId == filter.LibraryId && string.Equals(x.Name, title, StringComparison.CurrentCultureIgnoreCase));
 			var saved = new Saved(SavedFilter.NewId(), title, filter); // the re-review: its id says its revision too (1.7.2 keeps ids)
 			state.Filters.Add(saved);
-			await Save(state).ConfigureAwait(false);
+			if (!await Save(state).ConfigureAwait(false))
+			{
+				throw NotKept(); // 1.23.9: the flyout says it couldn't be saved (NixiePresets.SaveFilter answers false)
+			}
+
 			return ToCollection(saved);
 		}
 		finally
@@ -450,18 +501,26 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 		SaveFilter(name, new SavedFilter(library.Id ?? Guid.Empty, CollectionNames.DisplayLibrary(library.Name), filter.Unwatched, filter.Favorites,
 			[.. filter.Genres], [.. filter.Tags], [.. filter.OfficialRatings], [.. filter.Years]));
 
-	/// <summary>A saved filter removed (its page's Remove); false when there was none.</summary>
+	/// <summary>
+	/// A saved filter removed (its page's Remove); false when there was none. 1.23.9: throws (<see cref="IOException"/>) when the
+	/// removal couldn't be written, or the file couldn't be read just now: it is still saved.
+	/// </summary>
 	public async Task<bool> RemoveSaved(string id)
 	{
 		await _lock.WaitAsync().ConfigureAwait(false);
 		try
 		{
 			var state = await Load().ConfigureAwait(false);
+			if (state.Unreadable)
+			{
+				throw NotKept();
+			}
+
 			var removed = state.Filters.RemoveAll(x => x.Id == id) > 0;
 			state.Favorites.Remove(id);
-			if (removed)
+			if (removed && !await Save(state).ConfigureAwait(false))
 			{
-				await Save(state).ConfigureAwait(false);
+				throw NotKept();
 			}
 
 			return removed;
@@ -489,9 +548,9 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 			var filters = state.Filters.Where(x => gone(x.Filter?.PresetId)).Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
 			state.Filters.RemoveAll(x => filters.Contains(x.Id));
 			state.Favorites.ExceptWith(filters);
-			if (pins + filters.Count > 0)
+			if (pins + filters.Count > 0 && !await Save(state).ConfigureAwait(false))
 			{
-				await Save(state).ConfigureAwait(false);
+				return 0; // 1.23.9: not written: none went (the next call finds them again)
 			}
 
 			return pins + filters.Count;
@@ -545,7 +604,8 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	}
 
 	/// <param name="title">1.8 (BH-180-m1): a Nixie collection's title, kept with its pin (Saved names it once it is no longer made).</param>
-	public async Task SetFavorite(string collectionId, bool favorite, string? title = null)
+	/// <returns>1.23.9: whether the pin is kept as asked (false: it couldn't be written, or the file couldn't be read just now; nothing changed).</returns>
+	public async Task<bool> SetFavorite(string collectionId, bool favorite, string? title = null)
 	{
 		await _lock.WaitAsync().ConfigureAwait(false);
 		try
@@ -561,10 +621,12 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 				state.PinnedTitles.Remove(collectionId);
 			}
 
-			if ((favorite ? state.Favorites.Add(collectionId) : state.Favorites.Remove(collectionId)) || titled)
+			if (state.Unreadable)
 			{
-				await Save(state).ConfigureAwait(false);
+				return false; // what is pinned isn't known just now, so nothing can be said kept
 			}
+
+			return !((favorite ? state.Favorites.Add(collectionId) : state.Favorites.Remove(collectionId)) || titled) || await Save(state).ConfigureAwait(false);
 		}
 		finally
 		{

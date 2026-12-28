@@ -126,7 +126,11 @@ internal sealed class UserFiles
 		}
 	}
 
-	public async Task Write(string key, JsonObject root, string? login, long? since = null)
+	/// <returns>
+	/// Nixie 1.23.9 (the shipped-feature review's 4): whether the file was written. It answered nothing, so a full disk or a file held
+	/// by another program read as "saved" to whoever asked (a pin, a saved filter), and was gone after a restart.
+	/// </returns>
+	public async Task<bool> Write(string key, JsonObject root, string? login, long? since = null)
 	{
 		root["Login"] = login;
 		await _writing.WaitAsync().ConfigureAwait(false);
@@ -135,7 +139,7 @@ internal sealed class UserFiles
 			if (since is { } began && ForgottenSince(key, login, began))
 			{
 				_logger.LogInformation("Not saving {File}: its user signed out while it was read", Path.GetFileName(_folder));
-				return;
+				return false;
 			}
 
 			await Task.Run(() =>
@@ -146,10 +150,12 @@ internal sealed class UserFiles
 				File.WriteAllBytes(temporary, JsonSerializer.SerializeToUtf8Bytes(root));
 				File.Move(temporary, path, overwrite: true);
 			}).ConfigureAwait(false);
+			return true;
 		}
 		catch (Exception ex)
 		{
 			_logger.LogWarning(ex, "Could not save {File}", Path.GetFileName(_folder));
+			return false;
 		}
 		finally
 		{
@@ -157,21 +163,50 @@ internal sealed class UserFiles
 		}
 	}
 
-	public async Task<JsonObject?> Read(string key)
+	public async Task<JsonObject?> Read(string key) => (await TryRead(key).ConfigureAwait(false)).Root;
+
+	/// <summary>
+	/// Nixie 1.23.9 (the shipped-feature review's 4): the file, telling "there is none" (or a damaged one, which is ignored as before)
+	/// from "it couldn't be read just now" (<c>Unreadable</c>: held by another program, a backup or a virus scan). The second is not
+	/// "nothing saved": whoever reads it must not write an empty copy over the file.
+	/// </summary>
+	public async Task<(JsonObject? Root, bool Unreadable)> TryRead(string key)
 	{
 		var path = PathOf(key);
-		if (!File.Exists(path))
-		{
-			return null;
-		}
-
 		try
 		{
-			return await Task.Run(() => JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject).ConfigureAwait(false);
+			if (!File.Exists(path))
+			{
+				return (null, false);
+			}
+
+			return (await Task.Run(() => JsonNode.Parse(File.ReadAllBytes(path)) as JsonObject).ConfigureAwait(false), false);
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && ex is not FileNotFoundException and not DirectoryNotFoundException)
+		{
+			_logger.LogInformation("A {File} file couldn't be read just now ({Error}): it is read again at the next use", Path.GetFileName(_folder), ex.GetType().Name);
+			return (null, true);
 		}
 		catch (Exception ex)
 		{
 			_logger.LogInformation(ex, "Ignoring a damaged {File} file", Path.GetFileName(_folder));
+			return (null, false);
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.23.9: what tells one written copy of the file from the next (its last write and its length); null when there is none or
+	/// it can't be asked. A store compares it before it trusts what it holds in memory: another window of Nixie may have written since.
+	/// </summary>
+	public (DateTime Written, long Length)? Stamp(string key)
+	{
+		try
+		{
+			var file = new FileInfo(PathOf(key));
+			return file.Exists ? (file.LastWriteTimeUtc, file.Length) : null;
+		}
+		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+		{
 			return null;
 		}
 	}

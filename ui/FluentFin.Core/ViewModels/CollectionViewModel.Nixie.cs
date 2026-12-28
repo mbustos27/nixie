@@ -457,9 +457,26 @@ public partial class CollectionViewModel
 			return;
 		}
 
-		await store.RemoveSaved(nixie.Collection.Id);
+		try
+		{
+			await store.RemoveSaved(nixie.Collection.Id);
+		}
+		catch (IOException)
+		{
+			// 1.23.9 (the shipped-feature review's 4): not written, so it is still saved: said, and the page stays (it went Back as
+			// if removed, and the filter was there again after a restart)
+			ItemUserData.SayRefused(NotKeptText($"Couldn't remove {nixie.Collection.Title}"));
+			return;
+		}
+
 		commands.GoBack();
 	}
+
+	/// <summary>
+	/// 1.23.9: "Couldn't add The Matrix to Saved: Nixie couldn't write to its files on this PC just now. Try again in a moment." What a
+	/// pin or a saved filter says when the file on this PC couldn't be written or read (the disk full, the file held by another program).
+	/// </summary>
+	public static string NotKeptText(string what) => $"{what}: {AppIdentity.Name} couldn't write to its files on this PC just now. Try again in a moment.";
 
 	/// <summary>Opens the playlist "Save as playlist" made.</summary>
 	[RelayCommand]
@@ -479,9 +496,14 @@ public partial class CollectionViewModel
 			return false;
 		}
 
-		if (SmartCollectionServices.Store is { } store)
+		if (SmartCollectionServices.Store is { } store
+			&& !await store.SetFavorite(nixie.Collection.Id, favorite, nixie.Collection.Title)) // 1.8 (BH-180-m1): its title kept with the pin
 		{
-			await store.SetFavorite(nixie.Collection.Id, favorite, nixie.Collection.Title); // 1.8 (BH-180-m1): its title kept with the pin
+			// 1.23.9 (the shipped-feature review's 4): not written: the toggle goes back to what is kept, and the window says why
+			// (it showed pinned, and the pin was gone after a restart)
+			OnPropertyChanged(nameof(IsFavorite));
+			ItemUserData.SayRefused(NotKeptText(favorite ? $"Couldn't add {nixie.Collection.Title} to Saved" : $"Couldn't take {nixie.Collection.Title} out of Saved"));
+			return true;
 		}
 
 		Collection = nixie.AsItem(favorite);

@@ -91,6 +91,91 @@ public sealed class SmartCollectionStoreTests : IDisposable
 		Assert.Empty(await store.SavedAsync());
 	}
 
+	// ---- 1.23.9 (the shipped-feature review's 4): pins and saved filters are never said saved when they weren't, nor written over ----
+
+	private string StoreFile => Assert.Single(Directory.GetFiles(Path.Combine(_folder, "SmartCollections"), "*.json"));
+
+	// another program holds the file (a backup, a virus scan), or the disk is full: nothing can be read from it or moved over it
+	private FileStream Hold() => new(StoreFile, FileMode.Open, FileAccess.Read, FileShare.None);
+
+	[Fact]
+	public async Task ASaveThatCouldntBeWritten_IsNotSaidSaved_AndDoesNotShowUntilARestartTakesItAway()
+	{
+		var store = NewStore();
+		await store.SetFavorite("franchise:2344", true, "The Matrix"); // the file is there, and this store holds it
+		var library = Guid.NewGuid();
+
+		using (Hold())
+		{
+			await Assert.ThrowsAsync<IOException>(() => store.SaveFilter("Mine", new SavedFilter(library, "Movies", Unwatched: true)));
+		}
+
+		Assert.Empty(await store.SavedAsync()); // it was "saved", and showed, and was gone after a restart
+		Assert.Empty(await NewStore().SavedAsync());
+		Assert.Equal(["franchise:2344"], await store.FavoritesAsync()); // what was kept before is still kept
+
+		var saved = await store.SaveFilter("Mine", new SavedFilter(library, "Movies", Unwatched: true)); // the file free again: it saves
+		Assert.Equal(saved.Id, Assert.Single(await NewStore().SavedAsync()).Id);
+	}
+
+	[Fact]
+	public async Task AFileThatCouldntBeReadAtTheStart_IsNotNoPins_AndAnAutomaticSaveDoesNotWriteOverIt()
+	{
+		await NewStore().SetFavorite("franchise:2344", true, "The Matrix");
+		await NewStore().SaveFilter("Mine", new SavedFilter(Guid.NewGuid(), "Movies", Unwatched: true));
+		var store = NewStore(); // Nixie starts
+
+		using (Hold())
+		{
+			Assert.Empty(await store.FavoritesAsync()); // held for a moment: nothing can be shown yet
+		}
+
+		// the day's lineup, the week's categories and the Spotlight are saved by themselves: they wrote "no pins, no filters" over the file
+		await store.SaveLineupDay("2026-12-27", ["decade:movie:1990"]);
+		await store.SaveCategoryWeek("2026-W52", new CategoryWeek(["genre:comedy"], null));
+		await store.SaveSpotlightPick("2026-W52", "spotlight:one");
+
+		Assert.Equal(["franchise:2344"], await NewStore().FavoritesAsync());
+		Assert.Equal("Mine", Assert.Single(await NewStore().SavedAsync()).Title);
+		Assert.Equal(["franchise:2344"], await store.FavoritesAsync()); // and the store that couldn't read it reads it at its next use
+		Assert.Equal(["decade:movie:1990"], (await NewStore().LineupDaysAsync())["2026-12-27"]); // the automatic saves are kept too
+	}
+
+	[Fact]
+	public async Task AnAutomaticSave_WhileTheFileIsHeld_WritesNothing_AndAPinThenIsNotSaidKept()
+	{
+		await NewStore().SetFavorite("franchise:2344", true, "The Matrix");
+		var store = NewStore();
+
+		using (Hold())
+		{
+			await store.SaveLineupDay("2026-12-27", ["decade:movie:1990"]);
+			Assert.False(await store.SetFavorite("franchise:87096", true, "Avatar")); // can't be read: can't be kept, and says so
+			await Assert.ThrowsAsync<IOException>(() => store.RemoveSaved("anything"));
+		}
+
+		Assert.Equal(["franchise:2344"], await NewStore().FavoritesAsync());
+		Assert.True(await store.SetFavorite("franchise:87096", true, "Avatar"));
+		Assert.Equal(new[] { "franchise:2344", "franchise:87096" }, (await NewStore().FavoritesAsync()).Order());
+	}
+
+	[Fact]
+	public async Task APinMadeInAnotherWindow_SurvivesThisWindowsAutomaticSave_AndShowsHere()
+	{
+		var here = NewStore();
+		var other = NewStore(); // a second window of Nixie: its own store over the same folder
+		Assert.Empty(await here.FavoritesAsync()); // this window holds the file as it was
+
+		Assert.True(await other.SetFavorite("franchise:2344", true, "The Matrix"));
+		await other.SaveFilter("Mine", new SavedFilter(Guid.NewGuid(), "Movies", Unwatched: true));
+		await here.SaveLineupDay("2026-12-27", ["decade:movie:1990"]); // this window's older copy went over the pin
+
+		Assert.Equal(["franchise:2344"], await NewStore().FavoritesAsync());
+		Assert.Equal("Mine", Assert.Single(await NewStore().SavedAsync()).Title);
+		Assert.Equal(["franchise:2344"], await here.FavoritesAsync()); // and it shows in this window
+		Assert.Equal(["decade:movie:1990"], (await other.LineupDaysAsync())["2026-12-27"]);
+	}
+
 	[Fact]
 	public async Task TheIndex_IsSaved_ReadBackAtTheNextStart_AndForgottenOnSignOut()
 	{

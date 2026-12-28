@@ -653,6 +653,77 @@ public sealed class CollectionsPageTests : IDisposable
 		_client.Verify(x => x.SetIsFavorite(It.IsAny<BaseItemDto>(), It.IsAny<bool>()), Times.Never);
 	}
 
+	// 1.23.9 (the shipped-feature review's 4): a pin that couldn't be written is not shown pinned (it was gone after a restart): the
+	// toggle goes back and the window says why; once the file is free the same press pins
+	[Fact]
+	public async Task APinThatCouldntBeWritten_GoesBack_SaysWhy_AndPinsOnceTheFileIsFree()
+	{
+		var (vm, matrix) = await NixiePage();
+		await SmartCollectionServices.Store!.SetFavorite("franchise:other", true, "Other"); // the file is there
+		var file = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "SmartCollections"), "*.json"));
+		var said = new List<string>();
+		void Refused(object? s, string text) { lock (said) { said.Add(text); } }
+		var raised = 0;
+		vm.PropertyChanged += (_, e) => raised += e.PropertyName == nameof(CollectionViewModel.IsFavorite) ? 1 : 0;
+		ItemUserData.Refused += Refused;
+		try
+		{
+			using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None)) // held by another program
+			{
+				await vm.SetFavorite(true);
+			}
+
+			Assert.False(vm.IsFavorite);
+			Assert.True(raised > 0); // the toggle, which turned itself on at the press, is told to go back
+			Assert.Equal(["Couldn't add The Matrix to Saved: Nixie couldn't write to its files on this PC just now. Try again in a moment."], said);
+			Assert.DoesNotContain(matrix.Id, await SmartCollectionServices.Store.FavoritesAsync());
+
+			await vm.SetFavorite(true);
+			Assert.True(vm.IsFavorite);
+			Assert.Contains(matrix.Id, await SmartCollectionServices.Store.FavoritesAsync());
+			Assert.Single(said);
+		}
+		finally
+		{
+			ItemUserData.Refused -= Refused;
+		}
+	}
+
+	// a saved filter whose removal couldn't be written is still saved: the page stays and says so (it went Back as if removed)
+	[Fact]
+	public async Task ASavedFiltersRemoval_ThatCouldntBeWritten_StaysOnItsPage_AndSaysWhy()
+	{
+		var (index, store) = Services();
+		SmartCollectionServices.Index = index;
+		SmartCollectionServices.Store = store;
+		var saved = await store.SaveFilter("Laughs", new SavedFilter(MoviesId, "Movies", Unwatched: true));
+		var vm = new CollectionViewModel(_client.Object, Commands());
+		await vm.OnNavigatedTo(new NixieCollection(saved));
+		var file = Assert.Single(Directory.GetFiles(Path.Combine(_folder, "SmartCollections"), "*.json"));
+		var said = new List<string>();
+		void Refused(object? s, string text) { lock (said) { said.Add(text); } }
+		ItemUserData.Refused += Refused;
+		try
+		{
+			using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None))
+			{
+				await vm.RemoveSavedCommand.ExecuteAsync(null);
+			}
+
+			_navigation.Verify(x => x.GoBack(), Times.Never);
+			Assert.Equal(["Couldn't remove Laughs: Nixie couldn't write to its files on this PC just now. Try again in a moment."], said);
+			Assert.Equal("Laughs", Assert.Single(await store.SavedAsync()).Title);
+
+			await vm.RemoveSavedCommand.ExecuteAsync(null);
+			_navigation.Verify(x => x.GoBack(), Times.Once);
+			Assert.Empty(await store.SavedAsync());
+		}
+		finally
+		{
+			ItemUserData.Refused -= Refused;
+		}
+	}
+
 	[Fact]
 	public async Task SaveAsPlaylist_CopiesTheCollectionInItsOrder_AndOpensIt()
 	{
