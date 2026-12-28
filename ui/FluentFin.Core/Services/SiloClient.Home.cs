@@ -893,25 +893,56 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 	private Task<BoxSetsRead>? _boxSetsAsking;
 	private (string Key, DateTimeOffset At, BoxSetsRead Read)? _boxSetsUnread;
 
-	// what the last read of the list gave: kept when a list behind it wasn't read, forgotten when both were
-	private BoxSetsRead NoteBoxSets(BoxSetsRead read)
+	// 1.23.10 (the review's Minor 1): counts each time what was kept is forgotten (ForgetBoxSetsUnread). A read says whose it is and
+	// which count it began under (BoxSetsBegan); what it gave is kept only while both still hold
+	private long _boxSetsForgotten;
+
+	/// <summary>Whose list a read is about to ask for, taken as it begins: the sign-in's key and the count of what was forgotten.</summary>
+	private (string Key, long Forgotten) BoxSetsBegan()
 	{
 		lock (_boxSetsLock)
 		{
-			_boxSetsUnread = read.Whole ? null : (HomeKey, HomeTime.GetUtcNow(), read);
+			return (HomeKey, _boxSetsForgotten);
+		}
+	}
+
+	// what the last read of the list gave: kept when a list behind it wasn't read, forgotten when both were. 1.23.10 (the review's
+	// Minor 1): only for the sign-in the read began as. Switch profile begins the next catalog with the last profile's read still under
+	// way; that read's failure was kept under the key as it was when the read ended, the new profile's
+	private BoxSetsRead NoteBoxSets(BoxSetsRead read, (string Key, long Forgotten) began)
+	{
+		lock (_boxSetsLock)
+		{
+			if (began.Key == HomeKey && began.Forgotten == _boxSetsForgotten)
+			{
+				_boxSetsUnread = read.Whole ? null : (began.Key, HomeTime.GetUtcNow(), read);
+			}
 		}
 
 		return read;
 	}
 
-	/// <summary>1.23.10: the collections may have changed (another sign-in, a save into one): the next <see cref="GetBoxSets"/> asks.</summary>
+	/// <summary>
+	/// 1.23.10: the collections may have changed, or may be readable now (another sign-in, a save into one, the PIN entered again): the
+	/// next <see cref="GetBoxSets"/> asks, with a request of its own (one under way is the last sign-in's: nobody joins it, and what it
+	/// gives is not kept).
+	/// </summary>
 	internal void ForgetBoxSetsUnread()
 	{
 		lock (_boxSetsLock)
 		{
 			_boxSetsUnread = null;
+			_boxSetsAsking = null;
+			_boxSetsForgotten++;
 		}
 	}
+
+	/// <summary>
+	/// 1.23.10 (the review's Minor 2): the profile's PIN was entered again (<see cref="SiloSessions.ProofRenewed"/>). The session is the
+	/// same one, so no catalog begins and nothing else forgets a list Silo refused for the PIN: it answered the reads outside the
+	/// Collections page for up to <see cref="BoxSetsUnreadKept"/> more.
+	/// </summary>
+	internal void OnProofRenewed(object? sender, string key) => ForgetBoxSetsUnread();
 
 	/// <summary>
 	/// 1.23.9 (the shipped-feature review's 3): <see cref="GetBoxSets"/>, saying when one of its two lists couldn't be read
@@ -924,6 +955,7 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 			return new BoxSetsRead(null, false);
 		}
 
+		var began = BoxSetsBegan(); // 1.23.10 (the review's Minor 1): whose list this is, before anything is asked
 		var watch = Stopwatch.StartNew();
 		var sets = new List<BaseItemDto>();
 		var read = 0;
@@ -969,7 +1001,7 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		cancellationToken.ThrowIfCancellationRequested();
 		if (read == 0)
 		{
-			return NoteBoxSets(new BoxSetsRead(null, false)); // 1.23.10: kept, so that the other pages' reads don't each ask again
+			return NoteBoxSets(new BoxSetsRead(null, false), began); // 1.23.10: kept, so that the other pages' reads don't each ask again
 		}
 
 		session.Saved();
@@ -979,7 +1011,7 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		List<BaseItemDto> named = [.. sets.DistinctBy(x => x.Id)];
 		ViewModels.CollectionNames.RememberBoxSets(named); // as JellyfinClient's: tidy names stay unique against the list read
 		_logger.LogDebug("[silo] the collections list read in {Ms} ms ({Count}{Part})", watch.ElapsedMilliseconds, named.Count, read < 2 ? ", one list unread" : "");
-		return NoteBoxSets(new BoxSetsRead(new BaseItemDtoQueryResult { Items = named, TotalRecordCount = named.Count, StartIndex = 0 }, InPart: read < 2));
+		return NoteBoxSets(new BoxSetsRead(new BaseItemDtoQueryResult { Items = named, TotalRecordCount = named.Count, StartIndex = 0 }, InPart: read < 2), began);
 	}
 
 	// a collection of either list into S2's collection card (SectionCollectionCard: id, source, title, poster, count, library), then mapped

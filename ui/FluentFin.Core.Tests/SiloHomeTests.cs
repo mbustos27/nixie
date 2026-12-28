@@ -1160,6 +1160,54 @@ public sealed class SiloHomeTests
 		Assert.True(_silo.Sent.Count > before);
 	}
 
+	// 1.23.10 (the review's Minor 1): Switch profile begins the next catalog while the last profile's read is still under way. That read
+	// then fails, and its failure was kept under the new profile's key: the new profile's list read as unread for 5 minutes, unasked
+	[Fact]
+	public async Task ACollectionsReadUnderWayWhenAnotherSignInBegins_IsNotKeptAsTheNewOnes_WhichAsksItsOwn()
+	{
+		const string server = "/api/v2/collections/server";
+		_silo.Answer = (_, _, _) => new(403, Problem("refused"));
+		int Asked() => _silo.Sent.Count(x => x.Path == server);
+
+		var answering = new TaskCompletionSource();
+		_silo.Hold = answering.Task;
+		var last = _client.GetBoxSets(); // the last profile's read, not answered yet
+		_silo.Hold = null;
+
+		_client.EndCatalog(); // the next profile's catalog begins (BeginCatalog and EndCatalog both forget what was kept)
+		_silo.Answer = (_, path, _) => path == "/api/v2/collections" ? new(200, Json(new { groups = Array.Empty<object>(), items = Array.Empty<object>() }))
+			: new(200, Json(new { libraries = Array.Empty<object>() }));
+		var next = _client.GetBoxSets(); // the new profile's read: its own request, not the last one's answer
+
+		answering.SetResult();
+		await last;
+		Assert.NotNull(await next);
+		Assert.Equal(2, Asked());
+
+		Assert.NotNull(await _client.GetBoxSets()); // and nothing of the last profile's failure is kept: the list was read whole, so it is asked
+		Assert.Equal(3, Asked());
+	}
+
+	// 1.23.10 (the review's Minor 2): Silo refused the list because it asked for the profile's PIN. The PIN entered, the session is the
+	// same one (no catalog begins again), and the kept failure answered Home's reads for up to 5 minutes more
+	[Fact]
+	public async Task ACollectionsListRefusedForThePin_IsAskedAgain_OnceThePinIsEntered()
+	{
+		var sessions = new SiloSessions(null, null, null);
+		var client = new SiloClient(sessions, null, (string?)null, _log) { HomeSessionForTests = _silo, HomeTime = _client.HomeTime };
+		_silo.Answer = (_, _, _) => new(403, Problem("refused"));
+		Assert.Null(await client.GetBoxSets());
+		Assert.Null(await client.GetBoxSets());
+		var before = _silo.Sent.Count;
+
+		sessions.TellProofRenewed("the session's key"); // what RenewProofAsync tells once the new proof is in use
+
+		_silo.Answer = (_, path, _) => path == "/api/v2/collections" ? new(200, Json(new { groups = Array.Empty<object>(), items = Array.Empty<object>() }))
+			: new(200, Json(new { libraries = Array.Empty<object>() }));
+		Assert.NotNull(await client.GetBoxSets());
+		Assert.True(_silo.Sent.Count > before);
+	}
+
 	// ---- 1.23.9 (the shipped-feature review's 2): a collection's page offers only what Silo takes ----
 
 	// Silo keeps a watched mark and a favorite for catalog titles only. A collection's page offered both: a press sent nothing and the

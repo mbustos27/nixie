@@ -135,7 +135,7 @@ public sealed partial class SiloSessions
 		}
 	}
 
-	private void TellProofRenewed(string key)
+	internal void TellProofRenewed(string key) // (internal: a test tells it without a session of its own)
 	{
 		if (ResendHeldStops is { } resend)
 		{

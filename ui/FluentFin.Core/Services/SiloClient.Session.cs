@@ -39,6 +39,7 @@ public sealed partial class SiloClient
 			// (the plays are this session's own: a renewal keeps the session, the profile and the key)
 			// (the review of the PIN prompt: the stop is the one sender of a held place; what Silo took of it is told to RecentPlays)
 			sessions.ResendHeldStops = async () => Plays is { } plays ? await plays.StopUnsentAsync().ConfigureAwait(false) : [];
+			sessions.ProofRenewed += OnProofRenewed; // 1.23.10 (the review's Minor 2): a collections list refused for the PIN is asked again
 		}
 
 		if (homeCache is not null)
