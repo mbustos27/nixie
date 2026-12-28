@@ -54,7 +54,11 @@ $c1161PickAt = [int]((Get-Date) - $c1161T0).TotalMilliseconds
 $c1161Pick = [bool](C1161-Play)
 Start-Sleep -Milliseconds 1500   # the pick's arrival settles (its focus, the page's top)
 $c1161Shift = $null
-if ($c1161Anchor) { $an = @(C1161-Tiles) | Where-Object { "$($_.Cached.Name)" -eq $c1161Anchor } | Select-Object -First 1; $c1161Shift = if ($an) { [double]$an.Cached.BoundingRectangle.Y - $c1161Y0 } else { [double]::PositiveInfinity } }
+# (1.23.9) the tile is told by its title and kind ("Coming of age, made by Nixie"), not its whole name: since Made by Nixie's first rows
+# come from the index's pages so far, a tile's counts ("2,456 titles") grow while the read runs, and the whole name never matched again
+# ("moved Infinity px" with the tile where it was)
+function C1161-Key([string]$Name) { (@($Name -split ', ') | Select-Object -First 2) -join ', ' }
+if ($c1161Anchor) { $an = @(C1161-Tiles) | Where-Object { (C1161-Key "$($_.Cached.Name)") -eq (C1161-Key $c1161Anchor) } | Select-Object -First 1; $c1161Shift = if ($an) { [double]$an.Cached.BoundingRectangle.Y - $c1161Y0 } else { [double]::PositiveInfinity } }
 Say "first read: a collection tile seen after $c1161TileAt ms, the pick after $c1161PickAt ms"
 Check 'collections1161: the pick arrives after the server''s collections were on screen (the read this check is about)' ($c1161Pick -and $c1161Anchor -and $c1161PickAt -gt $c1161TileAt + 500) "tile '$c1161Anchor' at $c1161TileAt ms, pick at $c1161PickAt ms (pick: $c1161Pick)"
 Check 'collections1161: the "Collections" heading is never cut under the top bar during the first read' ($c1161Samples -gt 0 -and $c1161Cut.Count -eq 0) "$c1161Samples samples; top bar's bottom $c1161Bar; lowest heading y $c1161HeadMin; $($c1161Cut | Select-Object -First 2)"
