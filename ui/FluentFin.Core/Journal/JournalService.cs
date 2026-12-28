@@ -126,9 +126,13 @@ public sealed class JournalService
 		}
 
 		value = StarRating.Normalize(value);
-		Store.SetRating(profile, item.Id, item.Kind, value, item.SeriesId, item.Name);
+		// 1.23.9 (the shipped-feature review's 1): on a server that keeps ratings, a film's or a show's is owed from the moment it is
+		// made, written with it. Until then a send still under way when Nixie closed left nothing on disk, and the next day's sync took the
+		// rating as cleared on Silo (or took Silo's older score back). The send below clears it once Silo takes it
+		var ratings = ServerRatingsOf.Keeps(item.Kind) ? ServerRatings : null;
+		Store.SetRating(profile, item.Id, item.Kind, value, item.SeriesId, item.Name, owed: ratings is not null);
 		NotifyChanged(profile);
-		if (ServerRatingsOf.Keeps(item.Kind) && ServerRatings is { } ratings)
+		if (ratings is not null)
 		{
 			// the review's 6: in turn with a save of the title under way (the value held when it goes); the window told once if not taken, in
 			// words that follow what Silo answered (the 1.12 bug hunt's q2)
@@ -308,7 +312,8 @@ public sealed class JournalService
 	}
 
 	// one rating to the server: owed when it isn't taken, no longer owed when it is. An owed one sent again (owed: its queued write) is
-	// tried once more or done; only that write, so a newer change queued meanwhile stays owed
+	// tried once more or done; only that write, so a newer change queued meanwhile stays owed. 1.23.9: a change made on a page is owed
+	// already when it gets here (SetRatingAsync); OweRating replaces that write, so one not taken is still owed once
 	internal async Task<bool> SendRatingAsync(JournalProfile profile, IServerRatings ratings, Guid itemId, int value, CancellationToken cancellationToken, long? owed = null, bool raise = true)
 	{
 		var sent = await AskAsync(() => ratings.SaveRatingAsync(itemId, value, cancellationToken), false, cancellationToken).ConfigureAwait(false);

@@ -562,25 +562,38 @@ public sealed class JournalStore : IDisposable
 		Query(connection, "SELECT item_id, kind, rating, series_id, name, updated_at FROM ratings WHERE profile_id = $profile ORDER BY updated_at DESC", ReadRating,
 			("$profile", ProfileId(connection, profile))));
 
-	/// <summary>Sets the rating (1-10), or clears it with 0.</summary>
-	public void SetRating(JournalProfile profile, Guid itemId, RatedItemKind kind, int value, Guid? seriesId = null, string? name = null)
+	/// <summary>
+	/// Sets the rating (1-10), or clears it with 0. Nixie 1.23.9: <paramref name="owed"/> marks it owed to the server in the same
+	/// transaction (as <see cref="OweRating"/>), so a change whose send never ends (Nixie closed, the PC lost power) is still on disk as
+	/// one the server hasn't got; <see cref="RatingSent"/> clears it once the server takes it.
+	/// </summary>
+	public void SetRating(JournalProfile profile, Guid itemId, RatedItemKind kind, int value, Guid? seriesId = null, string? name = null, bool owed = false)
 	{
 		value = StarRating.Normalize(value);
 		Run(connection =>
 		{
 			var profileId = ProfileId(connection, profile);
+			using var transaction = connection.BeginTransaction();
 			if (value == 0)
 			{
-				Execute(connection, "DELETE FROM ratings WHERE profile_id = $profile AND item_id = $item", ("$profile", profileId), ("$item", Id(itemId)));
-				return;
+				Execute(connection, "DELETE FROM ratings WHERE profile_id = $profile AND item_id = $item", transaction, ("$profile", profileId), ("$item", Id(itemId)));
+			}
+			else
+			{
+				Execute(connection, """
+					INSERT INTO ratings (profile_id, item_id, kind, rating, series_id, name, updated_at) VALUES ($profile, $item, $kind, $rating, $series, $name, $now)
+					ON CONFLICT (profile_id, item_id) DO UPDATE SET kind = excluded.kind, rating = excluded.rating,
+						series_id = coalesce(excluded.series_id, series_id), name = coalesce(excluded.name, name), updated_at = excluded.updated_at
+					""",
+					transaction, ("$profile", profileId), ("$item", Id(itemId)), ("$kind", Name(kind)), ("$rating", value), ("$series", Id(seriesId)), ("$name", name), ("$now", Now()));
 			}
 
-			Execute(connection, """
-				INSERT INTO ratings (profile_id, item_id, kind, rating, series_id, name, updated_at) VALUES ($profile, $item, $kind, $rating, $series, $name, $now)
-				ON CONFLICT (profile_id, item_id) DO UPDATE SET kind = excluded.kind, rating = excluded.rating,
-					series_id = coalesce(excluded.series_id, series_id), name = coalesce(excluded.name, name), updated_at = excluded.updated_at
-				""",
-				("$profile", profileId), ("$item", Id(itemId)), ("$kind", Name(kind)), ("$rating", value), ("$series", Id(seriesId)), ("$name", name), ("$now", Now()));
+			if (owed)
+			{
+				OweRating(connection, transaction, profileId, itemId);
+			}
+
+			transaction.Commit();
 		});
 	}
 
@@ -664,12 +677,17 @@ public sealed class JournalStore : IDisposable
 	{
 		var profileId = ProfileId(connection, profile);
 		using var transaction = connection.BeginTransaction();
+		OweRating(connection, transaction, profileId, itemId);
+		transaction.Commit();
+	});
+
+	private void OweRating(SqliteConnection connection, SqliteTransaction transaction, long profileId, Guid itemId)
+	{
 		Execute(connection, "DELETE FROM pending_actions WHERE profile_id = $profile AND item_id = $item AND action = $action", transaction,
 			("$profile", profileId), ("$item", Id(itemId)), ("$action", PendingJournalAction.Rating));
 		Execute(connection, "INSERT INTO pending_actions (profile_id, item_id, action, at, created_at) VALUES ($profile, $item, $action, $now, $now)", transaction,
 			("$profile", profileId), ("$item", Id(itemId)), ("$action", PendingJournalAction.Rating), ("$now", Now()));
-		transaction.Commit();
-	});
+	}
 
 	/// <summary>The server took the rating of <paramref name="itemId"/>: nothing of it is owed any more.</summary>
 	public void RatingSent(JournalProfile profile, Guid itemId) => Run(connection =>

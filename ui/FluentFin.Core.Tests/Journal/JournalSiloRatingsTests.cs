@@ -370,6 +370,90 @@ public sealed class JournalSiloRatingsTests : IDisposable
 		Assert.Equal(0, result!.Taken);
 	}
 
+	// ---- 1.23.9 (the shipped-feature review's 1): Nixie closed before Silo answered
+
+	// A send that never ends (the network dropped), then the process gone: a new service over the same store, on a later local day, whose
+	// sync reads Silo's list. What was rated, changed or cleared here is still as the person left it, and goes to Silo once.
+	[Theory]
+	[InlineData(0, 7)] // a new rating: was removed here as "cleared on Silo"
+	[InlineData(6, 9)] // a change: was turned back to Silo's older score
+	[InlineData(6, 0)] // a clear: came back from Silo
+	public async Task ARatingWhoseSendNeverEnded_BeforeNixieClosed_IsKept_AndSentOnceAtTheNextDaysSync(int before, int rated)
+	{
+		if (before > 0)
+		{
+			await _journal.Service.SetRatingAsync(Film(Heat), before);
+		}
+
+		await Sync(); // the marker: this journal's ratings have synced with Silo
+		var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_journal.Server.WhileSaving = (_, _) =>
+		{
+			entered.TrySetResult();
+			return never.Task;
+		};
+
+		_ = Task.Run(() => _journal.Service.SetRatingAsync(Film(Heat), rated)); // never answered: Nixie closes with it under way
+		await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal(rated, Local(Heat)); // the star showed at once
+
+		_journal.Server.WhileSaving = null;
+		_journal.Clock.Advance(TimeSpan.FromDays(1));
+		var reopened = new JournalService(_journal.Store, _journal.Server, _journal.Session, NullLogger<JournalService>.Instance, _journal.Clock);
+		var calls = SiloCalls.Length;
+
+		var result = await JournalRatingsSync.RunAsync(reopened, Alice, NullLogger.Instance, daily: true);
+
+		Assert.True(result!.Completed);
+		Assert.Equal(rated, Local(Heat)); // as the person left it
+		Assert.Equal(rated, _journal.Server.OnServer.TryGetValue(Heat, out var onSilo) ? onSilo.Rating : 0);
+		Assert.Equal(["silo-ratings", $"silo-rating {Heat:N} {rated}"], SiloCalls[calls..]); // sent once
+		Assert.Empty(_journal.Store.OwedRatings(Alice));
+		Assert.Equal((0, 0, 1), (result.Taken, result.Removed, result.Sent));
+	}
+
+	// the same change is one owed write whatever Silo answers: owed as it is made, still one once refused, none once taken
+	[Fact]
+	public async Task ARating_IsOwedFromTheMomentItIsMade_OnceOnly_AndNoLongerOnceSiloTakesIt()
+	{
+		var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_journal.Server.WhileSaving = (_, _) =>
+		{
+			entered.TrySetResult();
+			return held.Task;
+		};
+		_journal.Server.RefuseRatings = true;
+
+		var save = Task.Run(() => _journal.Service.SetRatingAsync(Film(Heat), 7));
+		await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal([Heat], _journal.Store.OwedRatings(Alice)); // on disk while the send is under way
+		held.SetResult();
+		await save.WaitAsync(TimeSpan.FromSeconds(10));
+
+		var owed = Assert.Single(_journal.Store.GetPendingActions(Alice), x => x.Action == PendingJournalAction.Rating); // refused: one, not two
+		Assert.Equal(0, owed.Attempts);
+
+		_journal.Server.WhileSaving = null;
+		_journal.Server.RefuseRatings = false;
+		await _journal.Service.SetRatingAsync(Film(Heat), 8);
+		Assert.Empty(_journal.Store.OwedRatings(Alice));
+		Assert.Equal(8, _journal.Server.OnServer[Heat].Rating);
+	}
+
+	// a season's or an episode's rating stays on this PC, and a Jellyfin server keeps none: nothing is owed for either
+	[Fact]
+	public async Task NothingIsOwed_ForAnEpisodesRating_NorOnAJellyfinServer()
+	{
+		await _journal.Service.SetRatingAsync(new RatedItem(Episode, RatedItemKind.Episode, Show, "Pilot"), 10);
+		Assert.Empty(_journal.Store.GetPendingActions(Alice));
+
+		_journal.Server.KeepsRatings = false;
+		await _journal.Service.SetRatingAsync(Film(Heat), 7);
+		Assert.Empty(_journal.Store.GetPendingActions(Alice));
+	}
+
 	// ---- the review's 3: a rating Silo keeps refusing
 
 	[Fact]

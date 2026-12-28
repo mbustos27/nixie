@@ -169,7 +169,8 @@ public static class JournalRatingsSync
 			}
 			else if (here.Value != rating.Rating)
 			{
-				// the first sync: the newer of the two; after it every change here was sent, so Silo's is the later one
+				// the first sync: the newer of the two; after it every change here was sent or is owed (from the moment it is made, 1.23.9:
+				// skipped above), so Silo's is the later one
 				if (first && here.UpdatedAt > rating.RatedAt)
 				{
 					send.Add(here);
