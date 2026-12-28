@@ -331,14 +331,10 @@ public sealed class JournalService
 			return false;
 		}
 
-		if (owed is { } done)
-		{
-			Store.CompletePendingAction(done);
-		}
-		else
-		{
-			Store.RatingSent(profile, itemId);
-		}
+		// 1.23.9 (the review round's 1): no longer owed only when the rating held now is the one just taken. It cleared whatever was owed
+		// of the title, so a change made while this one was on its way lost its owed write, and was lost with a close before its own send
+		// ended. The sync's send too (owed): by the value, not the owed row's id, which SQLite can give to the row that replaced it
+		Store.RatingSent(profile, itemId, value);
 
 		if (raise)
 		{

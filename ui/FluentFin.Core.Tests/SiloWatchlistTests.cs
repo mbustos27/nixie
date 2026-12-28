@@ -680,7 +680,11 @@ public sealed class SiloWatchlistTests : IDisposable
 		await title.ToggleCommand.ExecuteAsync(null);
 
 		Assert.DoesNotContain(_silo.Paths, x => x.StartsWith("DELETE", StringComparison.Ordinal));
-		Assert.Equal("Elsewhere 7 wasn't removed: its request was sent already, so removing it won't withdraw the request. Remove it again to take it off your watchlist anyway.", notices.Said[^1]);
+		// the review round's 5: what is so, and what a second press does; nothing in it says something was removed
+		Assert.Equal("Elsewhere 7 is still on your watchlist. Its request was sent already and stays if you remove Elsewhere 7. Press “On your watchlist” once more to remove it.", notices.Said[^1]);
+		Assert.DoesNotContain("again", notices.Said[^1], StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("removed", notices.Said[^1], StringComparison.OrdinalIgnoreCase);
+		Assert.Equal(WatchlistWords.MarkTip, title.ButtonText); // the button it names, as it reads
 		Assert.True(title.OnWatchlist);
 		Assert.Equal(WatchlistRequest.Sent, title.Request);
 		Assert.Equal("Remove Elsewhere 7 from your watchlist (its request was sent already and stays)", title.ButtonName); // the page follows

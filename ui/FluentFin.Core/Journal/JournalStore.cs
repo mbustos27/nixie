@@ -689,11 +689,18 @@ public sealed class JournalStore : IDisposable
 			("$profile", profileId), ("$item", Id(itemId)), ("$action", PendingJournalAction.Rating), ("$now", Now()));
 	}
 
-	/// <summary>The server took the rating of <paramref name="itemId"/>: nothing of it is owed any more.</summary>
-	public void RatingSent(JournalProfile profile, Guid itemId) => Run(connection =>
+	/// <summary>
+	/// Nixie 1.23.9 (the review round's 1): the server took <paramref name="sent"/> as the rating of <paramref name="itemId"/> (0: cleared).
+	/// Nothing of it is owed any more, but only when that is the rating held now, in one statement: a change made while it was on its way is
+	/// owed still (its own send may never end). Told by the value, never by the owed row's id, which SQLite can give to the row that replaced it.
+	/// </summary>
+	public void RatingSent(JournalProfile profile, Guid itemId, int sent) => Run(connection =>
 	{
-		Execute(connection, "DELETE FROM pending_actions WHERE profile_id = $profile AND item_id = $item AND action = $action",
-			("$profile", ProfileId(connection, profile)), ("$item", Id(itemId)), ("$action", PendingJournalAction.Rating));
+		Execute(connection, """
+			DELETE FROM pending_actions WHERE profile_id = $profile AND item_id = $item AND action = $action
+				AND coalesce((SELECT rating FROM ratings WHERE profile_id = $profile AND item_id = $item), 0) = $sent
+			""",
+			("$profile", ProfileId(connection, profile)), ("$item", Id(itemId)), ("$action", PendingJournalAction.Rating), ("$sent", StarRating.Normalize(sent)));
 	});
 
 	/// <summary>The items whose rating this journal still owes the server.</summary>

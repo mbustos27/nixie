@@ -369,10 +369,12 @@ public static class WatchlistWords
 
 	/// <summary>
 	/// Nixie 1.23.9 (the shipped-feature review's 7): a removal that would have withdrawn the request, not sent: the request went on since
-	/// the page came, so it would stay. The button says so from now on, and a second press removes it.
+	/// the page came, so it would stay. The button says so from now on, and a second press removes it. The review round's 5: it says what
+	/// is so (nothing was removed) and what a second press does, never "again" for something that didn't happen; the button's own words
+	/// are "On your watchlist" (<see cref="MarkTip"/>), so it is named by them.
 	/// </summary>
 	public static string SentSince(string name) =>
-		$"{name} wasn't removed: its request was sent already, so removing it won't withdraw the request. Remove it again to take it off your watchlist anyway.";
+		$"{name} is still on your watchlist. Its request was sent already and stays if you remove {name}. Press “{MarkTip}” once more to remove it.";
 
 	/// <summary>An add that requested it, undone while the request was pending.</summary>
 	public static string Withdrawn(string name) => $"Took {name} off your watchlist and withdrew its request.";

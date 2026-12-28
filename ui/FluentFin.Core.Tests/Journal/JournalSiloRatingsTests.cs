@@ -413,6 +413,74 @@ public sealed class JournalSiloRatingsTests : IDisposable
 		Assert.Equal((0, 0, 1), (result.Taken, result.Removed, result.Sent));
 	}
 
+	// 1.23.9 (the review round's 1): changed while its first send was under way. Silo taking the first cleared what was owed of the title,
+	// the newer value's too, so a close during the second send lost it (turned back to the first at the next sync)
+	[Theory]
+	[InlineData(8, 3)] // changed
+	[InlineData(8, 0)] // cleared
+	public async Task ARatingChanged_WhileItsFirstSendIsUnderWay_IsStillOwed_WhenNixieClosesBeforeTheSecondEnds(int first, int second)
+	{
+		await Sync();
+		var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var firstHeld = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		_journal.Server.WhileSaving = (_, rating) =>
+		{
+			if (rating == first)
+			{
+				firstEntered.TrySetResult();
+				return firstHeld.Task;
+			}
+
+			secondEntered.TrySetResult();
+			return never.Task;
+		};
+
+		_ = Task.Run(() => _journal.Service.SetRatingAsync(Film(Heat), first));
+		await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+		_ = Task.Run(() => _journal.Service.SetRatingAsync(Film(Heat), second)); // changed before Silo answered
+		for (var i = 0; i < 200 && Local(Heat) != second; i++)
+		{
+			await Task.Delay(25);
+		}
+
+		Assert.Equal(second, Local(Heat));
+		firstHeld.SetResult(); // Silo takes the first
+		await secondEntered.Task.WaitAsync(TimeSpan.FromSeconds(10)); // the second is on its way, never answered: Nixie closes
+
+		Assert.Equal([Heat], _journal.Store.OwedRatings(Alice)); // the newer value is still on disk as owed
+
+		_journal.Server.WhileSaving = null;
+		_journal.Clock.Advance(TimeSpan.FromDays(1));
+		var reopened = new JournalService(_journal.Store, _journal.Server, _journal.Session, NullLogger<JournalService>.Instance, _journal.Clock);
+		var calls = SiloCalls.Length;
+		var result = await JournalRatingsSync.RunAsync(reopened, Alice, NullLogger.Instance, daily: true);
+
+		Assert.True(result!.Completed);
+		Assert.Equal(second, Local(Heat)); // as the person left it, not turned back to the first
+		Assert.Equal(second, _journal.Server.OnServer.TryGetValue(Heat, out var onSilo) ? onSilo.Rating : 0);
+		Assert.Equal(["silo-ratings", $"silo-rating {Heat:N} {second}"], SiloCalls[calls..]);
+		Assert.Empty(_journal.Store.OwedRatings(Alice));
+	}
+
+	// the store's own rule: what is owed of a title goes only when the rating held now is the one the server took
+	[Fact]
+	public void WhatIsOwed_IsClearedOnlyWhenTheRatingHeldNow_IsTheOneSent()
+	{
+		_journal.Store.SetRating(Alice, Heat, RatedItemKind.Movie, 3, owed: true);
+		_journal.Store.RatingSent(Alice, Heat, 8); // an older value's send ended
+		Assert.Equal([Heat], _journal.Store.OwedRatings(Alice));
+		_journal.Store.RatingSent(Alice, Heat, 3);
+		Assert.Empty(_journal.Store.OwedRatings(Alice));
+
+		_journal.Store.SetRating(Alice, Heat, RatedItemKind.Movie, 0, owed: true); // cleared: none is held
+		_journal.Store.RatingSent(Alice, Heat, 3);
+		Assert.Equal([Heat], _journal.Store.OwedRatings(Alice));
+		_journal.Store.RatingSent(Alice, Heat, 0);
+		Assert.Empty(_journal.Store.OwedRatings(Alice));
+	}
+
 	// the same change is one owed write whatever Silo answers: owed as it is made, still one once refused, none once taken
 	[Fact]
 	public async Task ARating_IsOwedFromTheMomentItIsMade_OnceOnly_AndNoLongerOnceSiloTakesIt()
