@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.23.10 - 2026-12-27
+
+Fixes from a review of libraries on Silo, and the small problems the 1.23.9 reviews left.
+
+- **Libraries (Silo)**
+  - A library that could not be read now says why: the server refused, is busy, asked Nixie to wait, or no longer has the
+    title. Before, every failure said to check this PC's connection.
+  - A big library no longer stops part way when the server asks for a pause: Nixie waits (up to 2 minutes a pause) and
+    goes on. If the read still stops, the count says the rest didn't load and a "Load the rest" button reads on from there.
+  - "Date played" and "Play count" are no longer offered on a Silo library page, where they could not sort. A genre page
+    keeps both, and Jellyfin is unchanged.
+  - Marking a title watched updates the Unwatched count and titles not drawn yet. Clear filters goes over the library once.
+  - A library's view (size, layout) is kept for each server and user.
+- **Collections and pins**
+  - A failed collections read is no longer asked 8 times at start, shows after a second, and is forgotten when you
+    switch profile or enter your PIN.
+  - A damaged pins file is kept aside before it is written over, and two windows saving pins at once no longer lose a save.
+  - A Silo collection page opened early no longer keeps Watched and Favorite.
+- **Watchlist (Silo)**
+  - A title with a request under way can be removed while the list is refused: the first press says the request may stay,
+    the second removes it.
+- **Seasons**
+  - Coming Back to a page left mid-scroll, the first wheel notch or arrow counts again. A press on Editorial's scroll bar
+    that moves nothing no longer lingers.
+- **Under the hood**
+  - A start where the player's helper exits early reports its exit code every time.
+
+**Known issues:**
+- A long wait asked by the server looks like a load that is stuck; nothing on the page says Nixie is waiting.
+- A season, episode or collection that is gone is said to have been refused.
+- A library read that stops on an error (not a pause) gets no "Load the rest" button; R reloads it.
+
+Not checked: a real server, a real mouse, wheel or gamepad, 150% scaling, high contrast, the light theme, a screen reader.
+The "Load the rest" button was seen in Classic and Editorial only. Most Collections, pins and watchlist fixes were tested
+in code and not seen on screen. There is no matching TV release yet.
+
 ## 1.23.9 - 2026-12-27
 
 Fixes for 1.23.8's known issues, and for problems found in a review of ratings, the watchlist and collections.
