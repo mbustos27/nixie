@@ -1,6 +1,14 @@
 # Nixie roadmap
 
-Updated 2026-12-28, 12:58 AM PT: **1.23.10 is released** (12:53 AM PT, tag v1.23.10, built on GitHub from 5749abf8; eight files). Fixes from a review of libraries on Silo, and the small problems the 1.23.9 reviews left.
+Updated 2026-12-28, 10:24 AM PT: **Nixie for TV 1.5.0 is released** (10:21 AM PT, tag v1.5.0 on 59cbc243 of nixie-tv; signed by the owner, who typed the keystore password in a terminal tab this session opened).
+
+- **What's in it:** up to three "For you" rows on a Silo profile's Home, with See all; and the fix for a title that waited minutes to start: picture subtitles (PGS, VobSub, DVB) sent as separate files are no longer read as text.
+- **Checks:** unit tests 2,291 run, 0 failed, 10 skipped, and detekt clean, on 637e3f71; release check all PASS (release key, version 1050099 above 1.4.2, ARM only, 16 KB pages); the signed file has the same entries and the same code as the unsigned build that was checked; Defender found no threats; scan of the 6,909 added lines: 0 real hits; published digests equal the checked file; the short link serves the new file.
+- **On the owner's box:** installed over the main app at 10:21 AM PT while the box was asleep (1.4.2 to 1.5.0), no launch and no key presses. The subtitle fix was seen working there only in the test copy (owner, 12-27 night); the signed build was not opened after install.
+- **Not checked:** the For you rows on the box; the fix on the emulator.
+- **Parity still owed on TV:** desktop's Silo ratings, watchlist, collections and library fixes, friend status and Watch together; TV 1.6 and 1.7 branches re-merge next.
+
+Earlier, 2026-12-28, 12:58 AM PT: **1.23.10 is released** (12:53 AM PT, tag v1.23.10, built on GitHub from 5749abf8; eight files). Fixes from a review of libraries on Silo, and the small problems the 1.23.9 reviews left.
 
 - **Libraries (Silo):** a failed read says why; a big library waits out the server's pauses and offers "Load the rest"; "Date played" and "Play count" are hidden where they cannot sort; watched updates the Unwatched count; a library's view is kept per server and user.
 - **Collections, pins, watchlist, seasons:** a failed collections read is asked once, not 8 times, and is forgotten on a profile switch or PIN entry; a damaged pins file is kept aside; two windows saving pins no longer lose a save; a title with a request under way can be removed; the first wheel notch counts after coming Back.
