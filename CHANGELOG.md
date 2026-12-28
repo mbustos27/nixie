@@ -1,5 +1,39 @@
 # Changelog
 
+## 1.23.9 - 2026-12-27
+
+Fixes for 1.23.8's known issues, and for problems found in a review of ratings, the watchlist and collections.
+
+- **Seasons (Drive-in and Editorial)**
+  - Drive-in: if you pick a season, move the mouse away, come back and scroll the strip while that season's episodes are still
+    loading, the strip now stays where you put it.
+  - Editorial: with the arrow keys, Down from the top bar goes back to the season you left with Up. Once you move along the
+    bar, Down does what it did before.
+  - Scrolling right after a pick, while the list is still gliding, now counts as your scroll and is kept.
+  - Drive-in: seasons you scrolled to no longer leave an empty gap before Season 1.
+- **Ratings (Silo)**
+  - A rating made just before Nixie closes, or changed while the first one was still being sent, is sent at the next sync.
+    Before, the next sync could remove it from this PC.
+- **Collections**
+  - A collection list that could not be read now says so, with Try again. Before, it showed "No collections yet".
+    A refusal by the server is called a refusal, not a connection problem.
+  - Silo: a collection's page no longer shows Watched and Favorite, which could never work there. Jellyfin keeps both.
+  - Save no longer makes a second copy of a collection when the list could not be read.
+- **Pins and saved filters**
+  - A save that failed now says so. A pins file that could not be read is no longer written over, and a pin made in a second
+    window is kept.
+- **Watchlist (Silo)**
+  - A refused Watched no longer stays lit, a slow read no longer brings back a title you just removed, and removing a
+    title whose request was already sent says the request stays.
+
+**Known issues:**
+- A touchpad swipe or a finger pan that joins a glide right after a pick can still be undone when the mouse leaves.
+- Two windows saving pins in the same instant can still lose one save.
+
+Not checked: a real mouse, wheel, touchpad, pen or finger (a test hook stands in), 150% scaling, high contrast, the light
+theme, a real gamepad, a screen reader, a real server. The new notices were tested in code and not seen on screen, except
+the collections one. Cinematic and Classic were not rerun after the last season fix. There is no matching TV release yet.
+
 ## 1.23.8 - 2026-12-27
 
 Fixes for 1.23.7's known issues: picking and browsing seasons with the mouse in Drive-in and Editorial.
