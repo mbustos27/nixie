@@ -243,8 +243,14 @@ internal sealed class EdgeScroller
 
 	private void PageByArrow(bool forward)
 	{
+		// (the review's M1: only a page that moves the row is the user's scroll; StripReveal.ScrollMoves)
+		var from = SmoothScroll.Current(_scroller, horizontal: true);
+		var moves = FluentFin.Core.StripReveal.ScrollMoves(from, RowPaging.Page(from, _scroller.ViewportWidth, _scroller.ExtentWidth, _stride(), forward), _scroller.ScrollableWidth);
 		Page(forward);
-		UserScrolled?.Invoke();
+		if (moves)
+		{
+			UserScrolled?.Invoke();
+		}
 	}
 
 	/// <summary>A wheel notch that is the row's: the row goes on by <paramref name="pixels"/> (the harness's wheel runs this too).</summary>
@@ -252,10 +258,23 @@ internal sealed class EdgeScroller
 	{
 		if (_scroller.ScrollableWidth > 0)
 		{
+			// the review's M1: a notch against the row's end moves nothing, and is not the user's scroll (it ended a pick's wait,
+			// and the picked season stayed cut). From where the row is going: a notch that adds to a glide moves it.
+			var from = SmoothScroll.Current(_scroller, horizontal: true);
+			var moves = FluentFin.Core.StripReveal.ScrollMoves(from, from + pixels, _scroller.ScrollableWidth);
 			SmoothScroll.By(_scroller, horizontal: true, pixels);
-			UserScrolled?.Invoke();
+			if (moves)
+			{
+				UserScrolled?.Invoke();
+			}
 		}
 	}
+
+	/// <summary>Whether a mouse drag of the row is under way (1.23.9, the review's m2: the row is not to be moved under it).</summary>
+	internal bool Dragging => _drag.Dragging;
+
+	/// <summary>Whether the row glides, or was just asked to (an arrow, a wheel notch): where it is going is not where it is.</summary>
+	internal bool Gliding => Math.Abs(SmoothScroll.Current(_scroller, horizontal: true) - _scroller.HorizontalOffset) > 0.5;
 
 	// ---- the wheel ----------------------------------------------------------------------------------------------------
 
@@ -394,8 +413,14 @@ internal sealed class EdgeScroller
 			return false;
 		}
 
+		// (the review's M1: a drag's step against the row's end moves nothing, and is not the user's scroll)
+		var moves = FluentFin.Core.StripReveal.ScrollMoves(_scroller.HorizontalOffset, offset, _scroller.ScrollableWidth);
 		_scroller.ChangeView(offset, null, null, disableAnimation: true);
-		UserScrolled?.Invoke();
+		if (moves)
+		{
+			UserScrolled?.Invoke();
+		}
+
 		return true;
 	}
 

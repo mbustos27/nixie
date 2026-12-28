@@ -158,6 +158,25 @@ public static class StripReveal
 	public static bool WheelMoves(int delta, double offset, double scrollable) =>
 		scrollable > 0.5 && (delta > 0 ? offset > 0.5 : delta < 0 && offset < scrollable - 0.5);
 
+	/// <summary>
+	/// 1.23.9 (the review's M1): whether a scroll asked of a row, from <paramref name="from"/> to <paramref name="to"/> (as
+	/// asked: it may be past either end), moves it at all, with <paramref name="scrollable"/> to go from its start to its end.
+	/// Only an input that moves the row is the user's scroll: a wheel notch, an arrow or a drag against the row's end moves
+	/// nothing, and taken for a scroll it ended a pick's wait, so the picked season stayed cut at the strip's edge when the
+	/// mouse left (1.23.8 went by the view's change, and there was none).
+	/// </summary>
+	public static bool ScrollMoves(double from, double to, double scrollable) =>
+		scrollable > 0.5 && double.IsFinite(from) && double.IsFinite(to)
+		&& Math.Abs(Math.Clamp(to, 0, scrollable) - Math.Clamp(from, 0, scrollable)) > 0.5;
+
+	/// <summary>
+	/// 1.23.9 (the review's m2): whether a strip left where it was browsed is tidied now (<see cref="Kept"/>). Not while it
+	/// moves: <paramref name="gliding"/> (a glide of the user's wheel or arrow still runs, or one was just asked) or
+	/// <paramref name="dragging"/> (a drag is under way). Tidying sets the strip's place at once, which stopped the glide
+	/// where it was and made a drag, counted from its start, jump by the room taken away. It is owed until the strip rests.
+	/// </summary>
+	public static bool TidiesNow(bool gliding, bool dragging) => !gliding && !dragging;
+
 	/// <summary>What a strip (or a list) of seasons does at the pass right after one of them was picked.</summary>
 	public enum AfterPick
 	{

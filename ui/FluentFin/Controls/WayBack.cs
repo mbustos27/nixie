@@ -27,6 +27,14 @@ internal sealed class WayBack
 	internal static bool Returns(VirtualKey key) =>
 		key is VirtualKey.Down or VirtualKey.GamepadDPadDown or VirtualKey.GamepadLeftThumbstickDown;
 
+	/// <summary>
+	/// Whether a move of the keyboard gets a way back: only one made beyond the page (<paramref name="beyondPage"/>) that
+	/// landed outside it (<paramref name="leftThePage"/>), and not in the search box (<paramref name="inSearch"/>). The review's
+	/// m1: the box's Down opens and walks its suggestions and recent searches; the keyboard is on the box's inner text box,
+	/// which gets the key before the box does, so a way back set there took Down from them.
+	/// </summary>
+	internal static bool Arms(bool beyondPage, bool leftThePage, bool inSearch) => beyondPage && leftThePage && !inSearch;
+
 	/// <summary>The keyboard went from <paramref name="from"/> to <paramref name="landed"/>: Down there comes back, until it moves on.</summary>
 	public static void Arm(UIElement landed, Control from)
 	{
@@ -40,7 +48,7 @@ internal sealed class WayBack
 		_from = new WeakReference<Control>(from);
 		_key = OnKeyDown;
 		_losing = OnLosingFocus;
-		// (not handled keys: a control that takes Down for itself, the search box's recent searches, keeps it)
+		// (not handled keys: a control that takes Down for itself keeps it; the search box is never armed: Arms)
 		landed.KeyDown += _key;
 		landed.LosingFocus += _losing;
 	}

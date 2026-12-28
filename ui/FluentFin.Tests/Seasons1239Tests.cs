@@ -33,14 +33,27 @@ public sealed class Seasons1239Tests
 	[InlineData(VirtualKey.GamepadRightThumbstickDown, false)]
 	public void OnlyDown_ComesBackFromTheTopBar(VirtualKey key, bool returns) => Assert.Equal(returns, WayBack.Returns(key));
 
+	// the review's m1: the search box keeps its own Down (into its suggestions and recent searches): no way back is set there
+	[Theory]
+	[InlineData(true, true, false, true)]    // Up went on to the top bar and landed on one of its buttons
+	[InlineData(true, true, true, false)]    // it landed in the search box
+	[InlineData(true, false, false, false)]  // it stayed on the page
+	[InlineData(false, true, false, false)]  // a move within the page's search (every other caller)
+	[InlineData(false, true, true, false)]
+	[InlineData(false, false, false, false)]
+	public void AWayBack_IsSetOnlyBeyondThePage_AndNeverInTheSearchBox(bool beyondPage, bool leftThePage, bool inSearch, bool arms) =>
+		Assert.Equal(arms, WayBack.Arms(beyondPage, leftThePage, inSearch));
+
 	[Fact]
 	public void TheWayBack_IsSetOnlyByAMoveBeyondThePage_AndEndsWhenTheKeyboardMovesOn()
 	{
 		var grid = Source("Controls", "CardGrid.cs");
 		var move = grid[grid.IndexOf("internal static bool MoveFocusOut(", StringComparison.Ordinal)..grid.IndexOf("private static Page? PageOf(", StringComparison.Ordinal)];
 		// only a move that left the page (the season list's Up, after the page had nothing above), and only when it landed outside it
-		Assert.Contains("if (beyondPage && from is Control left && FocusManager.GetFocusedElement(from.XamlRoot) is UIElement landed", move);
-		Assert.Contains("&& !ReferenceEquals(landed, from) && !ReferenceEquals(PageOf(landed), PageOf(from)))", move);
+		// (the review's m1: and not in the search box, whose Down is its suggestions'; the rule is WayBack.Arms)
+		Assert.Contains("if (from is Control left && FocusManager.GetFocusedElement(from.XamlRoot) is UIElement landed", move);
+		Assert.Contains("&& WayBack.Arms(beyondPage, !ReferenceEquals(landed, from) && !ReferenceEquals(PageOf(landed), PageOf(from)), FluentFin.Views.TitleBarControl.IsInSearch(landed)))", move);
+		Assert.Equal(1, move.Split("WayBack.Arm(").Length - 1);
 		Assert.Contains("WayBack.Arm(landed, left);", move);
 		// nothing else sets it: no other page, theme or control's Down changes
 		foreach (var file in Directory.EnumerateFiles(Root, "*.cs", SearchOption.AllDirectories))
@@ -97,16 +110,20 @@ public sealed class Seasons1239Tests
 		Assert.Contains("_back.Click += (_, _) => PageByArrow(forward: false);", edge);
 		Assert.Contains("_next.Click += (_, _) => PageByArrow(forward: true);", edge);
 		var arrow = edge[edge.IndexOf("private void PageByArrow(", StringComparison.Ordinal)..edge.IndexOf("private void WheelRow(", StringComparison.Ordinal)];
-		Assert.Contains("UserScrolled?.Invoke();", arrow);
+		// (the review's M1: each only when it moves the row; StripReveal.ScrollMoves, from where the row is going)
+		Assert.Contains("var moves = FluentFin.Core.StripReveal.ScrollMoves(from, RowPaging.Page(from, _scroller.ViewportWidth, _scroller.ExtentWidth, _stride(), forward), _scroller.ScrollableWidth);", arrow);
+		Assert.Contains("Page(forward);\n\t\tif (moves)\n\t\t{\n\t\t\tUserScrolled?.Invoke();", arrow);
 		var wheelRow = edge[edge.IndexOf("private void WheelRow(", StringComparison.Ordinal)..edge.IndexOf("private void Content_PointerWheelChanged(", StringComparison.Ordinal)];
-		Assert.Contains("SmoothScroll.By(_scroller, horizontal: true, pixels);\n\t\t\tUserScrolled?.Invoke();", wheelRow);
+		Assert.Contains("var from = SmoothScroll.Current(_scroller, horizontal: true);\n\t\t\tvar moves = FluentFin.Core.StripReveal.ScrollMoves(from, from + pixels, _scroller.ScrollableWidth);", wheelRow);
+		Assert.Contains("SmoothScroll.By(_scroller, horizontal: true, pixels);\n\t\t\tif (moves)\n\t\t\t{\n\t\t\t\tUserScrolled?.Invoke();", wheelRow);
 		var wheel = edge[edge.IndexOf("private void Content_PointerWheelChanged(", StringComparison.Ordinal)..edge.IndexOf("internal static ScrollViewer? PageScroller(", StringComparison.Ordinal)];
 		// the real wheel goes through the same step the harness's wheel does, and only for a notch that is the row's
 		Assert.Contains("if (RowPaging.TargetOf(properties.IsHorizontalMouseWheel, shift, pageKeeps) == WheelTarget.Row)\n\t\t{\n\t\t\tWheelRow(RowPaging.RowPixels(delta, properties.IsHorizontalMouseWheel));", wheel);
 		Assert.DoesNotContain("UserScrolled", wheel); // a notch that went to the page is no scroll of the row
 		Assert.Contains("internal void HarnessWheel(double pixels) => WheelRow(pixels);", edge);
 		var drag = edge[edge.IndexOf("private bool DragTo(", StringComparison.Ordinal)..edge.IndexOf("internal static void HarnessHover(", StringComparison.Ordinal)];
-		Assert.Contains("_scroller.ChangeView(offset, null, null, disableAnimation: true);\n\t\tUserScrolled?.Invoke();", drag);
+		Assert.Contains("var moves = FluentFin.Core.StripReveal.ScrollMoves(_scroller.HorizontalOffset, offset, _scroller.ScrollableWidth);", drag);
+		Assert.Contains("_scroller.ChangeView(offset, null, null, disableAnimation: true);\n\t\tif (moves)\n\t\t{\n\t\t\tUserScrolled?.Invoke();", drag);
 		Assert.Equal(3, edge.Split("UserScrolled?.Invoke();").Length - 1);
 		// Page itself (a row's keys call it) says nothing
 		var page = edge[edge.IndexOf("public void Page(bool forward)", StringComparison.Ordinal)..edge.IndexOf("internal event Action? UserScrolled;", StringComparison.Ordinal)];
@@ -122,7 +139,7 @@ public sealed class Seasons1239Tests
 		// a season whose pick is taken in after such a scroll: nothing waits, and the strip stays, noted with that season's key
 		var show = strip[strip.IndexOf("void Show(bool always)", StringComparison.Ordinal)..strip.IndexOf("rest = new PointerRest(", StringComparison.Ordinal)];
 		Assert.Contains("if (!rest.Waiting)\n\t\t\t\t{", show);
-		Assert.Contains("browsed = new StripReveal.Browse(key, page.ActualWidth);\n\t\t\t\t\tTidy(scroller);\n\t\t\t\t\treturn;", show);
+		Assert.Contains("browsed = new StripReveal.Browse(key, page.ActualWidth);\n\t\t\t\t\tTidyAtRest();\n\t\t\t\t\treturn;", show);
 		Assert.Contains("row = EdgeScroller.Of(area ?? scroller);", strip);
 		Assert.Contains("row.UserScrolled += scrolled;", strip);
 		Assert.Contains("row.UserScrolled -= scrolled;", strip);
@@ -153,7 +170,11 @@ public sealed class Seasons1239Tests
 		Assert.Contains("return properties.IsHorizontalMouseWheel || held != 0 ? 0 : properties.MouseWheelDelta;", notch);
 		// a press on the seasons' scroll bar
 		var pressed = rest[rest.IndexOf("internal void Pressed(bool touch, DependencyObject? on)", StringComparison.Ordinal)..rest.IndexOf("internal void Wheeled(int delta)", StringComparison.Ordinal)];
-		Assert.Contains("if (OnAScrollBar(on))\n\t\t{\n\t\t\tUserScrolled();\n\t\t}\n\t\telse\n\t\t{\n\t\t\t_scrolledSincePress = false;", pressed);
+		// (the review's M1: once it moves them; a press on the bar that moves nothing is no scroll)
+		Assert.Contains("_onTheBar = OnAScrollBar(on);\n\t\tif (_onTheBar)\n\t\t{\n\t\t\t_barAt = View().Offset;\n\t\t}\n\t\telse\n\t\t{\n\t\t\t_scrolledSincePress = false;", pressed);
+		Assert.DoesNotContain("UserScrolled();", pressed);
+		var changed = rest[rest.IndexOf("private void Scrolled(bool intermediate)", StringComparison.Ordinal)..rest.IndexOf("private DispatcherQueueTimer? NewMoment()", StringComparison.Ordinal)];
+		Assert.Contains("if (_onTheBar && StripReveal.ScrollMoves(_barAt, now.Offset, Math.Max(0, now.Extent - now.Viewport)))\n\t\t{\n\t\t\t_onTheBar = false;\n\t\t\tUserScrolled();", changed);
 		// the user's scroll ends a wait with no settle, and is remembered until the next press on the seasons
 		var browse = rest[rest.IndexOf("public void UserScrolled()", StringComparison.Ordinal)..rest.IndexOf("private bool OnAScrollBar(", StringComparison.Ordinal)];
 		Assert.Contains("_scrolledSincePress = true;\n\t\tif (_held)\n\t\t{\n\t\t\tRelease();\n\t\t\t_browsed?.Invoke();", browse);
@@ -178,7 +199,22 @@ public sealed class Seasons1239Tests
 		var strip = Source("Controls", "CurrentInView.cs");
 		var show = strip[strip.IndexOf("void Show(bool always)", StringComparison.Ordinal)..strip.IndexOf("rest = new PointerRest(", StringComparison.Ordinal)];
 		var stays = show[show.IndexOf("if (StripReveal.StaysBrowsed(browsed, key, page.ActualWidth))", StringComparison.Ordinal)..];
-		Assert.True(stays.IndexOf("Tidy(scroller);", StringComparison.Ordinal) is int tidy and >= 0 && tidy < stays.IndexOf("return;", StringComparison.Ordinal));
+		Assert.True(stays.IndexOf("TidyAtRest();", StringComparison.Ordinal) is int tidy and >= 0 && tidy < stays.IndexOf("return;", StringComparison.Ordinal));
+		// the review's m2: only while the strip rests (no glide of the user's under way or just asked, no drag); else owed until
+		// its last change or the button let go, for as long as it stays browsed, and never past the page's leaving
+		var keep = strip[..strip.IndexOf("void Show(bool always)", StringComparison.Ordinal)];
+		Assert.Contains("if (!StripReveal.TidiesNow((rest?.Moving ?? false) || (row?.Gliding ?? false), row?.Dragging ?? false))\n\t\t\t{\n\t\t\t\ttidyOwed = true;\n\t\t\t\treturn;", keep);
+		Assert.Contains("tidyOwed = false;\n\t\t\tTidy(scroller);", keep);
+		Assert.Contains("tidyOwed = false;\n\t\t\t\tif (browsed is not null)\n\t\t\t\t{\n\t\t\t\t\tTidyAtRest();", keep);
+		Assert.Equal(1, strip.Split("Tidy(scroller);").Length - 1); // nothing tidies past the rule
+		Assert.Contains("if (tidyOwed && !e.IsIntermediate)", strip);
+		Assert.Contains("scroller.ViewChanged += stilled;", strip);
+		Assert.Contains("scroller.ViewChanged -= stilled;", strip);
+		Assert.Contains("scroller.AddHandler(UIElement.PointerReleasedEvent, letGo, true);", strip);
+		Assert.Contains("scroller.RemoveHandler(UIElement.PointerReleasedEvent, letGo);", strip);
+		var edge = Source("Controls", "EdgeScroller.cs");
+		Assert.Contains("internal bool Dragging => _drag.Dragging;", edge);
+		Assert.Contains("internal bool Gliding => Math.Abs(SmoothScroll.Current(_scroller, horizontal: true) - _scroller.HorizontalOffset) > 0.5;", edge);
 		var code = strip[strip.IndexOf("private static void Tidy(", StringComparison.Ordinal)..strip.IndexOf("private static bool HasPointerFocus(", StringComparison.Ordinal)];
 		// the first season's place is read before anything changes, then held: all of the strip shows, only the room that shows stays
 		var place = code.IndexOf("var place = had.Left - scroller.HorizontalOffset;", StringComparison.Ordinal);

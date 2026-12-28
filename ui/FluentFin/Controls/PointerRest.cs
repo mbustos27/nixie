@@ -40,6 +40,11 @@ internal sealed class PointerRest
 	private bool _gliding; // such a glide was under way when the wait began: its tail is no browse (StripReveal.AfterAScroll)
 	private readonly bool _wheel;
 	private bool _scrolledSincePress; // the user scrolled the seasons by their own input since the last press on them (StripReveal.AfterAPick)
+	private bool _onTheBar;           // the last press was on the seasons' scroll bar, and has not moved them yet
+	private double _barAt;            // where the seasons were at that press
+
+	/// <summary>Whether the scroller's last change was not its last: a glide is under way (1.23.9, the review's m2).</summary>
+	public bool Moving => _moving;
 
 	/// <param name="area">What a pointer is over when it is over the seasons.</param>
 	/// <param name="settle">The settle a pick put off: the seasons go to the one shown.</param>
@@ -87,6 +92,7 @@ internal sealed class PointerRest
 			_over = false;
 			_moving = false; // 1.23.9: a glide's last change never comes to a page that left mid-glide: the next pick is not made in it
 			_scrolledSincePress = false;
+			_onTheBar = false;
 			Release();
 		};
 	}
@@ -115,11 +121,13 @@ internal sealed class PointerRest
 	{
 		Over(!touch);
 		_pressed?.Invoke(on);
-		// 1.23.9: a press on the seasons' own scroll bar is the start of the user's scroll; any other press is one a pick may
-		// follow: what the user scrolls from here on is after it (Hold)
-		if (OnAScrollBar(on))
+		// 1.23.9: a press on the seasons' own scroll bar is the start of the user's scroll, once it moves them (the review's
+		// M1: a press on the bar that moves nothing is no scroll; Scrolled); any other press is one a pick may follow: what the
+		// user scrolls from here on is after it (Hold)
+		_onTheBar = OnAScrollBar(on);
+		if (_onTheBar)
 		{
-			UserScrolled();
+			_barAt = View().Offset;
 		}
 		else
 		{
@@ -246,12 +254,20 @@ internal sealed class PointerRest
 	private void Scrolled(bool intermediate)
 	{
 		_moving = intermediate;
+		var now = View();
+		// 1.23.9: the scroll bar was pressed, and the seasons are somewhere else than at that press: the user's scroll, whatever
+		// glide it joins
+		if (_onTheBar && StripReveal.ScrollMoves(_barAt, now.Offset, Math.Max(0, now.Extent - now.Viewport)))
+		{
+			_onTheBar = false;
+			UserScrolled();
+		}
+
 		if (!_held)
 		{
 			return;
 		}
 
-		var now = View();
 		switch (StripReveal.AfterAScroll(_was, now, _expected, _gliding, intermediate))
 		{
 			case StripReveal.Scroll.Browsed:

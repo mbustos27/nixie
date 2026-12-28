@@ -69,6 +69,38 @@ public sealed class Strip1239Tests
 		Assert.Equal(does, StripReveal.AfterAPick(pickedByPointer, pointerOver, scrolledSince));
 	}
 
+	// the review's M1: only an input that moves the row is the user's scroll (a notch, an arrow or a drag against its end is none)
+	[Theory]
+	[InlineData(0, -120, 320, false)]     // the strip at its start, a notch toward the start: nothing moves
+	[InlineData(320, 440, 320, false)]    // at its end, a notch on
+	[InlineData(0, 120, 320, true)]       // from its start, on
+	[InlineData(320, 200, 320, true)]     // from its end, back
+	[InlineData(300, 420, 320, true)]     // 20 px short of its end: those 20 px
+	[InlineData(319.8, 440, 320, false)]  // at its end but for a rounding
+	[InlineData(150, 150, 320, false)]    // a drag's step that asks for where the strip is
+	[InlineData(150, 150.4, 320, false)]
+	[InlineData(-10, -50, 320, false)]    // asked from before the start to further before it
+	[InlineData(0, 120, 0, false)]        // the seasons fit: nothing scrolls
+	[InlineData(0, 120, 0.4, false)]
+	[InlineData(0, double.NaN, 320, false)]
+	[InlineData(double.NaN, 120, 320, false)]
+	[InlineData(0, double.PositiveInfinity, 320, false)]
+	public void OnlyAScrollThatMovesTheRow_IsTheUsersScroll(double from, double to, double scrollable, bool moves)
+	{
+		Assert.Equal(moves, StripReveal.ScrollMoves(from, to, scrollable));
+	}
+
+	// the review's m2: a browsed strip is tidied only while it rests
+	[Theory]
+	[InlineData(false, false, true)]
+	[InlineData(true, false, false)]   // the user's glide still runs: tidying would stop it where it is
+	[InlineData(false, true, false)]   // a drag is under way: its next step would jump by the room taken away
+	[InlineData(true, true, false)]
+	public void ABrowsedStrip_IsTidiedOnlyAtRest(bool gliding, bool dragging, bool now)
+	{
+		Assert.Equal(now, StripReveal.TidiesNow(gliding, dragging));
+	}
+
 	// item 2: a wheel notch over a list that scrolls by itself is the user's scroll when the list can move that way
 	[Theory]
 	[InlineData(-120, 0, 546, true)]      // down from the start

@@ -1231,6 +1231,66 @@ function Of-BackLateTubes {
     $first = Of-SeasonEl $ofSeason
     if ($first) { [void](Invoke-Element $first); Start-Sleep -Milliseconds 2500 }
 }
+# Nixie 1.23.9 (the review's M1): a wheel notch against the seasons' end moves nothing and is no scroll of the user's. The
+# seasons at one of their ends, unsettled (Drive-in: a number cut to another at the strip's edge; Editorial: a line half shown
+# at the list's other edge), a season is clicked, the wheel is rolled toward the end the seasons are at (the hook's kind 20:
+# in Drive-in the row's own wheel step), and the mouse leaves: the seasons settle on the picked one, as after any pick. The
+# first cut read Drive-in's notch as a browse: the wait ended with no settle, and the number stayed cut. (In Drive-in the
+# season clicked is a whole one: the strip's arrow lies over a season cut at the edge the strip goes on at.)
+function Of-WheelAtEndTubes {
+    Of-OpenSeries
+    $vertical = $ofTheme -eq 'Editorial'
+    $what = if ($vertical) { 'the list' } else { 'the strip' }
+    if (-not (Of-SeasonScroller)) {
+        if ($vertical) { throw 'the Seasons list of a 14-season show does not scroll' }
+        if ($ofWide -lt 1400) { Of-Check 'a wheel at the seasons'' end: the 14 seasons scroll at this width (the part needs them to)' $false 'no scroller holds a season' }
+        else { Say "overlap1236 ($ofTag, $($script:ofSize)): the 14 seasons fit here (no wheel to roll)" }
+        return
+    }
+    $ran = 0
+    foreach ($end in 'start', 'end') {
+        $back = Of-SeasonEl $ofSeason
+        if ($back) { [void](Invoke-Element $back); Start-Sleep -Milliseconds 2500 }
+        Of-MouseAway
+        $s = Of-SeasonScroller
+        Of-ScrollerTo $s $(if ($end -eq 'start') { 0 } else { 100 })
+        $s = Of-SeasonScroller; $was = Of-ShownSeason
+        if ($vertical) {
+            # the line the list's other edge cuts, with enough of it showing to click
+            $pick = @(Of-Seasons | Where-Object { -not $_.Off -and $_.N -ne $was -and $_.H -ge 12 -and $_.H -lt (Of-FullSize $_.N $true) - 3 } |
+                    Sort-Object { if ($end -eq 'start') { -$_.Y } else { $_.Y } })[0]
+            $unsettled = { param($n) Of-WholeInList $n }
+        }
+        else {
+            # a number cut to another at the strip's edge there, and the whole season nearest the end the strip is at
+            $pick = if (@(Of-TubesBad $s).Count) { @(Of-Seasons | Where-Object { $_.N -ne $was -and (Of-ShowsWhole $_ $false) } | Sort-Object N)[$(if ($end -eq 'start') { 0 } else { -1 })] } else { $null }
+            $unsettled = { param($n) @(Of-TubesBad (Of-SeasonScroller)) -join '; ' }
+        }
+        if (-not $pick) { Say "overlap1236 ($ofTag, $($script:ofSize)): a wheel at the seasons' ${end}: nothing is cut there (or no season to click)"; continue }
+        $ran++
+        $n = $pick.N; $x = $pick.X + $pick.W / 2; $y = $pick.Y + $pick.H / 2
+        $at0 = Of-ScrollerAt $s
+        $before = @(Of-HookLines).Count
+        Of-Mouse 4 $x $y; Start-Sleep -Milliseconds 500
+        Of-Mouse 1 $x $y; Start-Sleep -Milliseconds 2500
+        $now = Of-ShownSeason
+        $why = & $unsettled $n
+        Of-Check "a wheel at the seasons' ${end}: a click on Season $n picks it, and nothing has settled under the mouse (a season is still cut)" ($now -eq $n -and "$why" -ne '') "the season shown: $now; cut: $(if ("$why") { $why } else { 'nothing' })"
+        Of-Wheel $x $y $(if ($end -eq 'start') { -120 } else { 120 })
+        Start-Sleep -Milliseconds 1500
+        $lines = @(Of-HookSince $before '^wheel' 1)
+        $s = Of-SeasonScroller; $at1 = if ($s) { Of-ScrollerAt $s } else { -1 }
+        $why = & $unsettled $n
+        Of-Check "a wheel at the seasons' ${end}: the notch toward that end moved nothing (the case this part is for; a part not run is no pass)" (@($lines | Where-Object { $_ -match '^wheel' }).Count -eq 1 -and [Math]::Abs($at1 - $at0) -le 0.5 -and "$why" -ne '') ("$what at {0:N1}% before the notch, {1:N1}% after; $($lines -join ' | ')" -f $at0, $at1)
+        Of-MouseAway
+        $why = Of-WholeInList $n
+        $bad = if ($vertical) { '' } else { & $unsettled $n }
+        Of-Check "a wheel at the seasons' ${end}, the mouse gone: the seasons settled on Season $n, picked before the notch (it is whole, and nothing is cut to another number)" ($why -eq '' -and "$bad" -eq '') "Season ${n}: $(if ($why) { $why } else { 'whole' }); cut: $(if ("$bad") { $bad } else { 'nothing' })"
+    }
+    Of-Check 'a wheel at the seasons'' end: the seasons are unsettled at one of their ends (a part not run is no pass)' ($ran -gt 0) "$ran of 2 ends"
+    $back = Of-SeasonEl $ofSeason
+    if ($back) { [void](Invoke-Element $back); Start-Sleep -Milliseconds 2500 }
+}
 
 foreach ($ofS in $ofSizes) {
     $script:ofSize = $ofS
@@ -1887,8 +1947,8 @@ foreach ($ofS in $ofSizes) {
     Of-Part 'seasonglide' {
         if ($env:OF_POINTER -ne '1') { return }
         # (the late part first: the season it clicks must be one whose episodes nothing has asked for yet)
-        if ($ofTheme -eq 'DriveIn') { Of-BackLateTubes; Of-GlideSeasons }
-        elseif ($ofTheme -eq 'Editorial') { Of-GlideSeasons }
+        if ($ofTheme -eq 'DriveIn') { Of-BackLateTubes; Of-GlideSeasons; Of-WheelAtEndTubes }
+        elseif ($ofTheme -eq 'Editorial') { Of-GlideSeasons; Of-WheelAtEndTubes }
     }
 
     Of-Part 'letters' {

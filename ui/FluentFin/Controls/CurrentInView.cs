@@ -45,6 +45,35 @@ internal static class CurrentInView
 		// The picked season's episodes can arrive after that: the summary beside the strip is other words, the strip gets another
 		// width, and that pass (always) found nothing waiting and pulled the browsed strip back to the picked season under the mouse.
 		StripReveal.Browse? browsed = null;
+		EdgeScroller? row = null; // the strip's row (its arrows, wheel and drag), while the page is shown
+		// 1.23.9 (the review's m2): a browsed strip is tidied only while it rests (StripReveal.TidiesNow): a pass that came while
+		// the user's glide still ran, or mid-drag, set the strip's place at once, which stopped the glide and made the drag
+		// jump. Owed until the strip rests (its last change, a button let go), for as long as it stays browsed.
+		var tidyOwed = false;
+
+		void TidyAtRest()
+		{
+			if (!StripReveal.TidiesNow((rest?.Moving ?? false) || (row?.Gliding ?? false), row?.Dragging ?? false))
+			{
+				tidyOwed = true;
+				return;
+			}
+
+			tidyOwed = false;
+			Tidy(scroller);
+		}
+
+		void TidyOwed()
+		{
+			if (tidyOwed)
+			{
+				tidyOwed = false;
+				if (browsed is not null)
+				{
+					TidyAtRest();
+				}
+			}
+		}
 
 		void Show(bool always)
 		{
@@ -77,7 +106,7 @@ internal static class CurrentInView
 			{
 				// browsed, and neither the season nor the window is another: left where the user put it. 1.23.9: but tidied for the
 				// width it has now (the room at its ends and what it shows less of itself were an earlier resting place's)
-				Tidy(scroller);
+				TidyAtRest();
 				return;
 			}
 
@@ -100,7 +129,7 @@ internal static class CurrentInView
 					// and the strip stays where they took it, noted with this season's key
 					pressedAt = null;
 					browsed = new StripReveal.Browse(key, page.ActualWidth);
-					Tidy(scroller);
+					TidyAtRest();
 					return;
 				}
 
@@ -153,7 +182,6 @@ internal static class CurrentInView
 		// loaded: no pick waited any more, nothing was noted, and the strip's new width when they came took it back to the
 		// picked season. And a pick that does wait is over at once, whatever glide the scroll joins (PointerRest took a wheel
 		// that went on without a pause after the click for the glide the click was made in); one not taken in yet will not wait.
-		EdgeScroller? row = null;
 		Action scrolled = () =>
 		{
 			rest.UserScrolled(); // no settle to come: the seasons stay where the user takes them
@@ -177,12 +205,33 @@ internal static class CurrentInView
 				Later(always: true);
 			}
 		};
+		// the review's m2: the strip came to rest (a glide's last change, the mouse's button let go after a drag): what was owed
+		// to it then, once this event is over
+		void AtRest() => page.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, TidyOwed);
+		EventHandler<ScrollViewerViewChangedEventArgs> stilled = (_, e) =>
+		{
+			if (tidyOwed && !e.IsIntermediate)
+			{
+				AtRest();
+			}
+		};
+		var letGo = new PointerEventHandler((_, _) =>
+		{
+			if (tidyOwed)
+			{
+				AtRest();
+			}
+		});
+
 		// only while the page is shown (SeasonPillFocus's rule: Back hands the kept view model to a new page)
 		Services.WhileLoaded.Hold(page,
 			() =>
 			{
 				viewModel.PropertyChanged += changed;
 				scroller.SizeChanged += resized;
+				scroller.ViewChanged += stilled;
+				scroller.AddHandler(UIElement.PointerReleasedEvent, letGo, true);
+				scroller.AddHandler(UIElement.PointerCaptureLostEvent, letGo, true);
 				scroller.AddHandler(UIElement.KeyDownEvent, keyed, true);
 				row = EdgeScroller.Of(area ?? scroller);
 				if (row is not null)
@@ -196,6 +245,10 @@ internal static class CurrentInView
 			{
 				viewModel.PropertyChanged -= changed;
 				scroller.SizeChanged -= resized;
+				scroller.ViewChanged -= stilled;
+				scroller.RemoveHandler(UIElement.PointerReleasedEvent, letGo);
+				scroller.RemoveHandler(UIElement.PointerCaptureLostEvent, letGo);
+				tidyOwed = false;
 				scroller.RemoveHandler(UIElement.KeyDownEvent, keyed);
 				if (row is not null)
 				{
