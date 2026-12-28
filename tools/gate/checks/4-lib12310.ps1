@@ -25,7 +25,9 @@ $lbSize = if ($env:FAKESERVER_BIG_SHOWS) { [int]$env:FAKESERVER_BIG_SHOWS } else
 $lbPageMs = if ($env:LB_PAGE_MS) { [int]$env:LB_PAGE_MS } else { 2000 }
 $lbShort = 15    # a pause the reader waits out
 $lbLong = 125    # one it doesn't (LibraryPageReader.PauseMost is 120 s)
-$lbPages = '^/api/v2/catalog\?library_id=[^&]+&type=series&sort'
+# the library page's own reads (by title): the index's reads of the same library are newest first, and are left alone (a refused index
+# read is a failure of its own, which the run's end counts)
+$lbPages = '^/api/v2/catalog\?library_id=[^&]+&type=series&sort=title&'
 
 function Lb-Check([string]$What, [bool]$Ok, [string]$Detail = '') { Check ('{0} [{1}]: {2}' -f $lbId, $lbTheme, $What) $Ok $Detail }
 function Lb-Texts { @(S111-Texts) }
@@ -40,6 +42,17 @@ function Lb-Say($r) { if ($r) { '{0},{1} {2}x{3}' -f [int]$r.X, [int]$r.Y, [int]
 function Lb-PageReads($Mark) { @(Get-Requests $Mark | Where-Object { "$($_.path)$(if ($_.query) { '?' + $_.query })" -match 'catalog' -and "$($_.query)" -match 'type=series' }) }
 function Lb-Rules($Value) { [void](Invoke-Server '/__harness/latency' 'POST' @{ rules = @(, @($lbPages, $Value)) }) }
 function Lb-Burst([int]$Seconds) { [void](S111-Modes @{ native_burst = @{ count = 1; retry_after = $Seconds; match = '^/catalog' } }) }
+# the catalog requests that came during the pause Silo asked for after $Mark: after its 429 and before its Retry-After was over. One
+# that arrived within a second of the 429 was on its way when the 429 was answered (the library's pages and the index's are read side
+# by side; a request sent can't be taken back) and is not counted. -1 when no 429 was sent.
+# (The log's "t" is when the fake answered, after the rule's delay: a request arrived at t - ms. The 429 is found by its time, not by the
+# mark's arrival number: the request it answers may have arrived, and waited its delay, before the mark.)
+function Lb-Early($Mark, [int]$Seconds) {
+    $all = @(Get-Requests 0 | Where-Object { "$($_.path)" -match '^/api/v2/catalog' -and $_.t -ge $Mark.T })
+    $asked = @($all | Where-Object { $_.route -eq 'native-burst' }) | Select-Object -First 1
+    if (-not $asked) { return -1 }
+    @($all | Where-Object { $came = $_.t - $_.ms / 1000.0; $came -gt $asked.t + 1 -and $came -lt $asked.t + $Seconds }).Count
+}
 
 if ($lbSize -lt 2000) { Lb-Check 'the library''s size is set (FAKESERVER_BIG_SHOWS, at least 2,000)' $false "it is '$lbSize'"; return }
 Start-Sleep -Seconds 3   # (Home's own work settles)
@@ -68,6 +81,7 @@ if (-not $lbUp) { return }
 
 # ---- 3. a pause the reader waits out ----------------------------------------------------------------------------------------
 $lbBefore = (S111-Native).burst
+$lbMark = Get-Mark
 Lb-Burst $lbShort
 $lbSaidStopped = $false; $lbOffered = $false
 $lbUntil = [DateTime]::UtcNow.AddSeconds($lbShort + 12)
@@ -78,13 +92,14 @@ while ([DateTime]::UtcNow -lt $lbUntil) {
 }
 $lbB = (S111-Native).burst
 $lbSent = [int]$lbB.sent - [int]$lbBefore.sent
-$lbEarly = [int]$lbB.early - [int]$lbBefore.early
+$lbEarly = Lb-Early $lbMark $lbShort
 Lb-Check "a pause of $lbShort s Silo asks for part way (a 429): the page never says the rest didn't load, and offers no Load the rest" ($lbSent -eq 1 -and -not $lbSaidStopped -and -not $lbOffered -and @(Lb-Loading).Count -ge 1) "429s sent: $lbSent; said stopped: $lbSaidStopped; offered: $lbOffered; the count: $((Lb-Counts) -join ' | ')"
 Lb-Check 'and no catalog request came before the pause was over' ($lbEarly -eq 0) "early: $lbEarly"
 
 # ---- 4. a pause longer than the reader waits: stopped, said so, with Load the rest --------------------------------------------
 function Lb-Stop([string]$Tag) {
     $before = (S111-Native).burst
+    $mark = Get-Mark
     Lb-Burst $lbLong
     $at = Get-Epoch
     $button = Wait-Until { Lb-Button } -Seconds 90 -PollMs 300
@@ -97,7 +112,7 @@ function Lb-Stop([string]$Tag) {
     Lb-Check "$Tag Load the rest is whole in the window, beside Sort and never over it" $whole "Load the rest $(Lb-Say $b); Sort $(Lb-Say $s); the window $($w.L),$($w.T) to $($w.R),$($w.B)"
     $name = if ($button) { try { "$($button.Current.Name)" } catch { '' } } else { '' }
     Lb-Check "$Tag Narrator's name for it is 'Load the rest'" ($name -eq 'Load the rest') "'$name'"
-    [pscustomobject]@{ Button = $button; At = $at; Sent = ([int](S111-Native).burst.sent - [int]$before.sent); Early = [int]$before.early }
+    [pscustomobject]@{ Button = $button; At = $at; Sent = ([int](S111-Native).burst.sent - [int]$before.sent); Mark = $mark }
 }
 $lbStop = Lb-Stop 'first:'
 Shot "$lbId-stopped"
@@ -115,7 +130,7 @@ Lb-Check 'and the keyboard is on Sort, not on nothing' ($lbFocus -match ', Sort'
 # the rest of Silo's pause is waited out (it is under two minutes by now), then the read goes on by itself
 $lbWait = [Math]::Max(1, $lbLong + 6 - ((Get-Epoch) - $lbStop.At))
 Start-Sleep -Seconds $lbWait
-$lbEarly = [int](S111-Native).burst.early - $lbStop.Early
+$lbEarly = Lb-Early $lbStop.Mark $lbLong
 $lbOn = Wait-Until { if (@(Lb-Loading).Count -and -not @(Lb-Stopped).Count) { $true } } -Seconds 20 -PollMs 300
 Lb-Check 'no catalog request came before Silo''s pause was over, and the read went on after it' ($lbEarly -eq 0 -and [bool]$lbOn -and -not (Lb-Button)) "early: $lbEarly; the count: $((Lb-Counts) -join ' | ')"
 
@@ -124,11 +139,12 @@ $lbStop = Lb-Stop 'second:'
 if (-not $lbStop.Button) { return }
 G2-Click $lbStop.Button
 $lbGone = Wait-Until { if (-not (Lb-Button)) { $true } } -Seconds 15 -PollMs 200
+Start-Sleep -Milliseconds 600
 Lb-Check 'Load the rest by the mouse: the button goes and the count says "Loading..." again' ([bool]$lbGone -and @(Lb-Loading).Count -ge 1 -and -not @(Lb-Stopped).Count) "gone: $([bool]$lbGone); the count: $((Lb-Counts) -join ' | ')"
 Lb-Rules 0   # the pages as fast as the fake answers from here: only the pause is waited
 $lbAllIn = "{0:N0} shows" -f $lbSize
 $lbDone = Wait-Until { if (@(Lb-Texts | Where-Object { $_ -match ('^' + [regex]::Escape($lbAllIn) + '\b') }).Count) { $true } } -Seconds ($lbLong + 150) -PollMs 1000
-$lbEarly = [int](S111-Native).burst.early - $lbStop.Early
+$lbEarly = Lb-Early $lbStop.Mark $lbLong
 Lb-Check "every show comes: the count says '$lbAllIn', with no 'didn't load' and no Load the rest" ([bool]$lbDone -and -not @(Lb-Stopped).Count -and -not (Lb-Button)) "the count: $((Lb-Counts) -join ' | ')"
 Lb-Check 'and again no catalog request came before Silo''s pause was over' ($lbEarly -eq 0) "early: $lbEarly"
 Shot "$lbId-all-in"

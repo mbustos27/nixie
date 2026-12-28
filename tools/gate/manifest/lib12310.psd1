@@ -11,6 +11,6 @@
         Kind = 'then'; Before = 'tools\ui-harness\offscreen\before-110-silo-native.ps1'; Then = 'tools\gate\checks\4-lib12310.ps1'; Steps = 'wait:1'; SignIn = 'quickconnect'; Settings = @()
         Env = @{ NIXIE_FAKE_PROFILE = 'silo-native'; FAKESERVER_BIG_SHOWS = '40000' }
         Themes = @('Classic', 'Editorial'); Sizes = 'none'; Dev = $true; Minutes = 15
-        Fails173 = 'on 1.23.9 (12e6f019): the refused library says "Check this PC''s connection"; the 15 s pause stops the read 3 s after the 429 ("the rest didn''t load"); there is no "Load the rest" button; Sort''s menu offers Date played and Play count'
+        Fails173 = 'not revert-run on an older build as a whole (Libraries12310Tests is the revert check: 21 of its 25 fail with the fixes off). By the code of 1.23.9 (12e6f019): the refused library says "Check this PC''s connection"; the 15 s pause stops the read 3 s after the 429 ("the rest didn''t load"); there is no "Load the rest" button; Sort''s menu offers Date played and Play count'
     }
 ) }
