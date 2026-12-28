@@ -21,6 +21,12 @@
 #           scroller's own scroll, as the wheel and a drag do it; in Drive-in the strip's arrow too) stay where they were browsed
 #           to when the mouse leaves. seasonmouse also checks the mouse between two tubes, and a part of it that finds nothing
 #           to click fails; seasonmiddle checks that a trim is not left behind with the keyboard on another season.
+#   seasonkept, seasonglide  Nixie 1.23.9 (OF_POINTER=1). seasonglide: a season clicked while the seasons still glide from the
+#           wheel (the hook's kind 20) is whole once the mouse has left; with the wheel going on right after the click the seasons
+#           stay where it took them; Drive-in: a strip dragged with no pick waiting stays there when the picked season's late
+#           episodes come. seasonkept (Drive-in): a strip left where it was browsed has no room of an earlier resting place left
+#           at its ends once the late episodes gave it another width. seasonpad also judges that one Down key on the top bar
+#           comes back to the season line the Up key left from (Editorial at 1920).
 #   letters DI-3: # and A to Z are all on screen at 1100 wide.
 #   seeall  ALL-1: See all opens with the keyboard on its first card (opened by the keyboard and by Invoke), and Back goes Home.
 # Fake server only:
@@ -894,11 +900,101 @@ function Of-BrowseLines {
 # strip's width for certain, and browses to the middle of the strip, where a new width moves nothing by itself.
 # (a season's episodes are asked as /Items?ParentId=<season>, not recursive; the server reads the JSON's \\? as \?)
 $ofLateRule = '^/Items\\?.*ParentId='
-function Of-Late([bool]$On) {
+function Of-Late([bool]$On, [int]$Ms = 4000) {
     # (built in place: an array of one rule assigned from an if statement is unrolled to the rule's two strings)
-    $body = if ($On) { '{"rules":[["' + $ofLateRule + '",4000]]}' } else { '{"rules":[]}' }
+    $body = if ($On) { '{"rules":[["' + $ofLateRule + '",' + $Ms + ']]}' } else { '{"rules":[]}' }
     $answer = Invoke-WebRequest -Uri "$($script:serverUrl)/__harness/latency" -Method POST -Body $body -ContentType 'application/json' -UseBasicParsing -TimeoutSec 10
     Say "overlap1236: the server's latency rules: $(($answer.Content | ConvertFrom-Json).rules | ConvertTo-Json -Compress)"
+}
+# Nixie 1.23.9: every season in the tree, shown or scrolled out of view (Of-Seasons leaves out those with no box): its number and
+# whether it says it is the season shown (Drive-in's tube by its name, Editorial's line by its selection)
+function Of-AllSeasons {
+    foreach ($type in 'TabItem', 'ListItem', 'Button') {
+        $ct = [System.Windows.Automation.ControlType]::$type
+        $hits = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $ct))) |
+                ForEach-Object {
+                    if ("$($_.Cached.Name)" -match '^Season (\d+)(,|$)') {
+                        $n = [int]$Matches[1]; $shown = $false
+                        try {
+                            if ("$($_.Current.Name)" -match '^Season \d+, current season') { $shown = $true }
+                            else { $p = $null; if ($_.TryGetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern, [ref]$p) -and $p.Current.IsSelected) { $shown = $true } }
+                        } catch { }
+                        [pscustomobject]@{ N = $n; Shown = $shown }
+                    }
+                })
+        if ($hits.Count) { return $hits }
+    }
+    @()
+}
+# the number of the season shown, also when its tube or line is scrolled out of view (Of-CurrentSeason reads only what shows); 0: none
+function Of-ShownSeason { $it = @(Of-AllSeasons | Where-Object { $_.Shown })[0]; if ($it) { [int]$it.N } else { 0 } }
+# Nixie 1.23.9 (item 3): Drive-in's seasons dragged to one end, with the mouse over them: the season at that end is whole and the
+# strip ends right at it (no room of an earlier resting place, nothing held back at its far end).
+function Of-EndOfTubes([string]$Page, [bool]$Start) {
+    $s = Of-SeasonScroller
+    if (-not $s) { Of-Check "${Page}: the seasons still scroll (a part not run is no pass)" $false 'no scroller holds a season'; return }
+    Of-Mouse 4 ($s.X + $s.W / 2) ($s.Y + $s.H / 2); Start-Sleep -Milliseconds 300
+    foreach ($n in 1..3) { Of-DragTubes $Start }
+    $s = Of-SeasonScroller
+    $ends = @(Of-AllSeasons | ForEach-Object { $_.N } | Sort-Object)
+    $want = if ($Start) { $ends[0] } else { $ends[-1] }
+    $it = @(Of-Seasons | Where-Object { $_.N -eq $want })[0]
+    $gap = if (-not ($s -and $it) -or $it.Off) { -1 } elseif ($Start) { $it.X - $s.X } else { ($s.X + $s.W) - ($it.X + $it.W) }
+    $whole = $it -and (Of-ShowsWhole $it $false)
+    $end = if ($Start) { 'start' } else { 'end' }
+    Of-Check "${Page}: Season $want is whole at the strip's $end, with no room left between them (8 px at most)" ($s -and $whole -and $gap -ge -1 -and $gap -le 8) ("the strip at {0:N1}%; Season $want {1}; {2:N0} px between it and the strip's $end" -f $(if ($s) { Of-ScrollerAt $s } else { -1 }), $(if ($whole) { 'is whole' } else { 'is cut or not shown' }), $gap)
+}
+# Nixie 1.23.9 (item 3): a strip left where it was browsed is still tidied for its new width. At some window widths Season 1 rests with room
+# before it (1.23.7: the strip's far edge would cut a number). The last season, whose episodes come 4 s late, is clicked at the
+# strip's end and the strip is dragged back to its middle; when the episodes come the strip is wider and stays where it was
+# browsed to (1.23.8). 1.23.8 kept the room before Season 1 too: dragged back to its start, the strip began with that much of
+# nothing. Run before any other part clicks a season (the last one's episodes must not be kept yet).
+function Of-KeptRoomTubes {
+    try {
+        Of-OpenSeries
+        $one = Of-SeasonEl 1
+        if ($one) { [void](Invoke-Element $one); Start-Sleep -Milliseconds 3500 }
+        # the first window width where Season 1 rests with room before it (it depends on the words beside the strip)
+        $lead = -1; $seen = @()
+        foreach ($w in 1180, 1240, 1280, 1320, 1366, 1420, 1480, 1536, 1600) {
+            $got = Set-GateSize "${w}x900"; Start-Sleep -Milliseconds 1500
+            $s = Of-SeasonScroller; $first = @(Of-Seasons | Where-Object { $_.N -eq 1 })[0]
+            $lead = if ($s -and $first) { $first.X - $s.X } else { -1 }
+            $seen += ("{0}: {1:N0}" -f $w, $lead)
+            if ($lead -gt 12) { break }
+        }
+        $s = Of-SeasonScroller
+        Of-Check 'a browsed strip tidied: Season 1 rests with room before it at some window width from 1180 to 1600 px (the case this part is for; a part not run is no pass)' ($s -and (Of-ShownSeason) -eq 1 -and $lead -gt 12) ("the season shown: $(Of-ShownSeason); px before Season 1 by width: $($seen -join ', ')")
+        if (-not $s -or $lead -le 12) { return }
+        Of-ScrollerTo $s 100
+        $pick = @(Of-Seasons | Where-Object { Of-ShowsWhole $_ $false } | Sort-Object N)[-1]
+        if (-not $pick) { Of-Check 'a browsed strip tidied: a whole season at the strip''s end to click (a part not run is no pass)' $false 'none'; return }
+        $n = $pick.N; $x = $pick.X + $pick.W / 2; $y = $pick.Y + $pick.H / 2
+        try {
+            Of-Late $true
+            Of-Mouse 4 $x $y; Start-Sleep -Milliseconds 400
+            Of-Mouse 1 $x $y; Start-Sleep -Milliseconds 700
+            Of-DragTubes $true 260
+            $now = Of-ShownSeason
+            $s = Of-SeasonScroller; $w1 = if ($s) { $s.W } else { -1 }; $at1 = if ($s) { Of-ScrollerAt $s } else { -1 }
+            $mark = @(Of-Seasons | Where-Object { Of-ShowsWhole $_ $false } | Sort-Object { [Math]::Abs(($_.X + $_.W / 2) - ($s.X + $s.W / 2)) })[0]
+            $one = @(Of-Seasons | Where-Object { $_.N -eq 1 })[0]
+            Of-Check "a browsed strip tidied: a click on Season $n, then a drag back at once: the strip is browsed away from both its ends before the episodes come" ($now -eq $n -and $s -and $mark -and $at1 -gt 10 -and $at1 -lt 90) ("the season shown: $now; the strip at {0:N1}%, {1:N0} px wide" -f $at1, $w1)
+            Start-Sleep -Milliseconds 6500
+            $s = Of-SeasonScroller; $w2 = if ($s) { $s.W } else { -1 }
+            $then = if ($mark) { @(Of-Seasons | Where-Object { $_.N -eq $mark.N })[0] } else { $null }
+            Of-Check 'a browsed strip tidied: the answer came after the browse and gave the strip another width (the case this part is for; a part not run is no pass)' ($w1 -gt 0 -and $w2 -gt 0 -and [Math]::Abs($w2 - $w1) -gt 2) ("the strip {0:N0} px wide browsed, {1:N0} px once the episodes came" -f $w1, $w2)
+            Of-Check 'a browsed strip tidied: no season moved when the episodes came (the strip stays where it was browsed to)' ($mark -and $then -and [Math]::Abs($then.X - $mark.X) -le 1.5) ("Season {0} at x {1:N0} browsed, {2:N0} once the episodes came" -f $(if ($mark) { $mark.N } else { 0 }), $(if ($mark) { $mark.X } else { -1 }), $(if ($then) { $then.X } else { -1 }))
+            Of-EndOfTubes 'a browsed strip tidied, dragged back to its start' $true
+            Of-EndOfTubes 'a browsed strip tidied, dragged on to its end' $false
+        }
+        finally { try { Of-Late $false } catch { } }
+        Start-Sleep -Milliseconds 4500
+        Of-MouseAway
+        $back = Of-SeasonEl $ofSeason
+        if ($back) { [void](Invoke-Element $back); Start-Sleep -Milliseconds 2500 }
+    }
+    finally { [void](Set-GateSize $script:ofSize); Start-Sleep -Milliseconds 1500 }
 }
 function Of-BrowseLateTubes {
     Of-OpenSeries
@@ -964,6 +1060,171 @@ function Of-BrowseLateLines {
         Of-MouseAway
         $s = Of-SeasonScroller; $at3 = if ($s) { Of-ScrollerAt $s } else { -1 }
         Of-Check 'late episodes: and it stays there when the mouse has left' ($s -and [Math]::Abs($at3 - $at1) -le 0.5) ("the list at {0:N1}% browsed, {1:N1}% once the mouse has left" -f $at1, $at3)
+    }
+    finally { try { Of-Late $false } catch { } }
+    Start-Sleep -Milliseconds 4500
+    $first = Of-SeasonEl $ofSeason
+    if ($first) { [void](Invoke-Element $first); Start-Sleep -Milliseconds 2500 }
+}
+
+# ---- Nixie 1.23.9: a pick made while the seasons glide, a scroll that joins the glide, a browse with no pick waiting ------------
+# The dev build's pointer hook, kind 20: the wheel over a point. What it drives, plainly: in Drive-in the row's own wheel step
+# (the code a wheel notch over the strip runs once it has decided the notch is the row's); in Editorial an animated ChangeView
+# on the list's scroll viewer (the list's wheel is the scroll viewer's own: no wheel event can be posted off-screen) and the
+# seasons' own wheel entry point. Each wheel logs whether the view was still gliding, and each change that ends a move is
+# logged, so a step proves from the app's log that its click or its second wheel came while the first glide still ran.
+function Of-Wheel([double]$X, [double]$Y, [int]$Pixels) { [void][G4Win]::Pointer($script:hwnd, 20, [int]$X, [int]$Y, $Pixels) }
+# the hook's lines in the app's log, in order: 'Click at ...', 'wheel N: the view at X, gliding|at rest', 'the view came to rest at X (...)'
+function Of-HookLines {
+    @(Get-ChildItem (Join-Path $DataDir 'Logs') -Filter 'log*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | ForEach-Object {
+            Get-Content -LiteralPath $_.FullName -Encoding utf8 -ErrorAction SilentlyContinue } |
+            Where-Object { $_ -match '\[harness\] ("?Click"? at|wheel -?\d+:|the view came to rest)' } |
+            ForEach-Object { ($_ -replace ' \{[\w.-]+ t\d+\}$', '') -replace '^.*?\[harness\] ', '' })
+}
+# the hook's lines written since there were $Before of them, once $Want of them match $Like (6 s at most)
+function Of-HookSince([int]$Before, [string]$Like, [int]$Want = 1) {
+    $script:ofHook = @(); $script:ofHookN = -1
+    # (read until two reads in a row give the same lines: the log is written a little after the fact)
+    [void](Wait-Until {
+            $now = @(Of-HookLines | Select-Object -Skip $Before)
+            $steady = $now.Count -eq $script:ofHookN
+            $script:ofHookN = $now.Count; $script:ofHook = $now
+            $steady -and @($now | Where-Object { $_ -match $Like }).Count -ge $Want
+        } -Seconds 8 -PollMs 500)
+    $script:ofHook
+}
+# whether, in the hook's lines, the click came before the view first came to rest after a glide (the pick was made mid-glide)
+function Of-ClickMidGlide($Lines) {
+    $click = -1; $rest = -1
+    for ($i = 0; $i -lt $Lines.Count; $i++) {
+        if ($click -lt 0 -and $Lines[$i] -match '^"?Click"? at') { $click = $i }
+        if ($rest -lt 0 -and $Lines[$i] -match '^the view came to rest') { $rest = $i }
+    }
+    $click -ge 0 -and ($rest -lt 0 -or $click -lt $rest)
+}
+# One turn: the seasons at their start, the mouse over a season there, the wheel (a glide begins), a click 50 ms later (a season
+# is picked mid-glide), and for $Again the wheel twice more, 150 ms and 400 ms after the click (the user scrolls on without a
+# pause: the second of them comes once the pick has been taken in, whatever the machine's load).
+# Returns what was seen: the season picked, the hook's lines, where the seasons were once everything had stopped.
+function Of-GlidePick([int]$First, [int]$Again) {
+    $vertical = $ofTheme -eq 'Editorial'
+    $s = Of-SeasonScroller
+    Of-ScrollerTo $s 0
+    $was = Of-ShownSeason
+    # the second season showing whole, not the current one: the glide brings a later one under the mouse
+    $at = @(Of-Seasons | Where-Object { -not $_.Off -and $_.N -ne $was -and (Of-ShowsWhole $_ $vertical) } | Sort-Object N)[1]
+    if (-not $at) { return $null }
+    $x = $at.X + $at.W / 2; $y = $at.Y + $at.H / 2
+    $before = @(Of-HookLines).Count
+    Of-Mouse 4 $x $y; Start-Sleep -Milliseconds 500
+    Of-Wheel $x $y $First
+    Start-Sleep -Milliseconds 50
+    Of-Mouse 1 $x $y
+    if ($Again) { Start-Sleep -Milliseconds 150; Of-Wheel $x $y $Again; Start-Sleep -Milliseconds 250; Of-Wheel $x $y $Again }
+    Start-Sleep -Milliseconds 3200
+    $lines = @(Of-HookSince $before 'the view came to rest' 1)
+    $s = Of-SeasonScroller
+    [pscustomobject]@{ Was = $was; Picked = (Of-ShownSeason); Lines = $lines; S = $s; At = $(if ($s) { Of-ScrollerAt $s } else { -1 }); X = $x; Y = $y
+        Mid = (Of-ClickMidGlide $lines) }
+}
+function Of-GlideSeasons {
+    Of-OpenSeries
+    $vertical = $ofTheme -eq 'Editorial'
+    $what = if ($vertical) { 'the list' } else { 'the strip' }
+    if (-not (Of-SeasonScroller)) {
+        if ($vertical) { throw 'the Seasons list of a 14-season show does not scroll' }
+        if ($ofWide -lt 1400) { Of-Check 'a pick mid-glide: the 14 seasons scroll at this width (the part needs them to)' $false 'no scroller holds a season' }
+        else { Say "overlap1236 ($ofTag, $($script:ofSize)): the 14 seasons fit here (nothing glides)" }
+        return
+    }
+    # item 1: a season clicked while the seasons still glide from the wheel: once the mouse has left, it is whole among them
+    $g = Of-GlidePick 400 0
+    if (-not $g) { Of-Check 'a pick mid-glide: two seasons show whole at the seasons'' start to put the mouse on (a part not run is no pass)' $false 'none'; return }
+    Say "overlap1236 ($ofTag, $($script:ofSize)): a pick mid-glide: $($g.Lines -join ' | ')"
+    Of-Check 'a pick mid-glide: the click came while the seasons still glided, and picked a season (the case this part is for; a part not run is no pass)' ($g.Mid -and $g.Picked -gt 0 -and $g.Picked -ne $g.Was) ("the season shown: $($g.Picked) (it was $($g.Was)); $what at {0:N1}%" -f $g.At)
+    Of-MouseAway
+    $why = Of-WholeInList $g.Picked
+    Of-Check "a pick mid-glide, the mouse gone: Season $($g.Picked), picked with it, is whole among the seasons" ($why -eq '') $why
+    if (-not $vertical) { Of-TubesCut 'series, a season picked mid-glide, the mouse gone' }
+    # item 2: the same, and the wheel again right after the click, before the first glide has stopped: that is the user's own
+    # scroll, and the seasons stay where it took them when the mouse leaves
+    $back = Of-SeasonEl $ofSeason
+    if ($back) { [void](Invoke-Element $back); Start-Sleep -Milliseconds 2500 }
+    $g = Of-GlidePick 250 700
+    if (-not $g) { Of-Check 'a scroll that joins a glide: two seasons show whole at the seasons'' start to put the mouse on (a part not run is no pass)' $false 'none'; return }
+    Say "overlap1236 ($ofTag, $($script:ofSize)): a scroll that joins a glide: $($g.Lines -join ' | ')"
+    # (Drive-in's strip is put back where it was at the press when the pick is taken in, which stops the glide there: its later
+    # wheels find the strip at rest by design; Editorial's list glides on, and a wheel must find it gliding)
+    $wheels = @($g.Lines | Where-Object { $_ -match '^wheel' })
+    $joined = [bool](@($wheels | Select-Object -Skip 1 | Where-Object { $_ -match 'gliding' }).Count)
+    Of-Check 'a scroll that joins a glide: the click came mid-glide and picked a season, and the wheel went on after it (the case this part is for; a part not run is no pass)' ($g.Mid -and $g.Picked -gt 0 -and $g.Picked -ne $g.Was -and $wheels.Count -ge 3 -and ($joined -or -not $vertical)) ("the season shown: $($g.Picked) (it was $($g.Was)); a wheel after the click found the view {0}" -f $(if ($joined) { 'gliding' } else { 'at rest' }))
+    $out = if ($vertical) { (Of-WholeInList $g.Picked) -ne '' } else { -not (Of-InStrip $g.Picked) }
+    Of-Check "a scroll that joins a glide: $what went on with the wheel, and the clicked Season $($g.Picked) is out of view there" ($g.At -gt 50 -and $out) ("$what at {0:N1}%" -f $g.At)
+    Of-MouseAway
+    Start-Sleep -Milliseconds 1200
+    $s = Of-SeasonScroller; $at2 = if ($s) { Of-ScrollerAt $s } else { -1 }
+    Of-Check "a scroll that joins a glide, the mouse gone: the seasons stay where the wheel took them" ($s -and [Math]::Abs($at2 - $g.At) -le 0.5) ("$what at {0:N1}% scrolled, {1:N1}% once the mouse has left" -f $g.At, $at2)
+    $back = Of-SeasonEl $ofSeason
+    if ($back) { [void](Invoke-Element $back); Start-Sleep -Milliseconds 2500 }
+}
+# Nixie 1.23.9 (item 4, 1.23.8's known issue): a season is picked, the mouse leaves the seasons (the strip settles: no pick
+# waits any more), comes back and drags them, all while the season's episodes still load. When they come the strip has
+# another width; 1.23.8 took it back to the picked season. The drag is the row's own drag code (the hook's kind 3).
+function Of-BackLateTubes {
+    Of-OpenSeries
+    if (-not (Of-SeasonScroller)) {
+        if ($ofWide -lt 1400) { Of-Check 'back and browse: the 14 seasons scroll at this width (the part needs them to)' $false 'no scroller holds a season' }
+        else { Say "overlap1236 ($ofTag, $($script:ofSize)): the 14 seasons fit here (nothing to browse)" }
+        return
+    }
+    $last = @(Of-Seasons | ForEach-Object { $_.N } | Sort-Object)[-1]
+    $el = Of-SeasonEl $last
+    if ($el) { [void](Invoke-Element $el); Start-Sleep -Milliseconds 3500 }
+    Of-ScrollerTo (Of-SeasonScroller) 0
+    # a season nothing in this run has shown or asked ahead (the late part above took Season 3 and its neighbors)
+    $pick = @(Of-Seasons | Where-Object { $_.N -ge 5 -and $_.N -le 7 -and (Of-ShowsWhole $_ $false) } | Sort-Object N)[0]
+    if (-not $pick) { Of-Check 'back and browse: a whole season from 5 to 7 shows at the strip''s start to click (a part not run is no pass)' $false 'none'; return }
+    $n = $pick.N; $x = $pick.X + $pick.W / 2; $y = $pick.Y + $pick.H / 2
+    try {
+        Of-Late $true 9000
+        Of-Mouse 4 $x $y; Start-Sleep -Milliseconds 400
+        Of-Mouse 1 $x $y; Start-Sleep -Milliseconds 700
+        $now = Of-CurrentSeason
+        # the mouse leaves the seasons: the pick settles, nothing waits
+        $play = Find-Ui -Id 'PlayButton' -OffscreenToo
+        if (-not $play) { throw 'no Play button to move the mouse to' }
+        $r = $play.Current.BoundingRectangle
+        Of-Mouse 4 ($r.X + $r.Width / 2) ($r.Y + $r.Height / 2); Start-Sleep -Milliseconds 900
+        $why = Of-WholeInList $n
+        # and comes back, and drags them on
+        $s = Of-SeasonScroller
+        Of-Mouse 4 ($s.X + $s.W / 2) ($s.Y + $s.H / 2); Start-Sleep -Milliseconds 300
+        Of-DragTubes $false 336
+        $s = Of-SeasonScroller; $w1 = if ($s) { $s.W } else { -1 }; $at1 = if ($s) { Of-ScrollerAt $s } else { -1 }
+        $mark = @(Of-Seasons | Where-Object { Of-ShowsWhole $_ $false } | Sort-Object { [Math]::Abs(($_.X + $_.W / 2) - ($s.X + $s.W / 2)) })[0]
+        Of-Check "back and browse: a click on Season $n, the mouse away (the strip settled on it) and back, then a drag: the strip is browsed on before the episodes come" ($now -eq $n -and $why -eq '' -and $s -and $mark -and $at1 -gt 20 -and -not (Of-InStrip $n)) ("the season shown: $now; settled: $(if ($why) { $why } else { 'whole' }); the strip at {0:N1}%, {1:N0} px wide; the clicked Season $n {2}" -f $at1, $w1, $(if (Of-InStrip $n) { 'is in view' } else { 'is out of view' }))
+        Start-Sleep -Milliseconds 9500
+        $s = Of-SeasonScroller; $w2 = if ($s) { $s.W } else { -1 }
+        $then = if ($mark) { @(Of-Seasons | Where-Object { $_.N -eq $mark.N })[0] } else { $null }
+        Of-Check 'back and browse: the answer came after the browse and gave the strip another width (the case this part is for; a part not run is no pass)' ($w1 -gt 0 -and $w2 -gt 0 -and [Math]::Abs($w2 - $w1) -gt 2) ("the strip {0:N0} px wide browsed, {1:N0} px once the episodes came" -f $w1, $w2)
+        Of-Check 'back and browse: the seasons browsed with no pick waiting stay where they were browsed to when the episodes come' ($mark -and $then -and [Math]::Abs($then.X - $mark.X) -le 1.5 -and -not (Of-InStrip $n)) ("Season {0} at x {1:N0} browsed, {2:N0} once the episodes came; the clicked Season $n {3}" -f $(if ($mark) { $mark.N } else { 0 }), $(if ($mark) { $mark.X } else { -1 }), $(if ($then) { $then.X } else { -1 }), $(if (Of-InStrip $n) { 'is in view' } else { 'is out of view' }))
+        Of-MouseAway
+        $then = if ($mark) { @(Of-Seasons | Where-Object { $_.N -eq $mark.N })[0] } else { $null }
+        Of-Check 'back and browse: and they stay there when the mouse has left' ($mark -and $then -and [Math]::Abs($then.X - $mark.X) -le 1.5) ("Season {0} at x {1:N0} browsed, {2:N0} once the mouse has left" -f $(if ($mark) { $mark.N } else { 0 }), $(if ($mark) { $mark.X } else { -1 }), $(if ($then) { $then.X } else { -1 }))
+        # the way out of a kept browse: another season picked with the mouse; once the mouse has left, the strip is settled on it
+        try { Of-Late $false } catch { }
+        $other = @(Of-Seasons | Where-Object { $_.N -ne $n -and (Of-ShowsWhole $_ $false) } | Sort-Object N)[-1]
+        if ($other) {
+            $ox = $other.X + $other.W / 2; $oy = $other.Y + $other.H / 2
+            Of-Mouse 4 $ox $oy; Start-Sleep -Milliseconds 400
+            Of-Mouse 1 $ox $oy; Start-Sleep -Milliseconds 2500
+            $now = Of-CurrentSeason
+            Of-MouseAway
+            $why = Of-WholeInList $other.N
+            Of-Check "back and browse: another season picked after that (Season $($other.N)) is whole among the seasons once the mouse has left (the browse is over)" ($now -eq $other.N -and $why -eq '') "the season shown: $now; $why"
+            Of-TubesCut 'series, another season picked after a kept browse, the mouse gone'
+        }
+        else { Of-Check 'back and browse: another whole season to pick after the browse (a part not run is no pass)' $false 'none' }
     }
     finally { try { Of-Late $false } catch { } }
     Start-Sleep -Milliseconds 4500
@@ -1213,9 +1474,35 @@ foreach ($ofS in $ofSizes) {
             # and the same key the other way comes back into the list (no one-way door)
             if ($out) {
                 $back = switch ($pad.K) { 0xCB { 0xCC } 0xCC { 0xCB } 0x26 { 0x28 } default { 0x26 } }
-                $in = $false
-                foreach ($n in 1..4) { Key $back; Start-Sleep -Milliseconds 500; if (Of-OnSeason (Of-Focus)) { $in = $true; break } }
-                Say "overlap1236 ($ofTag, $ofS): $($pad.N), then the other way: $(if ($in) { 'back in the list' } else { 'not back in the list in 4 keys' }) ($(Of-FocusText (Of-Focus)))"
+                $in = $false; $keys = 0
+                foreach ($n in 1..4) { Key $back; $keys++; Start-Sleep -Milliseconds 500; if (Of-OnSeason (Of-Focus)) { $in = $true; break } }
+                Say "overlap1236 ($ofTag, $ofS): $($pad.N), then the other way: $(if ($in) { "back in the list in $keys" } else { 'not back in the list in 4 keys' }) ($(Of-FocusText (Of-Focus)))"
+                # Nixie 1.23.9 (1.23.8's known issue): the Up key that went on to the top bar (the panel beside the words, 1400 px
+                # and wider): one Down key comes back to the line Up left from. 1.23.8 left the keyboard on the bar: its controls
+                # but the tabs do nothing on the Down key.
+                if ($pad.K -eq 0x26 -and $f.rect -and ($f.rect[1] - $win.Top) -lt 47) {
+                    $now = Of-Focus
+                    Of-Check 'the seasons: after the Up key left the list for the top bar, one Down key comes back to the line Up left from' ($in -and $keys -eq 1 -and "$($now.name)" -eq "$($from.name)") "from $(Of-FocusText $from) up to $(Of-FocusText $f); $keys Down: $(Of-FocusText $now)"
+                    # and again (the way back is not used up), with the keys held: Up Up, Down
+                    Key 0x26; Start-Sleep -Milliseconds 350; Key 0x26; Start-Sleep -Milliseconds 500
+                    $up = Of-Focus
+                    Key 0x28; Start-Sleep -Milliseconds 500
+                    $now = Of-Focus
+                    Of-Check 'the seasons: Up twice from the first line and Down once: the top bar, then the first line again' ($up -and -not (Of-OnSeason $up) -and "$($now.name)" -eq "$($from.name)") "up: $(Of-FocusText $up); down: $(Of-FocusText $now)"
+                    # no other case changes: once the keyboard has moved along the bar, Down there does what it did (it is not
+                    # sent to the season list), and Tab still comes into the page
+                    # (Shift+Tab moves along the bar from any of its controls; the arrow keys do so only between its tabs)
+                    Key 0x26; Start-Sleep -Milliseconds 500
+                    $up = Of-Focus
+                    CK-Key 'Shift+Tab'; Start-Sleep -Milliseconds 650
+                    $along = Of-Focus
+                    Key 0x28; Start-Sleep -Milliseconds 500
+                    $now = Of-Focus
+                    $moved = $along -and $up -and "$($along.name)#$($along.automationId)" -ne "$($up.name)#$($up.automationId)"
+                    Of-Check 'the seasons: Up, then Shift+Tab along the top bar, then Down: the keyboard is not sent to the season list (Down there is as it was)' ($moved -and -not (Of-OnSeason $up) -and -not (Of-OnSeason $along) -and -not (Of-OnSeason $now)) "up: $(Of-FocusText $up); along to $(Of-FocusText $along); down: $(Of-FocusText $now)"
+                    try { G2-CloseFlyouts } catch { }
+                    [void][OffscreenUi]::SetFocus((Of-SeasonEl $ofSeason)); Start-Sleep -Milliseconds 500
+                }
             }
         }
         # the episodes from the list's last line, by the D-pad alone
@@ -1573,6 +1860,13 @@ foreach ($ofS in $ofSizes) {
         [void](Set-GateSize $ofS); Start-Sleep -Milliseconds 1200
     }
 
+    # Nixie 1.23.9 (item 3): Drive-in's strip left where it was browsed is tidied for its new width (the pointer hook; before
+    # the other mouse parts, which click the last seasons: this one needs the last season's episodes not asked for yet)
+    Of-Part 'seasonkept' {
+        if ($env:OF_POINTER -ne '1' -or $ofTheme -ne 'DriveIn' -or $ofWide -ge 1400) { return }
+        Of-KeptRoomTubes
+    }
+
     # Nixie 1.23.8: a season picked with the mouse (Drive-in's tubes, Editorial's lines). The dev build's pointer hook does the
     # click, so this part runs only where it is asked for (OF_POINTER=1: the gate's overlap1238 entry, on a dev build).
     Of-Part 'seasonmouse' {
@@ -1586,6 +1880,15 @@ foreach ($ofS in $ofSizes) {
         if ($env:OF_POINTER -ne '1') { return }
         if ($ofTheme -eq 'DriveIn') { Of-BrowseTubes; Of-BrowseLateTubes }
         elseif ($ofTheme -eq 'Editorial') { Of-BrowseLines; Of-BrowseLateLines }
+    }
+
+    # Nixie 1.23.9: a season picked while the seasons still glide, the wheel going on after the click (the hook's wheel), and in
+    # Drive-in a browse made with no pick waiting while the picked season's episodes still load
+    Of-Part 'seasonglide' {
+        if ($env:OF_POINTER -ne '1') { return }
+        # (the late part first: the season it clicks must be one whose episodes nothing has asked for yet)
+        if ($ofTheme -eq 'DriveIn') { Of-BackLateTubes; Of-GlideSeasons }
+        elseif ($ofTheme -eq 'Editorial') { Of-GlideSeasons }
     }
 
     Of-Part 'letters' {

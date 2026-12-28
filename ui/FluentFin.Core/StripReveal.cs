@@ -136,6 +136,28 @@ public static class StripReveal
 		return new(offset, lead, trail);
 	}
 
+	/// <summary>
+	/// 1.23.9: a strip left where the user browsed it (<see cref="StaysBrowsed"/>), tidied for the width it has now without a
+	/// season moving. The pass that would have brought it to the current season also took back what an earlier resting place
+	/// needed: the room at the strip's ends and what it showed less of itself; left where it was, the strip kept them, and
+	/// dragged on to its end showed that room as nothing after its last season. <paramref name="place"/> is where the first
+	/// item's left edge is in the viewport now (the room before it less the offset). The result is the offset and the room
+	/// that keep it there with all of the strip showing (<see cref="Resting.Trim"/> 0): only the room that shows stays, the
+	/// rest goes, and a strip whose items all fit now has none. <paramref name="extent"/> is that of the items alone.
+	/// </summary>
+	public static Resting Kept(double place, double extent, double viewport) =>
+		!(extent > viewport) ? new(0, 0, 0) : Pin(place, 0, 0, extent, viewport);
+
+	/// <summary>
+	/// 1.23.9: whether a wheel notch of <paramref name="delta"/> (over 0: toward the start) moves a list that takes the wheel
+	/// itself, at <paramref name="offset"/> of <paramref name="scrollable"/>. It does while the list can go that way; at its
+	/// end the notch is the page's. A notch that moves the list is the user's own scroll, also while an earlier glide still
+	/// runs: 1.23.8 took everything up to a glide's last change for the glide (<see cref="AfterAScroll"/>), so a list scrolled
+	/// on without a pause after a click went back to the picked season when the mouse left.
+	/// </summary>
+	public static bool WheelMoves(int delta, double offset, double scrollable) =>
+		scrollable > 0.5 && (delta > 0 ? offset > 0.5 : delta < 0 && offset < scrollable - 0.5);
+
 	/// <summary>What a strip (or a list) of seasons does at the pass right after one of them was picked.</summary>
 	public enum AfterPick
 	{
@@ -147,6 +169,12 @@ public static class StripReveal
 
 		/// <summary>A press with no pointer over it afterwards (a finger): it settles <see cref="PickMoment"/> later, past a second tap.</summary>
 		AfterAMoment,
+
+		/// <summary>
+		/// 1.23.9: the user scrolled it after the press that picked, before the pick was taken in: it stays where they took it;
+		/// nothing moves now and nothing waits.
+		/// </summary>
+		Browsed,
 	}
 
 	/// <summary>How long a strip waits after a tap before it settles: longer than the time a double tap or double click takes.</summary>
@@ -157,9 +185,13 @@ public static class StripReveal
 	/// focus, so a strip left with a number cut at its edge stayed that way, at every later window width too. Only the pass
 	/// right after the pick waits: for the pointer to leave (<paramref name="pointerOver"/>), or a moment after a tap; a season
 	/// picked with the keyboard or a screen reader (<paramref name="pickedByPointer"/> false) settles at once, as before.
+	/// 1.23.9: <paramref name="scrolledSince"/>: the user scrolled the seasons by an input of their own (the wheel, the strip's
+	/// arrow, a drag, the scroll bar) after the press that picked. The pick is taken in a moment after the click (the page shows
+	/// the season first), and a scroll made in that moment was neither a browse during the wait (none had begun) nor, if it still
+	/// glided, anything but the glide the pick was made in: the seasons went back to the picked one when the mouse left.
 	/// </summary>
-	public static AfterPick AfterAPick(bool pickedByPointer, bool pointerOver) =>
-		!pickedByPointer ? AfterPick.Settle : pointerOver ? AfterPick.WhenThePointerLeaves : AfterPick.AfterAMoment;
+	public static AfterPick AfterAPick(bool pickedByPointer, bool pointerOver, bool scrolledSince = false) =>
+		!pickedByPointer ? AfterPick.Settle : scrolledSince ? AfterPick.Browsed : pointerOver ? AfterPick.WhenThePointerLeaves : AfterPick.AfterAMoment;
 
 	/// <summary>
 	/// The second review's Major: where the user browsed the seasons to after a pick: among which seasons with which one current

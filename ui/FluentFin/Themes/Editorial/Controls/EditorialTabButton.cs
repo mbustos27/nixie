@@ -158,6 +158,12 @@ public sealed partial class EditorialTabList : ContentControl
 			return;
 		}
 
+		// 1.23.9: the keyboard comes back to the tab it left for the top bar (Down there): to that tab, not the selected one
+		if (FluentFin.Controls.WayBack.IsReturningTo(args.NewFocusedElement))
+		{
+			return;
+		}
+
 		var tabs = Tabs();
 		if (tabs.FirstOrDefault(t => t.IsSelected) is { } selected && !ReferenceEquals(args.NewFocusedElement, selected))
 		{

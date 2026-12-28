@@ -38,6 +38,8 @@ internal sealed class PointerRest
 	private int _onItsWay;
 	private bool _moving;  // the scroller's last change was not its last (a glide is under way)
 	private bool _gliding; // such a glide was under way when the wait began: its tail is no browse (StripReveal.AfterAScroll)
+	private readonly bool _wheel;
+	private bool _scrolledSincePress; // the user scrolled the seasons by their own input since the last press on them (StripReveal.AfterAPick)
 
 	/// <param name="area">What a pointer is over when it is over the seasons.</param>
 	/// <param name="settle">The settle a pick put off: the seasons go to the one shown.</param>
@@ -45,7 +47,12 @@ internal sealed class PointerRest
 	/// <param name="scroller">The seasons' scroller: its own scroll by the user ends a wait with no settle.</param>
 	/// <param name="vertical">Whether <paramref name="scroller"/> scrolls up and down (a list) or sideways (a strip).</param>
 	/// <param name="browsed">The user scrolled while a pick waited: the wait is over, and nothing is to be put back.</param>
-	public PointerRest(FrameworkElement area, Action settle, Action<DependencyObject?>? pressed = null, ScrollViewer? scroller = null, bool vertical = false, Action? browsed = null)
+	/// <param name="wheel">
+	/// 1.23.9: <paramref name="scroller"/> takes the wheel itself (a list: nothing of ours decides where a notch goes), so a notch
+	/// over the seasons that moves it is the user's scroll (<see cref="Wheeled"/>). Not for a strip whose wheel is
+	/// <see cref="EdgeScroller"/>'s (a plain notch there is often the page's): its owner hears EdgeScroller and calls <see cref="UserScrolled"/>.
+	/// </param>
+	public PointerRest(FrameworkElement area, Action settle, Action<DependencyObject?>? pressed = null, ScrollViewer? scroller = null, bool vertical = false, Action? browsed = null, bool wheel = false)
 	{
 		_area = area;
 		_settle = settle;
@@ -53,12 +60,14 @@ internal sealed class PointerRest
 		_scroller = scroller;
 		_vertical = vertical;
 		_browsed = browsed;
+		_wheel = wheel;
 		// the real pointer: each event goes to its one entry point (the harness's pointer calls the same ones)
 		area.PointerEntered += (_, e) => Entered(IsTouch(e));
 		area.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) => Moved(IsTouch(e))), true);
 		area.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => Pressed(IsTouch(e), e.OriginalSource as DependencyObject)), true);
 		area.PointerExited += (_, _) => Exited();
 		area.PointerCanceled += (_, _) => Canceled();
+		area.AddHandler(UIElement.PointerWheelChangedEvent, new PointerEventHandler((_, e) => Wheeled(NotchOf(e))), true);
 		if (scroller is not null)
 		{
 			scroller.ViewChanged += (_, e) => Scrolled(e.IsIntermediate);
@@ -76,11 +85,24 @@ internal sealed class PointerRest
 		area.Unloaded += (_, _) =>
 		{
 			_over = false;
+			_moving = false; // 1.23.9: a glide's last change never comes to a page that left mid-glide: the next pick is not made in it
+			_scrolledSincePress = false;
 			Release();
 		};
 	}
 
 	private static bool IsTouch(PointerRoutedEventArgs e) => e.Pointer.PointerDeviceType == PointerDeviceType.Touch;
+
+	/// <summary>
+	/// The notch of a wheel event that scrolls a list up or down (over 0: up); 0 for one that does not: the tilt wheel, and
+	/// Shift or Ctrl held (sideways, and zoom).
+	/// </summary>
+	private int NotchOf(PointerRoutedEventArgs e)
+	{
+		var properties = e.GetCurrentPoint(_area).Properties;
+		var held = e.KeyModifiers & (Windows.System.VirtualKeyModifiers.Shift | Windows.System.VirtualKeyModifiers.Control);
+		return properties.IsHorizontalMouseWheel || held != 0 ? 0 : properties.MouseWheelDelta;
+	}
 
 	/// <summary>A pointer came over the seasons. A mouse or a pen is over them while it is inside; a finger is over nothing once it is lifted.</summary>
 	internal void Entered(bool touch) => Over(!touch);
@@ -93,6 +115,59 @@ internal sealed class PointerRest
 	{
 		Over(!touch);
 		_pressed?.Invoke(on);
+		// 1.23.9: a press on the seasons' own scroll bar is the start of the user's scroll; any other press is one a pick may
+		// follow: what the user scrolls from here on is after it (Hold)
+		if (OnAScrollBar(on))
+		{
+			UserScrolled();
+		}
+		else
+		{
+			_scrolledSincePress = false;
+		}
+	}
+
+	/// <summary>
+	/// 1.23.9: a wheel notch over the seasons (<paramref name="delta"/> over 0: toward the start). On a list that takes the wheel
+	/// itself, a notch that moves it (<see cref="StripReveal.WheelMoves"/>) is the user's scroll: a pick that waits is over, with no
+	/// settle. 1.23.8 knew the user's scroll only by the view's changes, and while a glide ran took them all for the glide: a list
+	/// wheeled on without a pause after a click went back to the picked season when the mouse left.
+	/// </summary>
+	internal void Wheeled(int delta)
+	{
+		if (_wheel && _scroller is not null && StripReveal.WheelMoves(delta, _vertical ? _scroller.VerticalOffset : _scroller.HorizontalOffset, _vertical ? _scroller.ScrollableHeight : _scroller.ScrollableWidth))
+		{
+			UserScrolled();
+		}
+	}
+
+	/// <summary>
+	/// 1.23.9: the user scrolled the seasons by an input that is theirs by definition (a wheel notch that moves the list, a
+	/// press on its scroll bar; a strip's owner calls this for its arrow, its wheel and a drag): a pick that waits is over, with
+	/// no settle, whatever glide the scroll joins; and a pick made by the press before it, not taken in yet, will not wait
+	/// (<see cref="Hold"/>).
+	/// </summary>
+	public void UserScrolled()
+	{
+		_scrolledSincePress = true;
+		if (_held)
+		{
+			Release();
+			_browsed?.Invoke();
+		}
+	}
+
+	private bool OnAScrollBar(DependencyObject? on)
+	{
+		for (var node = on; node is not null && !ReferenceEquals(node, _area); node = VisualTreeHelper.GetParent(node))
+		{
+			if (node is Microsoft.UI.Xaml.Controls.Primitives.ScrollBar)
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/// <summary>The pointer left the seasons.</summary>
@@ -104,12 +179,16 @@ internal sealed class PointerRest
 	/// <summary>
 	/// The pass right after a pick: true when the settle is put off (the caller moves nothing now, and <c>settle</c> runs later).
 	/// A pick that was not the pointer's settles now, and so does everything put off before it.
+	/// 1.23.9: also true, with nothing waiting (<see cref="Waiting"/> false), when the user scrolled the seasons after the press
+	/// that picked: the caller moves nothing, and no settle comes.
 	/// </summary>
 	public bool Hold(bool pickedByPointer)
 	{
 		Release();
-		switch (StripReveal.AfterAPick(pickedByPointer, _over))
+		switch (StripReveal.AfterAPick(pickedByPointer, _over, _scrolledSincePress))
 		{
+			case StripReveal.AfterPick.Browsed:
+				return true;
 			case StripReveal.AfterPick.WhenThePointerLeaves:
 				_held = true;
 				Expect(null);
@@ -290,6 +369,22 @@ internal sealed class PointerRest
 			if (weak.TryGetTarget(out var rest) && hit is not null && IsInside(hit, rest._area))
 			{
 				rest.Pressed(touch: !rest._over, hit);
+			}
+		}
+	}
+
+	/// <summary>
+	/// The off-screen harness's wheel (HarnessPointer's kind 20) over <paramref name="hit"/>, a notch of <paramref name="delta"/>:
+	/// through the real handler's entry point, for the seasons that hold it.
+	/// </summary>
+	internal static void HarnessWheeled(DependencyObject? hit, int delta)
+	{
+		s_all.RemoveAll(w => !w.TryGetTarget(out _));
+		foreach (var weak in s_all.ToList())
+		{
+			if (weak.TryGetTarget(out var rest) && hit is not null && IsInside(hit, rest._area))
+			{
+				rest.Wheeled(delta);
 			}
 		}
 	}

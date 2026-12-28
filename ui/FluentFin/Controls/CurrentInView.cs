@@ -75,7 +75,10 @@ internal static class CurrentInView
 
 			if (StripReveal.StaysBrowsed(browsed, key, page.ActualWidth))
 			{
-				return; // browsed since the pick, and neither the season nor the window is another: left where the user put it
+				// browsed, and neither the season nor the window is another: left where the user put it. 1.23.9: but tidied for the
+				// width it has now (the room at its ends and what it shows less of itself were an earlier resting place's)
+				Tidy(scroller);
+				return;
 			}
 
 			browsed = null;
@@ -91,6 +94,16 @@ internal static class CurrentInView
 				// 1.23.8: the pass right after a pick with the mouse: nothing moves under it (a second click lands on the same
 				// season); the strip settles when the mouse has left it, or a moment after a tap (PointerRest: Show again)
 				shown = key;
+				if (!rest.Waiting)
+				{
+					// 1.23.9: the user scrolled the strip after the press that picked this season, before this pass: nothing waits,
+					// and the strip stays where they took it, noted with this season's key
+					pressedAt = null;
+					browsed = new StripReveal.Browse(key, page.ActualWidth);
+					Tidy(scroller);
+					return;
+				}
+
 				Pin(scroller, pressedAt, rest);
 				return;
 			}
@@ -134,6 +147,20 @@ internal static class CurrentInView
 			}
 		});
 
+		// 1.23.9 (1.23.8's known issue): the user's own scroll of the strip at any time, not only while a pick waits: its arrow,
+		// the wheel, a drag (EdgeScroller's own handlers: nothing but the user runs them, so the strip's own moves need no
+		// telling apart). A season picked, the mouse away and back, the strip scrolled while the season's episodes still
+		// loaded: no pick waited any more, nothing was noted, and the strip's new width when they came took it back to the
+		// picked season. And a pick that does wait is over at once, whatever glide the scroll joins (PointerRest took a wheel
+		// that went on without a pause after the click for the glide the click was made in); one not taken in yet will not wait.
+		EdgeScroller? row = null;
+		Action scrolled = () =>
+		{
+			rest.UserScrolled(); // no settle to come: the seasons stay where the user takes them
+			pressedAt = null;
+			browsed = shown is null ? null : new StripReveal.Browse(shown, page.ActualWidth);
+		};
+
 		void Later(bool always) => page.DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => Show(always));
 
 		System.ComponentModel.PropertyChangedEventHandler changed = (_, e) =>
@@ -157,6 +184,12 @@ internal static class CurrentInView
 				viewModel.PropertyChanged += changed;
 				scroller.SizeChanged += resized;
 				scroller.AddHandler(UIElement.KeyDownEvent, keyed, true);
+				row = EdgeScroller.Of(area ?? scroller);
+				if (row is not null)
+				{
+					row.UserScrolled += scrolled;
+				}
+
 				Later(always: true);
 			},
 			() =>
@@ -164,6 +197,12 @@ internal static class CurrentInView
 				viewModel.PropertyChanged -= changed;
 				scroller.SizeChanged -= resized;
 				scroller.RemoveHandler(UIElement.KeyDownEvent, keyed);
+				if (row is not null)
+				{
+					row.UserScrolled -= scrolled;
+					row = null;
+				}
+
 				browsed = null; // the page shown again brings the strip to the current season
 			});
 	}
@@ -326,6 +365,36 @@ internal static class CurrentInView
 		// the strip's own move, not the user's scroll (PointerRest tells them apart: a scroll of the user's ends the wait)
 		var moves = Math.Abs(pin.Offset - scroller.HorizontalOffset) > 0.5 && scroller.ChangeView(pin.Offset, null, null, disableAnimation: true);
 		rest.Expect(moves ? pin.Offset : null);
+	}
+
+	/// <summary>
+	/// 1.23.9: a strip left where the user browsed it, at a pass that would have brought it to the current season
+	/// (<see cref="StripReveal.Kept"/>): all of it shows again, and of the room at its ends only what shows stays (a strip whose
+	/// seasons all fit now has none). No season moves: the first one's place in the viewport is read before anything changes
+	/// and held.
+	/// </summary>
+	private static void Tidy(ScrollViewer scroller)
+	{
+		if (scroller.Content is not FrameworkElement strip)
+		{
+			return;
+		}
+
+		scroller.UpdateLayout();
+		if (!(scroller.ViewportWidth > 0))
+		{
+			return;
+		}
+
+		var had = strip.Margin;
+		var place = had.Left - scroller.HorizontalOffset;
+		Trim(scroller, 0);
+		var kept = StripReveal.Kept(place, scroller.ExtentWidth - had.Left - had.Right, scroller.ViewportWidth);
+		Room(scroller, strip, kept.Lead, kept.Trail);
+		if (Math.Abs(kept.Offset - scroller.HorizontalOffset) > 0.5)
+		{
+			scroller.ChangeView(kept.Offset, null, null, disableAnimation: true);
+		}
 	}
 
 	/// <summary>Whether the keyboard is on <paramref name="item"/> (or inside it) in <paramref name="scroller"/>, taken there by a pointer's press.</summary>

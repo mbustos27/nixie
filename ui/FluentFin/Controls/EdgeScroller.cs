@@ -61,8 +61,8 @@ internal sealed class EdgeScroller
 		if (_back is not null && _next is not null)
 		{
 			_back.IsTabStop = _next.IsTabStop = false;
-			_back.Click += (_, _) => Page(forward: false);
-			_next.Click += (_, _) => Page(forward: true);
+			_back.Click += (_, _) => PageByArrow(forward: false);
+			_next.Click += (_, _) => PageByArrow(forward: true);
 		}
 
 		area.Loaded += (_, _) =>
@@ -231,6 +231,32 @@ internal sealed class EdgeScroller
 	public void Page(bool forward) =>
 		SmoothScroll.To(_scroller, horizontal: true, RowPaging.Page(SmoothScroll.Current(_scroller, horizontal: true), _scroller.ViewportWidth, _scroller.ExtentWidth, _stride(), forward));
 
+	/// <summary>
+	/// Nixie 1.23.9: the user moved the row with the pointer: an arrow's click, a wheel notch that was the row's, a drag's step.
+	/// These three are the user's own by definition (nothing else runs them), so what must tell the user's scroll from the
+	/// row's own moves hears it here, at any time (Drive-in's season strip: <see cref="CurrentInView"/>).
+	/// </summary>
+	internal event Action? UserScrolled;
+
+	/// <summary>The row with this behavior on <paramref name="area"/>; null when it has none.</summary>
+	internal static EdgeScroller? Of(FrameworkElement area) => area.GetValue(BehaviourProperty) as EdgeScroller;
+
+	private void PageByArrow(bool forward)
+	{
+		Page(forward);
+		UserScrolled?.Invoke();
+	}
+
+	/// <summary>A wheel notch that is the row's: the row goes on by <paramref name="pixels"/> (the harness's wheel runs this too).</summary>
+	private void WheelRow(double pixels)
+	{
+		if (_scroller.ScrollableWidth > 0)
+		{
+			SmoothScroll.By(_scroller, horizontal: true, pixels);
+			UserScrolled?.Invoke();
+		}
+	}
+
 	// ---- the wheel ----------------------------------------------------------------------------------------------------
 
 	private void Content_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
@@ -263,10 +289,7 @@ internal sealed class EdgeScroller
 		var pageKeeps = pageCanUse || RowPaging.WheelStaysWithPage(scrollable > RowPaging.EndTolerance, settled, now - s_pageTookTheWheelAt);
 		if (RowPaging.TargetOf(properties.IsHorizontalMouseWheel, shift, pageKeeps) == WheelTarget.Row)
 		{
-			if (_scroller.ScrollableWidth > 0)
-			{
-				SmoothScroll.By(_scroller, horizontal: true, RowPaging.RowPixels(delta, properties.IsHorizontalMouseWheel));
-			}
+			WheelRow(RowPaging.RowPixels(delta, properties.IsHorizontalMouseWheel));
 		}
 		else if (page is not null)
 		{
@@ -372,6 +395,7 @@ internal sealed class EdgeScroller
 		}
 
 		_scroller.ChangeView(offset, null, null, disableAnimation: true);
+		UserScrolled?.Invoke();
 		return true;
 	}
 
@@ -426,6 +450,12 @@ internal sealed class EdgeScroller
 
 	/// <summary>The area the row's pointer behaviour is on (the harness turns its own coordinates into the area's).</summary>
 	internal FrameworkElement Area => _area;
+
+	/// <summary>The row's scroll viewer (the harness's wheel logs where it is).</summary>
+	internal ScrollViewer Scroller => _scroller;
+
+	/// <summary>The harness's wheel over the row: the row goes on by <paramref name="pixels"/>, through the wheel's own step.</summary>
+	internal void HarnessWheel(double pixels) => WheelRow(pixels);
 
 	private static bool IsInside(DependencyObject? element, DependencyObject ancestor)
 	{

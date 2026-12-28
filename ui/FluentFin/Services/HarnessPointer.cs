@@ -117,6 +117,15 @@ public static class HarnessPointer
 
 		/// <summary>Nixie 1.21: a video of another shape arrives: the high word is the aspect times 10000 (17778 is 16:9, 23900 is 2.39). No point needed.</summary>
 		MiniAspect = 19,
+
+		/// <summary>
+		/// Nixie 1.23.9: the wheel over the point. What scrolls under it (a row, a list) goes on by the high word's pixels (signed;
+		/// positive: toward the end) the way a wheel notch moves it: a row through its own wheel step (<see cref="EdgeScroller"/>),
+		/// a list through its scroll viewer's own glide (an animated ChangeView: a list's wheel is the scroll viewer's own, which
+		/// nothing can drive off-screen). Logs "[harness] wheel ..." with whether the view was still gliding, and
+		/// "[harness] the view came to rest ..." at each change that is the last of its move. 20, after MiniAspect's 19.
+		/// </summary>
+		Wheel = 20,
 	}
 
 	/// <summary>devlogs: the name <see cref="Kind.Block"/>'s work runs under (the <c>[freeze]</c> line's "UI work").</summary>
@@ -283,6 +292,13 @@ public static class HarnessPointer
 				return;
 			}
 
+			// Nixie 1.23.9: the wheel over the seasons (a glide a pick can be made in, and a scroll after a pick)
+			if (kind == Kind.Wheel)
+			{
+				Wheel(hit, high);
+				return;
+			}
+
 			// Nixie 1.7.4 (the rows stream): a move hovers the row under it (its end arrows show) and leaves every other row; a
 			// drag that starts on a row moves the row through its own drag steps
 			if (kind == Kind.Move)
@@ -357,6 +373,53 @@ public static class HarnessPointer
 		catch (Exception ex)
 		{
 			Log().LogWarning(ex, "[harness] the pointer hook failed");
+		}
+	}
+
+	/// <summary>The scroll viewers the harness's wheel has moved, each with whether its last change was not the last of its move.</summary>
+	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ScrollViewer, System.Runtime.CompilerServices.StrongBox<bool>> s_wheeled = new();
+
+	/// <summary>
+	/// Nixie 1.23.9: <see cref="Kind.Wheel"/>. The row under <paramref name="hit"/> takes its own wheel step; with no row there,
+	/// the nearest scroll viewer above glides up or down by <paramref name="pixels"/>. The view's changes are logged from the
+	/// first wheel on, so a check can read from the log that a click or a second wheel came while the first glide still ran.
+	/// </summary>
+	private static void Wheel(UIElement hit, int pixels)
+	{
+		var row = EdgeScroller.At(hit);
+		var viewer = row?.Scroller ?? Ancestor<ScrollViewer>(hit);
+		if (viewer is null)
+		{
+			Log().LogInformation("[harness] wheel {Pixels}: nothing under the point scrolls", pixels);
+			return;
+		}
+
+		var sideways = row is not null;
+		if (!s_wheeled.TryGetValue(viewer, out var gliding))
+		{
+			gliding = new System.Runtime.CompilerServices.StrongBox<bool>(false);
+			s_wheeled.Add(viewer, gliding);
+			viewer.ViewChanged += (sender, e) =>
+			{
+				if (!e.IsIntermediate && sender is ScrollViewer moved)
+				{
+					Log().LogInformation("[harness] the view came to rest at {Offset} ({How})", (int)(sideways ? moved.HorizontalOffset : moved.VerticalOffset), gliding.Value ? "a glide's end" : "at once");
+				}
+
+				gliding.Value = e.IsIntermediate;
+			};
+		}
+
+		Log().LogInformation("[harness] wheel {Pixels}: the view at {Offset}, {State}", pixels, (int)(sideways ? viewer.HorizontalOffset : viewer.VerticalOffset), gliding.Value ? "gliding" : "at rest");
+		if (row is not null)
+		{
+			row.HarnessWheel(pixels);
+		}
+		else
+		{
+			// the seasons hear the notch as their own wheel handler does (before the scroll viewer moves), then the glide
+			PointerRest.HarnessWheeled(hit, -pixels);
+			viewer.ChangeView(null, viewer.VerticalOffset + pixels, null, disableAnimation: !SafeMotion.Allowed);
 		}
 	}
 

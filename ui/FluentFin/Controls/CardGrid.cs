@@ -302,7 +302,20 @@ internal sealed class CardGrid
 			options.ExclusionRect = BoundsIn(exclude, root);
 		}
 
-		return FocusManager.TryMoveFocus(direction, options);
+		if (!FocusManager.TryMoveFocus(direction, options))
+		{
+			return false;
+		}
+
+		// 1.23.9: the keyboard left the page for the top bar: Down on the control it landed on comes back to this one (the bar's
+		// controls but its tabs do nothing on the Down key, so the keyboard was left up there)
+		if (beyondPage && from is Control left && FocusManager.GetFocusedElement(from.XamlRoot) is UIElement landed
+			&& !ReferenceEquals(landed, from) && !ReferenceEquals(PageOf(landed), PageOf(from)))
+		{
+			WayBack.Arm(landed, left);
+		}
+
+		return true;
 	}
 
 	private static Page? PageOf(DependencyObject element)

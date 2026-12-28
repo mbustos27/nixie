@@ -366,7 +366,7 @@ public sealed class Overlap1236Tests
 		// the mouse's focus on the picked line stops the list only at the pass right after the pick (picked), through PointerRest
 		Assert.Contains("if (_rest.Hold(picked && keyboard == index && tabs[index].FocusState == FocusState.Pointer))", show);
 		Assert.DoesNotContain("if (keyboard == index && tabs[index].FocusState == FocusState.Pointer)", show);
-		Assert.Contains("_rest = new FluentFin.Controls.PointerRest(LinesScroller, ShowSelectedLine, scroller: LinesScroller, vertical: true);", code);
+		Assert.Contains("_rest = new FluentFin.Controls.PointerRest(LinesScroller, ShowSelectedLine, scroller: LinesScroller, vertical: true, wheel: true);", code);
 		// where the pick was made: on the line with the keyboard, or not
 		Assert.Contains("_pickedOnItsLine = ((EditorialTabButton)sender).FocusState != FocusState.Unfocused ? line.Season.Id : null;", code);
 		Assert.Contains("_pickedThere = shown is not null && shown == _pickedOnItsLine;", code);
