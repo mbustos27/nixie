@@ -43,6 +43,13 @@ public sealed partial class LoadStateView : UserControl
 	[GeneratedDependencyProperty(DefaultValue = "Loading…")]
 	public partial string LoadingText { get; set; }
 
+	/// <summary>
+	/// Nixie 1.23.9: the warning bar over a page loaded in part. Off where the page shows that warning itself, in another place
+	/// (Collections: this view is under the last row, and the warning belongs under the title): the bar isn't made (x:Load).
+	/// </summary>
+	[GeneratedDependencyProperty(DefaultValue = true)]
+	public partial bool ShowsProblem { get; set; }
+
 	public LoadStateView()
 	{
 		InitializeComponent();

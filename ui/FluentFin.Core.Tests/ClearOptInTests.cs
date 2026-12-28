@@ -275,7 +275,11 @@ public sealed class ClearOptInTests
 		var source = page.IndexOf("x:Name=\"MadeByNixieSource\"", StringComparison.Ordinal);
 		var card = page.IndexOf("<lc:TrendingOfferCard x:Name=\"TrendingOffer\" x:Load=\"{x:Bind OffersTrending, Mode=OneWay}\" />", StringComparison.Ordinal);
 		Assert.True(source > 0 && card > source && card < page.IndexOf("<lc:ShelfRow", source, StringComparison.Ordinal), "the card sits under the source line, over the row");
-		Assert.DoesNotContain("<InfoBar", page, StringComparison.Ordinal);
+		// 1.23.9: the page's one bar is its warning for a server list that couldn't be read (UnreadBar, under the title); the offer is never a bar of the page's
+		var bars = System.Text.RegularExpressions.Regex.Matches(page, @"<InfoBar\s");
+		var bar = Assert.Single(bars).Index;
+		Assert.StartsWith("x:Name=\"UnreadBar\"", page[(bar + "<InfoBar".Length)..].TrimStart(), StringComparison.Ordinal);
+		Assert.True(bar < source, "the warning is over the rows");
 
 		var xaml = ClearPaths.Text("FluentFin", "Controls", "TrendingOfferCard.xaml");
 		Assert.Contains("IsOpen=\"{x:Bind Offer.IsShown, Mode=OneWay}\"", xaml, StringComparison.Ordinal); // a bool, never a function (BindingXamlTests)

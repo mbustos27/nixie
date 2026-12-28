@@ -307,6 +307,178 @@ public sealed class CollectionsPageTests : IDisposable
 		Assert.Equal("No collections yet", vm.State.Title);
 	}
 
+	// ---- 1.23.9 (the shipped-feature review's 3): a list that couldn't be read is never "No collections yet" ----
+
+	// On Silo the playlists read always answers an empty list (Silo has none), so a refused collections read reached the page as
+	// "nothing anywhere"; on Jellyfin the same with playlists that answer none
+	[Fact]
+	public async Task TheCollectionsList_ThatCouldntBeRead_IsAFailure_NeverNoCollectionsYet()
+	{
+		_films.Clear();
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+
+		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All));
+
+		Assert.Equal(LoadStatus.Failed, vm.State.Status);
+		Assert.Equal("Couldn't load your collections", vm.State.Title);
+		Assert.Equal("Try again", vm.State.RetryText); // never "Refresh", an empty page's
+		Assert.DoesNotContain("No collections yet", vm.State.Title, StringComparison.Ordinal);
+	}
+
+	[Fact]
+	public async Task SeeAllOfTheServersCollections_WhoseReadFailed_IsAFailure_WhateverNixieMade()
+	{
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+
+		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.Server, SeeAll: true));
+		await vm.Reading;
+
+		Assert.Empty(vm.GridTiles);
+		Assert.Equal(LoadStatus.Failed, vm.State.Status);
+		Assert.Equal("Couldn't load the server's collections", vm.State.Title);
+		Assert.Equal("Try again", vm.State.RetryText);
+	}
+
+	// the main page drops the server's row: it says so over the rows it does show
+	[Fact]
+	public async Task TheMainPage_WithoutTheServersRow_SaysItsCollectionsCouldntBeLoaded_OverWhatNixieMade()
+	{
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+
+		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All));
+		await vm.Reading;
+
+		Assert.Contains(vm.Rows, r => r.Title == "Franchises");
+		Assert.DoesNotContain(vm.Rows, r => r.Title == "The server's collections");
+		Assert.Equal(LoadStatus.Loaded, vm.State.Status);
+		Assert.True(vm.State.HasProblem);
+		Assert.Equal("The server's collections couldn't be loaded", vm.State.Title);
+		Assert.Equal("Try again", vm.State.RetryText);
+	}
+
+	// Silo reads the server's collections and the profile's own apart: one refused and the other empty came as an empty list, a success
+	[Theory]
+	[InlineData(false, LoadStatus.Failed, "Couldn't load your collections")] // nothing else to show
+	[InlineData(true, LoadStatus.Loaded, "Some of the server's collections couldn't be loaded")] // over what Nixie made
+	public async Task ACollectionsList_ReadInPart_AndEmpty_IsNotNoCollectionsYet(bool films, LoadStatus status, string title)
+	{
+		if (!films)
+		{
+			_films.Clear();
+		}
+
+		_client.As<IBoxSetsReads>().Setup(x => x.ReadBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync(new BoxSetsRead(new BaseItemDtoQueryResult { Items = [] }, InPart: true));
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+
+		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All));
+		await vm.Reading;
+
+		Assert.Equal(status, vm.State.Status);
+		Assert.Equal(title, vm.State.Title);
+		Assert.Equal("Try again", vm.State.RetryText);
+	}
+
+	// a refusal or a busy server is never "check this PC's connection"; no answer is; nothing sends the person to the server
+	[Theory]
+	[InlineData(System.Net.HttpStatusCode.Forbidden, "the server refused the request. Select Try again; if it keeps happening, its owner may need to know.")]
+	[InlineData(System.Net.HttpStatusCode.TooManyRequests, "the server is busy just now. Select Try again in a minute.")]
+	[InlineData(System.Net.HttpStatusCode.ServiceUnavailable, "the server is busy just now. Select Try again in a minute.")]
+	[InlineData(null, "Check this PC's connection, then select Try again.")]
+	public async Task TheWordsOfAListThatCouldntBeRead_FollowWhatTheServerAnswered(System.Net.HttpStatusCode? answered, string words)
+	{
+		_films.Clear();
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).Returns(() =>
+		{
+			if (answered is { } status)
+			{
+				AnswerTrace.Current?.Answered(status, "application/json"); // as the client notes the server's answer
+			}
+			else
+			{
+				AnswerTrace.Current?.NoAnswer();
+			}
+
+			return Task.FromResult<BaseItemDtoQueryResult?>(null);
+		});
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+
+		await vm.OnNavigatedTo(new CollectionsPlace(CollectionsSection.All));
+
+		Assert.Equal(LoadStatus.Failed, vm.State.Status);
+		Assert.EndsWith(words, vm.State.Message, StringComparison.OrdinalIgnoreCase);
+		Assert.Equal(answered is null, vm.State.Message.Contains("connection", StringComparison.OrdinalIgnoreCase));
+		Assert.DoesNotContain("your server", vm.State.Message, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("dashboard", vm.State.Message, StringComparison.OrdinalIgnoreCase);
+		Assert.DoesNotContain("settings", vm.State.Message, StringComparison.OrdinalIgnoreCase);
+	}
+
+	// a See all of what Nixie makes, or of Saved, says nothing of a server list it doesn't show; the playlists' says its own
+	[Fact]
+	public async Task ASeeAll_SaysOnlyWhatItsOwnGridLacks()
+	{
+		_client.Setup(x => x.GetBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+
+		var nixie = new CollectionsViewModel(_client.Object, Commands(), index, store);
+		await nixie.OnNavigatedTo(new CollectionsPlace(CollectionsSection.MadeByNixie, SeeAll: true));
+		await nixie.Reading;
+		Assert.NotEmpty(nixie.GridTiles);
+		Assert.False(nixie.State.HasProblem);
+
+		var playlists = new CollectionsViewModel(_client.Object, Commands(), index, store);
+		await playlists.OnNavigatedTo(new CollectionsPlace(CollectionsSection.Playlists, SeeAll: true));
+		Assert.Equal(LoadStatus.Empty, playlists.State.Status); // read, and none: as before
+
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync((BaseItemDtoQueryResult?)null);
+		var unread = new CollectionsViewModel(_client.Object, Commands(), index, store);
+		await unread.OnNavigatedTo(new CollectionsPlace(CollectionsSection.Playlists, SeeAll: true));
+		Assert.Equal((LoadStatus.Failed, "Couldn't load your playlists"), (unread.State.Status, unread.State.Title));
+	}
+
+	// Back to the page once the server answers again: the row comes and the warning goes; a read in part never takes a whole row away
+	[Fact]
+	public async Task BackToThePage_OnceTheListIsRead_ShowsItsRow_AndTakesTheWarningAway()
+	{
+		var read = new BoxSetsRead(null, false);
+		_client.As<IBoxSetsReads>().Setup(x => x.ReadBoxSets(It.IsAny<CancellationToken>())).ReturnsAsync(() => read);
+		_client.Setup(x => x.GetPlaylists(It.IsAny<CancellationToken>())).ReturnsAsync(new BaseItemDtoQueryResult { Items = [] });
+		var (index, store) = Services();
+		var vm = new CollectionsViewModel(_client.Object, Commands(), index, store);
+		var place = new CollectionsPlace(CollectionsSection.All);
+		await vm.OnNavigatedTo(place);
+		await vm.Reading;
+		Assert.True(vm.State.HasProblem);
+
+		read = new BoxSetsRead(new BaseItemDtoQueryResult { Items = [BoxSet("Marvel", null, 6, 3)] }, InPart: false);
+		await vm.OnNavigatedFrom();
+		await vm.Returned(place, stale: true);
+
+		Assert.Equal("The server's collections", vm.Rows[0].Title);
+		Assert.False(vm.State.HasProblem);
+		Assert.Equal("", vm.State.Title);
+
+		read = new BoxSetsRead(new BaseItemDtoQueryResult { Items = [] }, InPart: true); // the server's list refused this time
+		await vm.OnNavigatedFrom();
+		await vm.Returned(place, stale: true);
+
+		Assert.Equal("The server's collections", vm.Rows[0].Title); // the copy the page holds stays
+		Assert.False(vm.State.HasProblem);
+	}
+
 	[Fact]
 	public async Task OpenCollections_OpensThePageAtItsSection()
 	{

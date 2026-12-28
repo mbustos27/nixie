@@ -345,6 +345,24 @@ public static class LoadMessages
 	};
 
 	/// <summary>
+	/// Nixie 1.23.9 (the shipped-feature review's 3): why a list of this load couldn't be read, where the server's own no is told apart
+	/// from the connection: it answered that it is busy (a 429 or 503), or refused the request (a 4xx), and every request got an answer.
+	/// Else <see cref="CheckServer"/> (never asked, its own error, or no answer: this PC's connection).
+	/// </summary>
+	public static string WhyNotRead(bool button = true)
+	{
+		var name = ServerName();
+		var server = name == "the server" ? "The server" : name;
+		return Services.AnswerTrace.Current switch
+		{
+			{ Withheld: not null } => CheckServer(button),
+			{ Refused: true } => $"{server} refused the request. {(button ? "Select Try again" : "Try again")}; if it keeps happening, its owner may need to know.",
+			{ Busy: true } => $"{server} is busy just now. {(button ? "Select Try again" : "Try again")} in a minute.",
+			_ => CheckServer(button),
+		};
+	}
+
+	/// <summary>
 	/// Nixie 1.11 (silo, S4: the review's Minor 2): a request that was never sent (<see cref="Services.AnswerTrace.Withheld"/>), in this
 	/// PC's words (rule 11): what Nixie didn't do and what the user can do here; nothing about the server not answering, which it wasn't asked.
 	/// </summary>

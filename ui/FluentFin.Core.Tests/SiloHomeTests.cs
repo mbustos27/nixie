@@ -1049,6 +1049,33 @@ public sealed class SiloHomeTests
 		Assert.Null(await _client.GetBoxSets());
 	}
 
+	// 1.23.9 (the shipped-feature review's 3): the list says when one of its two reads was refused; an empty answer beside a refused one
+	// came as an empty list, a success, and the Collections page said "No collections yet"
+	[Theory]
+	[InlineData("/api/v2/collections/server", 500)]
+	[InlineData("/api/v2/collections/server", 403)]
+	[InlineData("/api/v2/collections", 403)]
+	public async Task TheCollectionsList_SaysWhenOneOfItsListsWasRefused(string refused, int status)
+	{
+		FakeHomeSession.Reply Lists(string path) =>
+			path == "/api/v2/collections" ? new(200, Json(new { groups = Array.Empty<object>(), items = Array.Empty<object>() })) : new(200, Json(new { libraries = Array.Empty<object>() }));
+		_silo.Answer = (_, path, _) => path == refused ? new(status, Problem("refused")) : Lists(path);
+
+		var read = await ((IBoxSetsReads)_client).ReadBoxSets();
+
+		Assert.True(read.InPart);
+		Assert.False(read.Whole);
+		Assert.Empty(read.Sets!.Items!); // what came, which is not "none"
+
+		_silo.Answer = (_, path, _) => Lists(path);
+		var whole = await BoxSetsReads.ReadAsync(_client);
+		Assert.True(whole.Whole); // both read: none, truly
+		Assert.Empty(whole.Sets!.Items!);
+
+		var none = await BoxSetsReads.ReadAsync(new SiloClient()); // no session: nothing read
+		Assert.Equal((null, false), (none.Sets, none.InPart));
+	}
+
 	// ---- 1.23.9 (the shipped-feature review's 2): a collection's page offers only what Silo takes ----
 
 	// Silo keeps a watched mark and a favorite for catalog titles only. A collection's page offered both: a press sent nothing and the

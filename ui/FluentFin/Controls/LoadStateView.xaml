@@ -28,8 +28,10 @@
 
     <Grid>
         <!--  part of the page could not be loaded: a warning above what was  -->
+        <!--  1.23.9: not made where the page shows that warning itself, in another place (ShowsProblem; Collections)  -->
         <InfoBar
             x:Name="ProblemBar"
+            x:Load="{x:Bind ShowsProblem, Mode=OneWay}"
             VerticalAlignment="Top"
             CornerRadius="{StaticResource GlassCardCornerRadius}"
             IsClosable="False"

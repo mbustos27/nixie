@@ -193,6 +193,29 @@
                 Text="{x:Bind lc:PageGrid.Title(ViewModel.Title), Mode=OneWay}" />
 
             <!--
+                1.23.9: a list of the server's that couldn't be read (its collections, the playlists), said over the rows the page
+                does show, with Try again: here under the title, where it is seen (the page's LoadStateView is under the last row,
+                so its own bar is off: ShowsProblem). Collapsed with the bar closed, so the stack's spacing isn't kept for it
+            -->
+            <InfoBar
+                x:Name="UnreadBar"
+                CornerRadius="{StaticResource GlassCardCornerRadius}"
+                IsClosable="False"
+                IsOpen="{x:Bind ViewModel.State.HasProblem, Mode=OneWay}"
+                Message="{x:Bind ViewModel.State.Message, Mode=OneWay}"
+                Severity="Warning"
+                Title="{x:Bind ViewModel.State.Title, Mode=OneWay}"
+                Visibility="{x:Bind ViewModel.State.HasProblem, Mode=OneWay}">
+                <InfoBar.ActionButton>
+                    <Button
+                        x:Name="UnreadRetryButton"
+                        Command="{x:Bind ViewModel.State.RetryCommand}"
+                        Content="{x:Bind ViewModel.State.RetryText, Mode=OneWay}"
+                        Style="{StaticResource NixieCompactButtonStyle}" />
+                </InfoBar.ActionButton>
+            </InfoBar>
+
+            <!--
                 1.16: Tonight's pick: one title not watched, why, Play, and Another. A fixed height, so the item that comes after
                 (its summary and backdrop) moves nothing
             -->
@@ -493,7 +516,10 @@
             </lc:RowList>
 
             <!--  loading, nothing yet, or the server could not be read: said, with Retry  -->
-            <lc:LoadStateView ShowsLoading="True" State="{x:Bind ViewModel.State}" />
+            <lc:LoadStateView
+                ShowsLoading="True"
+                ShowsProblem="False"
+                State="{x:Bind ViewModel.State}" />
         </StackPanel>
     </ScrollView>
 </Page>

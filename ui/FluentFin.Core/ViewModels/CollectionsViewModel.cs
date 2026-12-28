@@ -571,9 +571,10 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		// 1.9 (the review's Minor 2): the shows' summaries matched anew while the page was away (the pass finished, or the
 		// categories went off): the page listened to none of it, so its categories are made again from them
 		changed |= !ReferenceEquals(TextMatches.Shared, _textLeft);
+		var unreadBefore = (_boxSetsRead, _playlistsRead); // 1.23.9
 		if (stale)
 		{
-			var boxSets = JellyfinClient.GetBoxSets();
+			var boxSets = Services.BoxSetsReads.ReadAsync(JellyfinClient); // 1.23.9: with whether the list is whole
 			var playlists = JellyfinClient.GetPlaylists();
 			try
 			{
@@ -586,16 +587,26 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 
 			static bool Same(IReadOnlyList<BaseItemDto> a, IReadOnlyList<BaseItemDto> b) =>
 				a.Select(x => (x.Id, x.Name, x.ChildCount, x.UserData?.UnplayedItemCount)).SequenceEqual(b.Select(x => (x.Id, x.Name, x.ChildCount, x.UserData?.UnplayedItemCount)));
-			if (boxSets.IsCompletedSuccessfully && boxSets.Result?.Items is { } sets && !Same(sets, _boxSets))
+			// 1.23.9: a list read in part never replaces one the page holds whole (the rows it lacks would go, with nothing said); it
+			// does replace one the page couldn't read, and a whole one takes the warning away (below)
+			if (boxSets.IsCompletedSuccessfully && boxSets.Result is { Sets.Items: { } sets } read && (read.Whole || _boxSetsRead != ListRead.Whole))
 			{
-				_boxSets = sets;
-				changed = true;
+				_boxSetsRead = ReadOf(read);
+				if (!Same(sets, _boxSets))
+				{
+					_boxSets = sets;
+					changed = true;
+				}
 			}
 
-			if (playlists.IsCompletedSuccessfully && playlists.Result?.Items is { } lists && !Same(lists, _playlists))
+			if (playlists.IsCompletedSuccessfully && playlists.Result?.Items is { } lists)
 			{
-				_playlists = lists;
-				changed = true;
+				_playlistsRead = ListRead.Whole;
+				if (!Same(lists, _playlists))
+				{
+					_playlists = lists;
+					changed = true;
+				}
 			}
 		}
 
@@ -619,6 +630,12 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		{
 			what = "a newer index shown";
 			OnIndexChanged(this, current);
+		}
+
+		// 1.23.9: a list the page couldn't read was read now (or more of it): the warning over the rows says what is still missing, or goes
+		if (unreadBefore != (_boxSetsRead, _playlistsRead) && State.IsLoaded)
+		{
+			await State.RefreshBehindAsync(() => Task.FromResult(Outcome()));
 		}
 
 		Pictures.Again(left); // 1.21.1: the posters still blank, once the rows made again have read theirs
@@ -759,9 +776,65 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 	// 1.7.1: the page has a row (a first read's first pages may be the first)
 	private TaskCompletionSource _firstRows = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+	// ---- 1.23.9 (the shipped-feature review's 3): a list that couldn't be read is said, never shown as "none" ----
+
+	/// <summary>How much of a server list the page holds.</summary>
+	internal enum ListRead
+	{
+		Whole,
+
+		/// <summary>One of the lists behind it couldn't be read (Silo's two collections lists).</summary>
+		Part,
+
+		/// <summary>It couldn't be read at all.</summary>
+		None,
+	}
+
+	// what the last read of each gave, and why not, in the words of the load that read them (its AnswerTrace)
+	private ListRead _boxSetsRead = ListRead.Whole;
+	private ListRead _playlistsRead = ListRead.Whole;
+	private string _unreadWhy = "";
+
+	/// <summary>
+	/// How the page's load ends, from what it shows and what it couldn't read. Nothing to show and a read behind it failed: a failure
+	/// with Try again (it said "No collections yet" with Refresh). Something to show: the rows, with a warning naming what is missing
+	/// (the main page dropped the server's row and said nothing). A See all says only what its own grid lacks.
+	/// </summary>
+	private LoadOutcome Outcome()
+	{
+		var sets = Place.SeeAll && Place.Section != CollectionsSection.Server ? ListRead.Whole : _boxSetsRead;
+		var lists = Place.SeeAll && Place.Section != CollectionsSection.Playlists ? ListRead.Whole : _playlistsRead; // (Made by Nixie's and Saved's grids are made on this PC)
+		var unread = sets != ListRead.Whole || lists != ListRead.Whole;
+		if (Rows.Count == 0 && GridTiles.Count == 0)
+		{
+			if (!unread)
+			{
+				return LoadOutcome.Empty("No collections yet", $"Box sets and playlists on {LoadMessages.ServerName()}, and the collections Nixie makes from your libraries, appear here.");
+			}
+
+			var what = !Place.SeeAll ? "your collections" : Place.Section == CollectionsSection.Playlists ? "your playlists" : "the server's collections";
+			return LoadOutcome.Failed($"Couldn't load {what}", _unreadWhy);
+		}
+
+		return unread ? LoadOutcome.Partly(UnreadTitle(sets, lists), _unreadWhy) : LoadOutcome.Loaded;
+	}
+
+	/// <summary>The warning's title over the rows shown: what is missing from them.</summary>
+	internal static string UnreadTitle(ListRead sets, ListRead lists) => (sets, lists) switch
+	{
+		(ListRead.None, ListRead.Whole) => "The server's collections couldn't be loaded",
+		(ListRead.Part, ListRead.Whole) => "Some of the server's collections couldn't be loaded",
+		(ListRead.Whole, _) => "Your playlists couldn't be loaded",
+		(ListRead.Part, _) => "Some of the server's collections and your playlists couldn't be loaded",
+		_ => "The server's collections and your playlists couldn't be loaded",
+	};
+
+	private static ListRead ReadOf(Services.BoxSetsRead read) => read.Sets is null ? ListRead.None : read.InPart ? ListRead.Part : ListRead.Whole;
+	// end 1.23.9
+
 	private async Task<LoadOutcome> Load()
 	{
-		var boxSets = JellyfinClient.GetBoxSets();
+		var boxSets = Services.BoxSetsReads.ReadAsync(JellyfinClient); // 1.23.9: with whether the list is whole
 		var playlists = JellyfinClient.GetPlaylists();
 		var mine = PinsAndFilters(); // 1.7.3: after the retired kinds' pins and filters are removed
 		var known = index.SavedAsync(); // 1.7.1: the index in memory, else the saved one (never the server's: that comes behind it)
@@ -769,12 +842,16 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 		var building = BuildSoon(known);
 		await Task.WhenAll(boxSets, playlists, mine, building);
 		var current = known.Result;
-		if (boxSets.Result is null && playlists.Result is null && current is null)
+		// 1.23.9: what couldn't be read is kept with the load's own words for it (this load's trace: busy, refused, or the connection)
+		_boxSetsRead = ReadOf(boxSets.Result);
+		_playlistsRead = playlists.Result is null ? ListRead.None : ListRead.Whole;
+		_unreadWhy = _boxSetsRead != ListRead.Whole || _playlistsRead != ListRead.Whole ? LoadMessages.WhyNotRead() : "";
+		if (boxSets.Result.Sets is null && playlists.Result is null && current is null)
 		{
-			return LoadMessages.CouldNotLoad("your collections");
+			return LoadOutcome.Failed("Couldn't load your collections", _unreadWhy);
 		}
 
-		_boxSets = boxSets.Result?.Items ?? [];
+		_boxSets = boxSets.Result.Sets?.Items ?? [];
 		_playlists = playlists.Result?.Items ?? [];
 		(_saved, _favorites) = mine.Result;
 		IsReadingIndex = current is null;
@@ -826,9 +903,7 @@ public partial class CollectionsViewModel(IJellyfinClient jellyfinClient, Global
 			}
 		}
 
-		return Rows.Count == 0 && GridTiles.Count == 0
-			? LoadOutcome.Empty("No collections yet", $"Box sets and playlists on {LoadMessages.ServerName()}, and the collections Nixie makes from your libraries, appear here.")
-			: LoadOutcome.Loaded;
+		return Outcome(); // 1.23.9: a list that couldn't be read is a failure or a warning, never "No collections yet"
 	}
 
 	/// <summary>The first read of the index while the page shows (tests wait for it); done when there is none.</summary>

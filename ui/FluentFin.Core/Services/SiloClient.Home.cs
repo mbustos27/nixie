@@ -63,6 +63,32 @@ public static class ItemMarks
 }
 
 /// <summary>
+/// Nixie 1.23.9 (the shipped-feature review's 3): the collections list as it was read. <paramref name="Sets"/> is null when nothing could
+/// be read; <paramref name="InPart"/>: one of the lists behind it couldn't be (Silo reads the server's collections and the profile's own
+/// apart), so what is missing from <paramref name="Sets"/> is not known to be absent, and an empty one is not "none".
+/// </summary>
+public sealed record BoxSetsRead(BaseItemDtoQueryResult? Sets, bool InPart)
+{
+	/// <summary>Nothing is missing: every list behind it was read.</summary>
+	public bool Whole => Sets is not null && !InPart;
+}
+
+/// <summary>Nixie 1.23.9: a client whose collections list can be read in part (<see cref="SiloClient"/>).</summary>
+public interface IBoxSetsReads
+{
+	Task<BoxSetsRead> ReadBoxSets(CancellationToken cancellationToken = default);
+}
+
+/// <summary>Nixie 1.23.9: the collections list of the client in use, with whether it is whole; a Jellyfin server's is one read, whole or not at all.</summary>
+public static class BoxSetsReads
+{
+	public static async Task<BoxSetsRead> ReadAsync(IJellyfinClient client, CancellationToken cancellationToken = default) =>
+		(client is ServerClient router ? router.Active : client) is IBoxSetsReads reads
+			? await reads.ReadBoxSets(cancellationToken) ?? new BoxSetsRead(null, false)
+			: new BoxSetsRead(await client.GetBoxSets(cancellationToken), false);
+}
+
+/// <summary>
 /// Nixie 1.11 (silo, S4): what Home's members need of the other streams, in one place: S1's native session (an authenticated request of any
 /// method, refreshed and counted in the account's budget) and S2's catalog (its mappers, the server's ids, its reads). <see cref="SiloClient"/>
 /// reaches them only through this: in the app, <see cref="SiloClient.NativeHomeSession"/>.
@@ -122,7 +148,7 @@ internal interface ISiloHomeSession
 /// addresses; nothing throws but cancellation.</item>
 /// </list>
 /// </summary>
-public sealed partial class SiloClient : IHomeDismissals, IItemMarks
+public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsReads
 {
 	/// <summary>
 	/// 1.23.9: a mark goes to a title with a content id only (<see cref="ContentIdOf"/>, the same lookup the writes use). With no native
@@ -808,11 +834,17 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks
 	/// shared ones (<c>collections</c>, one list), in Silo's own order (1.12, B5). A list that can't be read is left out; null only when
 	/// neither could be.
 	/// </summary>
-	public async Task<BaseItemDtoQueryResult?> GetBoxSets(CancellationToken cancellationToken = default)
+	public async Task<BaseItemDtoQueryResult?> GetBoxSets(CancellationToken cancellationToken = default) => (await ReadBoxSets(cancellationToken)).Sets;
+
+	/// <summary>
+	/// 1.23.9 (the shipped-feature review's 3): <see cref="GetBoxSets"/>, saying when one of its two lists couldn't be read
+	/// (<see cref="BoxSetsRead.InPart"/>): the Collections page showed what came as the whole list, and an empty one as "No collections yet".
+	/// </summary>
+	public async Task<BoxSetsRead> ReadBoxSets(CancellationToken cancellationToken = default)
 	{
 		if (HomeSession is not { } session)
 		{
-			return null;
+			return new BoxSetsRead(null, false);
 		}
 
 		var watch = Stopwatch.StartNew();
@@ -860,7 +892,7 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks
 		cancellationToken.ThrowIfCancellationRequested();
 		if (read == 0)
 		{
-			return null;
+			return new BoxSetsRead(null, false);
 		}
 
 		session.Saved();
@@ -869,8 +901,8 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks
 		// and shared ones in the profile's order (listCollections). It was by name
 		List<BaseItemDto> named = [.. sets.DistinctBy(x => x.Id)];
 		ViewModels.CollectionNames.RememberBoxSets(named); // as JellyfinClient's: tidy names stay unique against the list read
-		_logger.LogDebug("[silo] the collections list read in {Ms} ms ({Count})", watch.ElapsedMilliseconds, named.Count);
-		return new BaseItemDtoQueryResult { Items = named, TotalRecordCount = named.Count, StartIndex = 0 };
+		_logger.LogDebug("[silo] the collections list read in {Ms} ms ({Count}{Part})", watch.ElapsedMilliseconds, named.Count, read < 2 ? ", one list unread" : "");
+		return new BoxSetsRead(new BaseItemDtoQueryResult { Items = named, TotalRecordCount = named.Count, StartIndex = 0 }, InPart: read < 2);
 	}
 
 	// a collection of either list into S2's collection card (SectionCollectionCard: id, source, title, poster, count, library), then mapped
