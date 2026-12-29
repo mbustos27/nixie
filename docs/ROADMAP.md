@@ -1,5 +1,14 @@
 # Nixie roadmap
 
+Updated 2026-12-28, 10:40 PM PT: **Nixie for TV 1.5.3 is released** (10:38 PM PT, tag v1.5.3 on 6fedf153 of nixie-tv; signed by the owner) and installed on the owner's TV.
+
+- **What's in it:** on Silo, picture subtitles (PGS, VobSub, DVB) inside the played file are read from the file by the TV's player; when the player lists no fitting track, Nixie asks the server for a burn-in, and a failed ask never ends a play. Match frame rate keeps the video's mode for 12 seconds after the player closes, so a next video at the same rate causes no black screen. The loading tube counts at 600 ms per digit with a fade.
+- **Why 1.5.2 was not enough:** on the real server the session is direct play of the original file and the picture subtitles are streams of that file; 1.5.2 treated them as separate files and gave up. The first 1.5.3 build still missed them: the player lists a parsed track under its own cue format and keeps the file's format in the codecs field. The second build reads that field.
+- **Seen on the real TV and Silo server (owner, 10:37 PM):** PGS shows; the log says "read from the file, found by stream_index (13 text tracks, 3 of them pictures)". The frame-rate hold was seen in the log (held 12 s, restored once).
+- **Checks:** app tests 1,173 run, 2 failed in the known flaky Home test (rerun alone 10 of 10 passed); other modules were run on the commit before the last one-file fix (2,159 passed, 0 failed, 10 skipped); detekt clean; release check 12 of 12; same contents as the tested unsigned build; Defender no threats; published digests match; the short link serves the file.
+- **Not checked:** VobSub and DVB on a real file; the burn-in path on a real server (the server answered the ask with the same plan); the cross-fade of the loading tube by eye.
+- **Left for TV 1.5.4:** "Made by Nixie" collections on TV (other session's branch wip/tv-made-by-nixie; review found 2 Majors, sent back), the flaky Home test (cause found: view-model work returning to Main after the test resets it), review Minors, about 6 parity rows with desktop's Silo fixes. The CHANGELOG's 1.5.3 known-issue line says "not yet on a TV with a real Silo server"; the release notes were corrected by hand, the file is to be corrected in 1.5.4.
+
 Updated 2026-12-28, 1:25 PM PT: **Nixie for TV 1.5.2 is released** (1:21 PM PT, tag v1.5.2 on d7535079 of nixie-tv; signed by the owner; there is no 1.5.1).
 
 - **What's in it:** picture subtitles (PGS, VobSub, DVB) that a server has as separate files show when picked: Nixie asks the server to draw them into the picture, so the title reloads for a moment. When the server can't, the title plays without them and Nixie says so. In 1.5.0 picking them showed nothing. Text subtitles are unchanged.
