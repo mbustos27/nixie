@@ -510,6 +510,7 @@ public sealed class PageStateTests : IDisposable
 	{
 		var views = counts.Select((_, i) => View(i == 0 ? "Movies" : $"Library {i}")).ToList();
 		_client.Setup(x => x.GetUserViews()).ReturnsAsync(views);
+		_client.Setup(x => x.GetUserViewsOrNull()).ReturnsAsync(views); // 1.23.11: the server answered, with none when there are none
 		foreach (var (view, count) in views.Zip(counts))
 		{
 			_client.Setup(x => x.GetLatestItems(It.Is<BaseItemDto>(v => v.Id == view.Id))).ReturnsAsync([.. Items(count).Items!]);

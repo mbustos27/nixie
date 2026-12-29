@@ -224,6 +224,14 @@ public partial class HomeViewModel
 		}
 
 		var all = HomeNewRows.Merge([.. answers.OfType<List<BaseItemDto>>()]);
+		// 1.23.11 (the Home rows hunt, m2): a library of the row got no answer. The row's saved cards stay whole (the others' answer
+		// alone dropped that library's titles without a word), and with nothing from the others the row is unread, not empty (it was
+		// taken off the page and its kind remembered as having nothing new)
+		if (answers.Any(x => x is null) && (row.Items.Count > 0 || all.Count == 0))
+		{
+			return null;
+		}
+
 		row.AllItems = all;
 		return [.. all.Take(HomeNewRows.MergedLength)];
 	}

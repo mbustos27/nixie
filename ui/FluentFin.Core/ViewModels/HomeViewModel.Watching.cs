@@ -14,6 +14,13 @@ public partial class HomeViewModel
 	public const string NothingWatchingText =
 		"Nothing to continue or up next. A film or an episode you stop part-way through, and the next episode of a show you're watching, appear here.";
 
+	/// <summary>
+	/// Nixie 1.23.11 (the Home rows hunt, m5): the line when Continue watching is empty because this PC's setting hides what wasn't
+	/// played for <paramref name="days"/> days ("Nothing to continue" said there was nothing stopped part-way, over titles that were).
+	/// </summary>
+	public static string NothingRecentText(int days) =>
+		$"Nothing to continue from the last {days} days, and nothing up next. Continue watching hides titles not played for {days} days; the limit is in Settings.";
+
 	/// <summary>The line, or "" when the rows show (or can't be said to be empty).</summary>
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(HasWatchingNote))]
@@ -40,5 +47,14 @@ public partial class HomeViewModel
 	}
 
 	private void UpdateWatchingNote() =>
-		WatchingNote = _watchingAnswered && !IsContinueLoading && !IsNextUpLoading && !HasContinueItems && !HasNextUpItems ? NothingWatchingText : "";
+		WatchingNote = !_watchingAnswered || IsContinueLoading || IsNextUpLoading || HasContinueItems || HasNextUpItems ? ""
+			: HiddenByAge() is > 0 and var days ? NothingRecentText(days) : NothingWatchingText;
+
+	// 1.23.11 (m5): the days of "hide after" when it hides a title of the server's answer that would show without it; else 0
+	private int HiddenByAge()
+	{
+		var days = HideContinueWatchingAfterDays;
+		var now = _time.GetUtcNow();
+		return days > 0 && _continueAnswer.Any(x => ContinueWatchingRules.IsStale(x, now, days) && !ContinueWatchingRules.IsWatchedNotInProgress(x)) ? days : 0;
+	}
 }

@@ -138,15 +138,6 @@ public partial class HomeViewModel
 		for (var i = 0; i < wanted.Count; i++)
 		{
 			var at = SiloRows.ToList().FindIndex(x => x.Kind == wanted[i]);
-			var row = at >= 0 ? SiloRows[at] : new SiloHomeRowViewModel(wanted[i]);
-			if (at < 0)
-			{
-				SiloRows.Insert(i, row);
-			}
-			else if (at != i)
-			{
-				SiloRows.Move(at, i);
-			}
 
 			// Nixie 1.15.1: a show is one card (a later episode of it is the same title), and Watch tonight leaves the shows the hero, Up next and
 			// Continue watching already have. Nixie 1.16: and a title is in one of Silo's rows (by its show)
@@ -155,16 +146,28 @@ public partial class HomeViewModel
 			var first = seen.Take([.. items.Select(HomeTitles.TitleKey).OfType<Guid>()], SiloRowLength, ownOrder: wanted[i] == SiloShelfKind.Favorites, least: 1).ToHashSet(); // the server's own row: any card left shows it
 			var done = new HashSet<Guid>();
 			var shown = items.Where(x => HomeTitles.TitleKey(x) is not { } id || (first.Contains(id) && done.Add(id))).Take(SiloRowLength).ToList();
+			// 1.23.11 (the Home rows hunt, m8): a row with nothing left to show is never put in: it was added and taken out again at each
+			// change of the hero, Up next or Continue watching (two changes of the page's rows for nothing)
 			if (shown.Count == 0)
 			{
-				SiloRows.RemoveAt(i);
+				if (at >= 0)
+				{
+					SiloRows.RemoveAt(at);
+				}
+
 				wanted.RemoveAt(i--);
 				continue;
 			}
 
-			if (!KeepCards(row.Items, shown))
+			var row = at >= 0 ? SiloRows[at] : new SiloHomeRowViewModel(wanted[i]);
+			row.Items = CardsOf(row.Items, shown); // 1.23.11 (M2): in place; (m8) a new row has its cards before the page gets it
+			if (at < 0)
 			{
-				row.Items = [.. shown.Select(BaseItemViewModel.FromDto)];
+				SiloRows.Insert(i, row);
+			}
+			else if (at != i)
+			{
+				SiloRows.Move(at, i);
 			}
 		}
 	}

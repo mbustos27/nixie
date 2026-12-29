@@ -52,7 +52,8 @@ public sealed partial class SiloHomeHideTests : IDisposable
 
 	public SiloHomeHideTests()
 	{
-		_client = new SiloClient(new CoreListLogger<SiloClient>()) { HomeSessionForTests = _silo };
+		// 1.23.11: the libraries answer too (with none): unread, they are a part of Home that couldn't be loaded
+		_client = new SiloClient(new CoreListLogger<SiloClient>()) { HomeSessionForTests = _silo, ViewsForTests = () => [] };
 		_cache = new HomeCache(_folder, _socket, new CoreListLogger<HomeCache>(), _clock);
 		_silo.Answer = Answer;
 	}

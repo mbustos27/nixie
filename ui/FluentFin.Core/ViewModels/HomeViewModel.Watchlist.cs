@@ -77,10 +77,7 @@ public partial class HomeViewModel
 		_watchlistAll = items;
 		_watchlistWhole = whole;
 		var shown = items.Take(WatchlistRowLength).ToList();
-		if (!KeepCards(WatchlistItems, shown))
-		{
-			WatchlistItems = [.. shown.Select(BaseItemViewModel.FromDto)];
-		}
+		WatchlistItems = CardsOf(WatchlistItems, shown); // 1.23.11 (M2): in place
 
 		HasWatchlistItems = WatchlistItems.Count > 0 && !SiloHides(HomeRowKey.Watchlist); // 1.13 (silo2, #18): unless the profile hid it on Silo
 	}

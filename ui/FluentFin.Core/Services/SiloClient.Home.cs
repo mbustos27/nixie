@@ -33,6 +33,23 @@ public interface IHomeDismissals
 	Task<bool> UndismissAsync(BaseItemDto card, HomeSurface surface, CancellationToken cancellationToken = default);
 }
 
+/// <summary>
+/// Nixie 1.23.11 (the Home rows hunt, M3): a client whose Home rows share a read under way (Silo's Continue watching and Next up are one
+/// read). What the server has just changed without a write of this client's (a play was reported, a watch state came over the socket):
+/// a read begun before that isn't handed to an ask made after it.
+/// </summary>
+public interface IHomeReads
+{
+	/// <summary>The next ask for Home's rows starts a read of its own.</summary>
+	void StartAfterNow();
+}
+
+/// <summary>Nixie 1.23.11 (M3): through the app's router; nothing to do on a Jellyfin server (each ask there is a request of its own).</summary>
+public static class HomeReads
+{
+	public static void StartAfterNow(IJellyfinClient? client) => ((client is ServerClient router ? router.Active : client) as IHomeReads)?.StartAfterNow();
+}
+
 /// <summary>Nixie 1.11 (silo, S4): the dismissals of the client in use, through the app's router; null for a Jellyfin server.</summary>
 public static class HomeDismissals
 {
@@ -148,7 +165,7 @@ internal interface ISiloHomeSession
 /// addresses; nothing throws but cancellation.</item>
 /// </list>
 /// </summary>
-public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsReads
+public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsReads, IHomeReads
 {
 	/// <summary>
 	/// 1.23.9: a mark goes to a title with a content id only (<see cref="ContentIdOf"/>, the same lookup the writes use). With no native
@@ -257,6 +274,9 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 
 	/// <summary>Tests: S1's session and S2's catalog as a test gives them.</summary>
 	internal ISiloHomeSession? HomeSessionForTests { get; set; }
+
+	/// <summary>Tests: the libraries' answer (null: unread), where no catalog session reads them (<see cref="HomeSessionForTests"/>). Nixie 1.23.11.</summary>
+	internal Func<IReadOnlyList<BaseItemDto>?>? ViewsForTests { get; set; }
 
 	/// <summary>Tests: the clock of the writes' times.</summary>
 	internal TimeProvider HomeTime { get; set; } = TimeProvider.System;
@@ -458,6 +478,9 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 			return read;
 		}
 	}
+
+	/// <summary>Nixie 1.23.11 (M3): a play was reported, or a watch state came: as after a write (<see cref="ForgetHome"/>).</summary>
+	void IHomeReads.StartAfterNow() => ForgetHome();
 
 	/// <summary>A write changed what the rows show: a read begun before it isn't shared with a later ask.</summary>
 	private void ForgetHome()

@@ -51,6 +51,13 @@ public sealed record HomeFailedRow(BaseItemDto Library, int Index);
 /// <summary>The snapshot to show at once (none when there is none), whether it is fresh enough to skip a refresh, and the server changes seen when it was read.</summary>
 public sealed record CachedHome(HomeSnapshot? Snapshot, bool IsFresh, int ChangesSeen)
 {
+	/// <summary>
+	/// Nixie 1.23.11 (the Home rows hunt, M1): the page was saved with a part of it unread (Continue watching, Up next or the libraries got
+	/// no answer). A visit while it is fresh still says so, and asks the page again once its wait is over (<see cref="HomeCache.WholePage"/>):
+	/// a failed read is never shown as an empty row.
+	/// </summary>
+	public bool Unread { get; init; }
+
 	/// <summary>Nixie 1.14.5: the rows that had failed on their own when a fresh page was saved (none from disk: that page is refreshed whole).</summary>
 	public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
 }
@@ -93,6 +100,8 @@ public sealed class HomeCache : IDisposable
 
 	private sealed record Remembered(string Key, HomeSnapshot Snapshot, long SavedAt, bool Changed)
 	{
+		public bool Unread { get; init; } // 1.23.11 (M1)
+
 		public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
 	}
 
@@ -103,6 +112,12 @@ public sealed class HomeCache : IDisposable
 	/// <summary>Nixie 1.14.5: how long after its <paramref name="failures"/>-th failure in a row a row is asked again by a visit: 15 s, doubling, at most <see cref="FreshFor"/>.</summary>
 	public static TimeSpan RowBackoff(int failures) =>
 		TimeSpan.FromSeconds(Math.Min(FreshFor.TotalSeconds, 15 * Math.Pow(2, Math.Clamp(failures - 1, 0, 16))));
+
+	/// <summary>
+	/// Nixie 1.23.11 (the Home rows hunt, M1): the row id the page's own failures are counted under (Continue watching, Up next, the
+	/// libraries), so a page saved with a part unread is asked again by a visit after the same wait as a row (<see cref="RowBackoff"/>).
+	/// </summary>
+	public static readonly Guid WholePage = new("7b0e0c1e-5f0a-4a54-9d3b-2f6a1c23110a");
 
 	/// <summary>Nixie 1.14.5: a row's read failed (on a load, a visit's ask or its Try again).</summary>
 	public void RowFailed(string serverUrl, Guid userId, Guid rowId)
@@ -149,6 +164,17 @@ public sealed class HomeCache : IDisposable
 				MarkStale();
 			}
 		});
+		ItemUserData.Changed += OnMarkedHere;
+	}
+
+	// Nixie 1.23.11 (the Home rows hunt, m3): a watched mark or a favorite made in Nixie changes what Home shows whether or not the
+	// server says so afterwards (its live updates can be down): the next visit asks again. A mark the server didn't take changed nothing.
+	private void OnMarkedHere(object? sender, ItemUserDataChangedEventArgs e)
+	{
+		if (!e.Failed)
+		{
+			MarkStale();
+		}
 	}
 
 	/// <summary>
@@ -316,7 +342,7 @@ public sealed class HomeCache : IDisposable
 			changes = _changes;
 			if (_memory is { } memory && memory.Key == key)
 			{
-				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows };
+				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows, Unread = memory.Unread };
 			}
 		}
 
@@ -361,8 +387,9 @@ public sealed class HomeCache : IDisposable
 	/// drops it. Nixie 1.14.5 (BH-1123-m1; the review of wip/1145-minors, Minor 5): <paramref name="failedRows"/>, the rows that failed
 	/// on their own (a snapshot keeps none), kept beside it in memory: a visit while it is fresh shows them in their places and asks
 	/// only them again (<see cref="MayAskRowAgain"/>). The file keeps none: a page read from disk is refreshed whole.
+	/// Nixie 1.23.11 (M1): <paramref name="unread"/>, a part of the page got no answer (<see cref="CachedHome.Unread"/>), in memory only too.
 	/// </summary>
-	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, IReadOnlyList<HomeFailedRow>? failedRows = null)
+	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, IReadOnlyList<HomeFailedRow>? failedRows = null, bool unread = false)
 	{
 		var key = Key(serverUrl, userId);
 		string? login;
@@ -373,7 +400,7 @@ public sealed class HomeCache : IDisposable
 				return;
 			}
 
-			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [] };
+			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [], Unread = unread };
 			_logins.TryGetValue(key, out login);
 		}
 
@@ -604,6 +631,7 @@ public sealed class HomeCache : IDisposable
 
 	public void Dispose()
 	{
+		ItemUserData.Changed -= OnMarkedHere;
 		_subscription.Dispose();
 		_writing.Dispose();
 	}

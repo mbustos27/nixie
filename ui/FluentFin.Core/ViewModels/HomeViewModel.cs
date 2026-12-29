@@ -120,6 +120,10 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private int _continueChanges;
 	private int _nextUpChanges;
 
+	// 1.23.11 (the Home rows hunt, M1): the last load left a part of the page unread (Continue watching, Up next or the libraries): kept
+	// with the saved page (HomeCache.Save), whoever saves it
+	private bool _unread;
+
 	public IJellyfinClient JellyfinClient { get; } = jellyfinClient;
 
 	public Task OnNavigatedFrom()
@@ -219,7 +223,9 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 			var failed = false;
 			var unreachable = false; // 1.13 (clear): no answer at all, over the saved page
-			if (retry || !cached.IsFresh)
+			// 1.23.11 (the Home rows hunt, M1): a page saved with a part unread is asked again by a visit, once its wait is over
+			var unreadDue = cached.Unread && homeCache.MayAskRowAgain(serverUrl ?? "", userId, HomeCache.WholePage);
+			if (retry || !cached.IsFresh || unreadDue)
 			{
 				// a Retry shows an empty section's placeholders again while it asks for it again; a saved page's empty
 				// section stays hidden while the page refreshes (placeholders that then go would move every row below)
@@ -231,9 +237,22 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 				var continueLoaded = UpdateContinueItems(newest);
 				var nextUpLoaded = UpdateNextUpItems(newest);
-				await Task.WhenAll(continueLoaded, nextUpLoaded, UpdateRecentItems(newest), UpdateNixieRows(), UpdateWatchlistRow(newest), UpdateSiloRows(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist; 1.13 (silo2): Silo's rows
+				var librariesRead = UpdateRecentItems(newest); // 1.23.11 (m4): false when the libraries couldn't be read
+				await Task.WhenAll(continueLoaded, nextUpLoaded, librariesRead, UpdateNixieRows(), UpdateWatchlistRow(newest), UpdateSiloRows(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist; 1.13 (silo2): Silo's rows
 				await NewInShownAgain(newest); // 1.13 (silo2, #18)
-				failed = !continueLoaded.Result || !nextUpLoaded.Result;
+				failed = !continueLoaded.Result || !nextUpLoaded.Result || !librariesRead.Result;
+				// 1.23.11 (M1): the page is saved as it is, with what it couldn't read: the next visit says so too, and asks again after a
+				// wait that doubles (it was saved as fresh, and for five minutes Home said "Nothing to continue or up next" over a failed read)
+				_unread = failed;
+				if (failed)
+				{
+					homeCache.RowFailed(serverUrl ?? "", userId, HomeCache.WholePage);
+				}
+				else
+				{
+					homeCache.RowAnswered(serverUrl ?? "", userId, HomeCache.WholePage);
+				}
+
 				// 1.23.4 (the 1.23.3 review's m3): on a native Silo profile with no Next Up row of Silo's own, one read gives both rows
 				// (1.23.3), so both are unread when only that read got no answer while Silo answered the rest of Home: that is "Some of Home
 				// couldn't be loaded", as 1.23.2 said, not "Can't reach the server" (SawAnswerRead: Silo answered a read of this load)
@@ -242,11 +261,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
 					WatchlistSaved(); // 1.12 (B6)
-					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows()); // 1.14.5 (BH-1123-m1)
+					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unread); // 1.14.5 (BH-1123-m1); 1.23.11 (M1)
 				}
 			}
 			else
 			{
+				failed = _unread = cached.Unread; // 1.23.11 (M1): not asked again yet (its wait): still said, never shown as empty
 				await RefreshNixieIfNewDay(); // 1.8 (P1-1): a page saved under five minutes ago, before midnight: the new day's rows behind
 				if (!behind && cached.FailedRows.Count > 0)
 				{
@@ -327,15 +347,19 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private HomeSnapshot? Snapshot()
 	{
 		var rows = RecentItems.Where(x => !x.IsLoading && x.Items.Count > 0).Select(x => new HomeSnapshotRow(x.Library, SavedCards(x))).ToList();
-		return _continueAnswer.Count + _nextUpAnswer.Count + rows.Count + SiloRows.Count == 0
-			? null
-			: new HomeSnapshot([.. _continueAnswer], [.. _nextUpAnswer], rows, [.. _emptyLibraries])
-			{
-				NixieRows = NixieSnapshot(), WatchlistItems = [.. WatchlistItems.Select(x => x.Dto)], // 1.6 collections; 1.12 (B6)
-				SiloRows = SiloSnapshot(), SiloHidden = [.. _siloHidden], // 1.13 (silo2)
-				SiloSections = SiloLayout.Sections, // 1.14 (D1 with silo2)
-			};
+		return _continueAnswer.Count + _nextUpAnswer.Count + rows.Count + SiloRows.Count == 0 ? null : SnapshotOf(rows);
 	}
+
+	// 1.23.11 (m6): what a loaded Home with none of those rows shows: the watchlist and Made by Nixie's rows, or nothing at all
+	private HomeSnapshot EmptySnapshot() => SnapshotOf([]);
+
+	private HomeSnapshot SnapshotOf(List<HomeSnapshotRow> rows) =>
+		new([.. _continueAnswer], [.. _nextUpAnswer], rows, [.. _emptyLibraries])
+		{
+			NixieRows = NixieSnapshot(), WatchlistItems = [.. WatchlistItems.Select(x => x.Dto)], // 1.6 collections; 1.12 (B6)
+			SiloRows = SiloSnapshot(), SiloHidden = [.. _siloHidden], // 1.13 (silo2)
+			SiloSections = SiloLayout.Sections, // 1.14 (D1 with silo2)
+		};
 
 	// fluentfin-mpv: an answer that matches what the page shows (a cached page that has not changed) keeps its cards,
 	// so a refresh does not redraw anything; they take the answer's item records all the same, so what changed without
@@ -353,6 +377,61 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			shown[i].Dto = items[i];
 		}
 		return true;
+	}
+
+	/// <summary>
+	/// Nixie 1.23.11 (the Home rows hunt, M2): a row takes an answer that differs from what it shows. A title that stays keeps its card (the
+	/// same object, with the answer's record and watch state), and the list changes in place: what left is removed, what came is inserted,
+	/// what moved is moved. Every card used to be made again for any difference, so each theme's row lost the card the keyboard was on and
+	/// put it on another title (Classic scrolled there by itself). A row keeping none of its titles is still replaced whole: changed in place
+	/// it would be empty for a moment, and an emptied row hands the keyboard to the next one.
+	/// </summary>
+	/// <returns>The row's list: <paramref name="shown"/>, or a new one when none of its titles stays.</returns>
+	internal static ObservableCollection<BaseItemViewModel> CardsOf(ObservableCollection<BaseItemViewModel> shown, IReadOnlyList<BaseItemDto> items)
+	{
+		if (KeepCards(shown, items))
+		{
+			return shown;
+		}
+
+		var kept = new Dictionary<Guid, BaseItemViewModel>();
+		foreach (var card in shown)
+		{
+			if (card.Dto?.Id is { } id)
+			{
+				kept.TryAdd(id, card);
+			}
+		}
+
+		var any = false;
+		var target = new List<BaseItemViewModel>(items.Count);
+		foreach (var dto in items)
+		{
+			// the same title: its id and its name (a card's name is drawn once; a renamed title gets a new card)
+			if (dto.Id is { } id && kept.TryGetValue(id, out var card) && card.Dto.Name == dto.Name && kept.Remove(id))
+			{
+				if (!SameUserData(card.Dto.UserData, dto.UserData))
+				{
+					card.UserData = UserItemDataViewModel.FromDto(dto.UserData); // its badges and its progress, drawn again
+				}
+
+				card.Dto = dto;
+				target.Add(card);
+				any = true;
+			}
+			else
+			{
+				target.Add(BaseItemViewModel.FromDto(dto));
+			}
+		}
+
+		if (!any)
+		{
+			return [.. target];
+		}
+
+		UpNextShelf.Apply(shown, target);
+		return shown;
 	}
 
 	private static bool Same(IReadOnlyList<BaseItemViewModel> shown, IReadOnlyList<BaseItemDto> items) =>
@@ -389,13 +468,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		_continueAnswer = items;
 		var visible = ContinueShownOf(items); // Nixie 1.13 (F5): shared with its See all's rest
 
-		if (!KeepCards(ContinueItems, visible))
-		{
-			ContinueItems = [.. visible.Select(BaseItemViewModel.FromDto)];
-		}
+		SetCards(() => ContinueItems = CardsOf(ContinueItems, visible)); // 1.23.11 (M2): in place
 		HasContinueItems = ContinueItems.Count > 0;
 		ShowNextUp();
 		RefreshHero();
+		UpdateWatchingNote(); // 1.23.11 (m5): its words follow the "hide after" setting and what it hides
 	}
 
 	/// <summary>
@@ -442,11 +519,26 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			HomeHides.Register(dto, this); // 1.12 (silo, B8): a Next up card's menu asks whose row it is on
 		}
 
-		if (!KeepCards(NextUpItems, items))
-		{
-			NextUpItems = [.. items.Select(BaseItemViewModel.FromDto)];
-		}
+		SetCards(() => NextUpItems = CardsOf(NextUpItems, items)); // 1.23.11 (M2): in place
 		HasNextUpItems = NextUpItems.Count > 0;
+	}
+
+	// 1.23.11 (M2): a row changing in place raises a change for each card that leaves, comes or moves: the hero is picked once, from
+	// the row as it ends up (whoever set the cards picks it), never from the steps between
+	private bool _settingCards;
+
+	private void SetCards(Action set)
+	{
+		var was = _settingCards;
+		_settingCards = true;
+		try
+		{
+			set();
+		}
+		finally
+		{
+			_settingCards = was;
+		}
 	}
 
 	/// <summary>
@@ -489,13 +581,19 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private void OnContinueItemsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
 	{
 		HasContinueItems = ContinueItems.Count > 0;
-		RefreshHero();
+		if (!_settingCards)
+		{
+			RefreshHero();
+		}
 	}
 
 	private void OnNextUpItemsCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
 	{
 		HasNextUpItems = NextUpItems.Count > 0;
-		RefreshHero();
+		if (!_settingCards)
+		{
+			RefreshHero();
+		}
 	}
 
 	private void ListenToUserDataChanges()
@@ -506,6 +604,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			.ObserveOn(RxSchedulers.MainThreadScheduler)
 			.Subscribe(async msg =>
 			{
+				HomeReads.StartAfterNow(JellyfinClient); // 1.23.11 (M3): what is asked from here on isn't answered by a read begun before this
 				foreach (var item in msg.Data?.UserDataList ?? [])
 				{
 					if (item.ItemId is not { } guid)
@@ -513,8 +612,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 						continue;
 					}
 
-					ProcessContinueWatchingItemChanged(item, guid);
-					await ProcessNextUpItemChanged(item, guid);
+					var nextWanted = ProcessContinueWatchingItemChanged(item, guid);
+					await ProcessNextUpItemChanged(item, guid, nextWanted);
 					ProcessRecentItemChanged(item, guid);
 					ProcessNixieItemChanged(item, guid); // 1.14 (the review of D1, Major 2)
 					ProcessSocialItemChanged(item, guid); // 1.20.1
@@ -574,16 +673,21 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	public static bool HasLatestRow(BaseItemDto view) =>
 		view.CollectionType is not (BaseItemDto_CollectionType.Music or BaseItemDto_CollectionType.Boxsets or BaseItemDto_CollectionType.Playlists);
 
-	private async Task UpdateRecentItems(Func<bool>? newest = null)
+	/// <returns>1.23.11 (the Home rows hunt, m4): false when the libraries couldn't be read (none is an answer).</returns>
+	private async Task<bool> UpdateRecentItems(Func<bool>? newest = null)
 	{
 		// fluentfin-mpv: a row per view at once, in the server's order: the cached row of that library, a placeholder, or
 		// (a library that had nothing recent last time) none until it has; each fills in, or goes, as its request answers
 		// Nixie 1.4.0 (the UX review's X3, CL-M5): no "New in Collections" or "New in Playlists": a box set is made when a film is
 		// imported, so the row repeated "New in Movies" (and fed the hero); HasLatestRow
-		var views = (await JellyfinClient.GetUserViews()).Where(HasLatestRow).Where(x => !NewInHidden(x)).ToList(); // 1.13 (silo2, #18): less the kinds the profile hid on Silo
-		if ((views.Count == 0 && RecentItems.Count > 0) || newest?.Invoke() == false)
+		var libraries = await JellyfinClient.GetUserViews();
+		// 1.23.11 (m4): none is an empty server or a failed read (GetUserViews answers both with none): Home said nothing of the second,
+		// and with nothing else on it "Nothing to watch yet"
+		var read = libraries.Count > 0 || await JellyfinClient.GetUserViewsOrNull() is not null;
+		var views = libraries.Where(HasLatestRow).Where(x => !NewInHidden(x)).ToList(); // 1.13 (silo2, #18): less the kinds the profile hid on Silo
+		if (!read || (views.Count == 0 && RecentItems.Count > 0) || newest?.Invoke() == false)
 		{
-			return; // the views could not be read: the cached rows stay (1.8.1: or a newer refresh is on its way)
+			return read; // the views could not be read: the cached rows stay (1.8.1: or a newer refresh is on its way)
 		}
 
 		// 1.13 (D1): "New films" and "New shows" (or, with Settings' switch, a row for each library), with the libraries of each
@@ -610,6 +714,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 
 		await Task.WhenAll(specs.Zip(rows).Select(x => x.Second is { } row ? UpdateRecentRow(row, newest) : UpdateHiddenRow(x.First, specs, newest)));
+		return true;
 	}
 
 	private async Task UpdateHiddenRow(HomeNewRow spec, IReadOnlyList<HomeNewRow> specs, Func<bool>? newest = null)
@@ -679,10 +784,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				return;
 			}
 
-			if (!KeepCards(row.Items, items))
-			{
-				row.Items = [.. items.Select(BaseItemViewModel.FromDto)];
-			}
+			row.Items = CardsOf(row.Items, items); // 1.23.11 (M2): in place
 		}
 		finally
 		{
@@ -796,7 +898,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		model.LastPlayedDate = record.LastPlayedDate;
 	}
 
-	private void ProcessContinueWatchingItemChanged(UserItemDataDto userData, Guid guid)
+	/// <returns>1.23.11 (the Home rows hunt, m1): an episode watched to the end left the row: its show's next one is wanted.</returns>
+	private bool ProcessContinueWatchingItemChanged(UserItemDataDto userData, Guid guid)
 	{
 		var ticks = userData.PlaybackPositionTicks ?? 0;
 		var played = userData.Played == true;
@@ -830,7 +933,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			_ownResumePoints.Remove(guid);
 			if (played == own.Played && ticks == 0 && own.Ticks != 0 && _time.GetElapsedTime(own.SetAt) <= OwnResumePointFor)
 			{
-				return;
+				return false;
 			}
 		}
 
@@ -844,7 +947,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 		if (ContinueItems.FirstOrDefault(x => x.Id == guid) is not { } item)
 		{
-			return;
+			return false;
 		}
 
 		_continueChanges++; // fluentfin-mpv: an answer asked for before this is older than the section
@@ -856,25 +959,35 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		{
 			ContinueItems.Remove(item);
 			_continueAnswer = [.. _continueAnswer.Where(x => x.Id != guid)];
+			// 1.23.11 (m1): Up next left its show out while this row had it: the next episode Home already has shows at once, and one
+			// watched to the end asks for the next (the row was only taken out: its last card left "Nothing to continue or up next")
+			ShowNextUp();
+			return played && item.Dto.Type == BaseItemDto_Type.Episode;
 		}
-		else
-		{
-			ApplyUserData(item, userData);
-		}
+
+		ApplyUserData(item, userData);
+		return false;
 	}
 
-	private async Task ProcessNextUpItemChanged(UserItemDataDto userData, Guid guid)
+	/// <param name="nextWanted">1.23.11 (m1): an episode watched to the end just left Continue watching: Up next is asked again for its
+	/// show's next one (on a native Silo sign-in Continue watching too: the next episode is in Silo's row).</param>
+	private async Task ProcessNextUpItemChanged(UserItemDataDto userData, Guid guid, bool nextWanted = false)
 	{
-		if (NextUpItems.FirstOrDefault(x => x.Id == guid) is not { } item)
+		var item = NextUpItems.FirstOrDefault(x => x.Id == guid);
+		if (item is null && !nextWanted)
 		{
 			return;
 		}
 
-		ApplyUserData(item, userData);
+		if (item is not null)
+		{
+			ApplyUserData(item, userData);
+		}
+
 		if (userData.Played == true)
 		{
 			_nextUpChanges++; // fluentfin-mpv: this request's answer replaces any asked for before it
-			await UpdateNextUpItems();
+			await Task.WhenAll(UpdateNextUpItems(), nextWanted && SilosNextEpisodes is not null ? UpdateContinueItems() : Task.FromResult(true));
 		}
 	}
 
@@ -936,6 +1049,9 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			_plays.Remove(play.ItemId);
 			_continueChanges++;
 			_nextUpChanges++;
+			// 1.23.11 (the Home rows hunt, M3): asked after the report, never answered by a read begun before it (Silo's two rows share one
+			// read: Home's own, begun before the stop was reported, was handed back and its old position kept as the new one)
+			HomeReads.StartAfterNow(JellyfinClient);
 			await Task.WhenAll(UpdateContinueItems(), UpdateNextUpItems());
 			await SaveShown();
 		}
@@ -1127,13 +1243,15 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	{
 		var serverUrl = JellyfinClient.BaseUrl;
 		var userId = JellyfinClient.UserId;
-		if (Snapshot() is { } shown)
+		// 1.23.11 (the Home rows hunt, m6): a Home that loaded and has no row left to save (its last card just removed) is saved as that:
+		// nothing was saved, and the page saved before, with the removed card, showed again on the next visit
+		if ((Snapshot() ?? (CanKeep ? EmptySnapshot() : null)) is { } shown)
 		{
 			var cached = await homeCache.Get(serverUrl, userId);
 			if (JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 			{
 				WatchlistSaved(); // 1.12 (B6)
-				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows()); // 1.14.5 (BH-1123-m1)
+				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unread); // 1.14.5 (BH-1123-m1); 1.23.11 (M1): as the last load left it
 			}
 		}
 	}

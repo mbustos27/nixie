@@ -222,6 +222,11 @@ public sealed partial class SiloClient
 
 	private async Task<IReadOnlyList<BaseItemDto>?> ReadViews()
 	{
+		if (ViewsForTests is { } known)
+		{
+			return known(); // tests with Home's session only (HomeSessionForTests): the libraries' answer
+		}
+
 		try
 		{
 			using var doc = await Ask("/api/v2/user/libraries", CancellationToken.None);
