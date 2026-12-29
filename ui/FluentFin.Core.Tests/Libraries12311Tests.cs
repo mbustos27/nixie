@@ -318,6 +318,104 @@ public sealed class LibraryRead12311Tests
 		Assert.Equal((false, false, "1,500 movies", Count), await ui.Invoke(() => (vm.LoadStopped, vm.CanLoadRest, vm.LibraryCountText, vm.Items.Count)));
 	}
 
+	// the release review's Minor 4: the reader is past a page before it is put in the grid. If putting it in throws, "Load the rest" would
+	// go on after it and the library would end short of that page, its count reading whole
+	[Fact]
+	public async Task AReadThatStopsWhileAPageIsPutInTheGrid_OffersNoLoadTheRest_SoNoPageIsSkipped()
+	{
+		var client = Client(_ => null);
+		using var ui = new UiThread();
+		var vm = await ui.Invoke(() => new LibraryViewModel(client.Object));
+		var throws = true;
+		await ui.Invoke(() =>
+		{
+			// a listener of the page's that breaks as the second page's titles are counted
+			vm.PropertyChanged += (_, e) =>
+			{
+				if (throws && e.PropertyName == nameof(LibraryViewModel.LibraryCountText) && vm.IsLoadingMore && vm.Items.Count > 300)
+				{
+					throws = false;
+					throw new InvalidOperationException("a listener that broke");
+				}
+			};
+			return true;
+		});
+		await ui.Run(() => vm.OnNavigatedTo(Movies)).WaitAsync(TimeSpan.FromSeconds(30));
+		await (await ui.Invoke(() => vm.RestLoaded)).WaitAsync(TimeSpan.FromSeconds(30));
+
+		var (stopped, more, offered, text, count) = await ui.Invoke(() => (vm.LoadStopped, vm.IsLoadingMore, vm.CanLoadRest, vm.LibraryCountText, vm.Items.Count));
+		Assert.False(throws, "the listener never broke: the test checks nothing");
+		Assert.Equal((true, false), (stopped, more));
+		Assert.False(offered, "Load the rest would read on after the page that was not put in whole");
+		Assert.InRange(count, 1, Count - 1);
+		Assert.EndsWith("the rest didn't load", text, StringComparison.Ordinal); // said short, never whole
+	}
+
+	// the release review's Minor 2: the time a stopped read was asked to wait until stayed on the page after it had passed
+	[Fact]
+	public async Task AStoppedReadsWaitWords_GoWhenThePauseIsOver_LeavingThePlainStoppedCount_WithLoadTheRest()
+	{
+		var (left, over300) = (TimeSpan.Zero, false);
+		var client = Client(start =>
+		{
+			if (start < 300 || over300)
+			{
+				return null;
+			}
+
+			left = TimeSpan.FromMinutes(5); // the server asks for a pause as the page from 300 is asked
+			return Task.FromResult<BaseItemDtoQueryResult?>(null);
+		});
+		client.SetupGet(x => x.PauseAsked).Returns(() => left);
+		using var ui = new UiThread();
+		var vm = await ui.Invoke(() => new LibraryViewModel(client.Object));
+		var over = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var waits = new List<TimeSpan>();
+		vm.WaitEndDelay = (wait, cancellationToken) =>
+		{
+			lock (waits)
+			{
+				waits.Add(wait);
+			}
+
+			return over.Task.WaitAsync(cancellationToken);
+		};
+		await ui.Run(() => vm.OnNavigatedTo(Movies)).WaitAsync(TimeSpan.FromSeconds(30));
+		await (await ui.Invoke(() => vm.RestLoaded)).WaitAsync(TimeSpan.FromSeconds(30));
+
+		var text = await ui.Invoke(() => vm.LibraryCountText);
+		Assert.Matches(@"^300 of 1,500 movies · the rest didn't load · .+ asked \w+ to wait until \d{1,2}:\d\d\s?[AP]M$", text);
+		Assert.True(await ui.Invoke(() => vm.CanLoadRest));
+		_ = await ui.Invoke(vm.EditorialSummary); // (read again and again by the page: the end is waited for once)
+		_ = await ui.Invoke(vm.EditorialSummary);
+		lock (waits)
+		{
+			Assert.Equal([left + TimeSpan.FromSeconds(1)], waits);
+		}
+
+		// the pause is over: nobody pressed anything, and the page no longer names a time that has passed
+		(left, over300) = (TimeSpan.Zero, true);
+		over.SetResult();
+		for (var i = 0; i < 500 && text.Contains("asked", StringComparison.Ordinal); i++)
+		{
+			await Task.Delay(10);
+			text = await ui.Invoke(() => vm.LibraryCountText);
+		}
+
+		Assert.Equal("300 of 1,500 movies · the rest didn't load", text);
+		Assert.Equal("300 of 1,500 movies · the rest didn't load", await ui.Invoke(() => vm.CountText));
+		Assert.DoesNotContain("asked", await ui.Invoke(vm.EditorialSummary), StringComparison.Ordinal);
+		Assert.True(await ui.Invoke(() => vm.CanLoadRest));
+
+		// and Load the rest reads on
+		await ui.Run(async () =>
+		{
+			vm.LoadRest();
+			await vm.RestLoaded;
+		}).WaitAsync(TimeSpan.FromSeconds(30));
+		Assert.Equal((false, "1,500 movies", Count), await ui.Invoke(() => (vm.CanLoadRest, vm.LibraryCountText, vm.Items.Count)));
+	}
+
 	// a guard: the first page's error is still the page's own failure, with Try again (not a library "part read" with no title in it)
 	[Fact]
 	public async Task TheFirstPagesError_IsStillThePagesFailure()
@@ -380,6 +478,9 @@ public sealed class LibraryRead12311Tests
 		Assert.Equal($"Silo asked {AppIdentity.Name} to wait until 4:36 PM", Words("Silo", TimeSpan.FromSeconds(110))); // ends 4:36:00
 		Assert.Equal($"Silo asked {AppIdentity.Name} to wait until 4:45 PM", Words("Silo", TimeSpan.FromMinutes(10))); // ends 4:44:10
 		Assert.Equal($"The server asked {AppIdentity.Name} to wait a moment", Words("the server", TimeSpan.FromSeconds(5)));
+		// a pause held into the next day says the day (the time alone read as today's)
+		Assert.Equal($"Silo asked {AppIdentity.Name} to wait until 4:35 AM tomorrow", Words("Silo", TimeSpan.FromHours(12)));
+		Assert.Equal($"Silo asked {AppIdentity.Name} to wait until 4:35 PM on Wednesday", Words("Silo", TimeSpan.FromHours(48)));
 
 		Assert.Equal("Silo asked Nixie to wait until 4:36 PM · 1,200 of 25,842 movies so far",
 			LibraryBrowse.WaitingText("Silo asked Nixie to wait until 4:36 PM", 1200, 25842, BaseItemDto_CollectionType.Movies));

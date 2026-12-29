@@ -193,7 +193,9 @@ public static class LibraryBrowse
 
 		var until = (now + left).ToLocalTime();
 		until = until.AddTicks(-(until.Ticks % TimeSpan.TicksPerMinute)).AddMinutes(until.Ticks % TimeSpan.TicksPerMinute == 0 ? 0 : 1);
-		return $"{who} asked {AppIdentity.Name} to wait until {until.ToString("t", culture ?? System.Globalization.CultureInfo.CurrentCulture)}";
+		// (a pause can be held into the next day: the time alone would read as today's)
+		var day = until.Date == now.ToLocalTime().Date ? "" : until.Date == now.ToLocalTime().Date.AddDays(1) ? " tomorrow" : $" on {until.ToString("dddd", culture ?? System.Globalization.CultureInfo.CurrentCulture)}";
+		return $"{who} asked {AppIdentity.Name} to wait until {until.ToString("t", culture ?? System.Globalization.CultureInfo.CurrentCulture)}{day}";
 	}
 
 	/// <summary>Nixie 1.23.11: while a pause is waited out: "Silo asked Nixie to wait until 4:36 PM · 1,200 of 25,842 movies so far".</summary>

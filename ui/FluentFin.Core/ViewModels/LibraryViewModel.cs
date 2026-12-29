@@ -1022,8 +1022,80 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	/// A read that stopped while the server's pause still runs: the pause in the count's words, so the page says why the rest didn't
 	/// load and when "Load the rest" can go on (pressed during a pause longer than a press waits, it stopped again at once with no word).
 	/// </summary>
-	private string? StoppedWait() =>
-		CanLoadRest && JellyfinClient.PauseAsked is var left && left > TimeSpan.Zero ? LibraryBrowse.WaitWords(LoadMessages.ServerName(), left, DateTimeOffset.Now) : null;
+	private string? StoppedWait()
+	{
+		var left = CanLoadRest ? JellyfinClient.PauseAsked : TimeSpan.Zero;
+		if (left <= TimeSpan.Zero)
+		{
+			return null;
+		}
+
+		SayWhenTheWaitIsOver(left);
+		return LibraryBrowse.WaitWords(LoadMessages.ServerName(), left, DateTimeOffset.Now);
+	}
+
+	/// <summary>How the end of a stopped read's pause is waited for (tests: at once, or when they say).</summary>
+	internal Func<TimeSpan, CancellationToken, Task> WaitEndDelay { get; set; } = Task.Delay;
+
+	private CancellationTokenSource? _waitEnd;
+
+	/// <summary>
+	/// The review's Minor 2: nothing made the stopped count again when the pause ended, so it still said "asked Nixie to wait until
+	/// 4:36 PM" at 5:10 PM. Once, when the pause is over, the count is made again: the plain stopped words, with "Load the rest"
+	/// (or the wait again, if the server asked for more meanwhile). Ended with the page and with a new load.
+	/// </summary>
+	private void SayWhenTheWaitIsOver(TimeSpan left)
+	{
+		if (_waitEnd is not null)
+		{
+			return; // already waited for
+		}
+
+		var ends = _waitEnd = new CancellationTokenSource();
+		var context = _marksContext;
+
+		void Say()
+		{
+			if (!ReferenceEquals(_waitEnd, ends))
+			{
+				return; // the page was left, or loaded again
+			}
+
+			_waitEnd = null;
+			ends.Dispose();
+			if (LoadStopped)
+			{
+				UpdateBrowse(gridSame: true);
+			}
+		}
+
+		_ = Task.Run(async () =>
+		{
+			try
+			{
+				await WaitEndDelay(left + TimeSpan.FromSeconds(1), ends.Token).ConfigureAwait(false);
+			}
+			catch (Exception)
+			{
+				return; // ended with the page
+			}
+
+			if (context is not null)
+			{
+				context.Post(_ => Say(), null);
+			}
+			else
+			{
+				Say();
+			}
+		});
+	}
+
+	private void ForgetTheWaitsEnd()
+	{
+		_waitEnd?.Cancel();
+		_waitEnd = null;
+	}
 	// end 1.23.11
 
 	/// <summary>The pages after the first, while they are read (done at once when there are none). Tests wait for it.</summary>
@@ -1139,6 +1211,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	private async Task ReadRestAsync(LibraryPageReader reader, CancellationTokenSource loading, Task<IReadOnlyList<BaseItemDto>?>? onItsWay = null)
 	{
 		var cancellationToken = loading.Token;
+		var taking = false; // 1.23.11: a page the reader gave is being put in the grid
 		try
 		{
 			// the page Back's wait left on its way first, then the next ones
@@ -1158,7 +1231,9 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 					return;
 				}
 
+				taking = true;
 				AddPage(page);
+				taking = false;
 			}
 		}
 		catch (OperationCanceledException)
@@ -1171,7 +1246,13 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			Debug.WriteLine($"Library: the rest stopped: {ex}");
 			// 1.23.11: the reader counts as stopped part way, so "Load the rest" is offered (only R went past this, from the start)
 			_logger?.LogWarning("Library {Library}: the rest stopped on an error ({Error}) at {Read} titles", _library?.Name, ex.GetType().Name, reader.Next);
-			reader.Stop();
+			// (the review's Minor 4: not when taking a page in threw. The reader is past that page, so "Load the rest" would go on
+			// after it and the library would end short of it with a count that reads whole: only R, which reads everything)
+			if (!taking)
+			{
+				reader.Stop();
+			}
+
 			_waitWords = null;
 			IsLoadingMore = false;
 			LoadStopped = true;
@@ -1927,6 +2008,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	{
 		_untilLeft?.Cancel();
 		_untilLeft = null;
+		ForgetTheWaitsEnd(); // 1.23.11
 		ListenToRatings(false); // 1.12 (silo, B4)
 		// Nixie 1.4.1: the rest of a big library is not asked for once the page is left
 		_visit++; // Nixie 1.7.5: and a read on that Back started does not start after it
@@ -2147,6 +2229,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			var reader = playlist || fromIndex is not null ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger, Order = asked, ErrorsFailAPage = true };
 			_reader = reader; // 1.7.5
 			_waitWords = null; // 1.23.11
+			ForgetTheWaitsEnd();
 			if (reader is not null)
 			{
 				reader.Waiting = left => ServerWaits(reader, left);
