@@ -12,7 +12,8 @@ $lsRounds = if ($env:MPV_LEAVE_ROUNDS) { [int]$env:MPV_LEAVE_ROUNDS } else { 5 }
 $lsQuiet = $env:MPV_LEAVE_QUIET -eq '1'
 $lsDwell = @(500, 1500, 3000, 800)
 $lsAfter = @(300, 1000, 2500, 600, 1500)
-$lsBegan = Get-Epoch
+# a mark in the fake server's request log, not the PC's clock: Windows may step the clock back in the middle of a run
+$lsBegan = Get-Mark
 $lsDone = 0
 $lsWhere = 'before the first round'
 if ($script:page -ne 'season') { Step-Season $false }
@@ -65,9 +66,11 @@ $lsReports = {
     $r = @(Get-Requests $lsBegan | Where-Object { $_.route -in 'report-playing', 'report-stopped' })
     [pscustomobject]@{ Playing = @($r | Where-Object { $_.route -eq 'report-playing' }); Stopped = @($r | Where-Object { $_.route -eq 'report-stopped' }) }
 }
-$lsSeen = Wait-Until { $r = & $lsReports; if ($r.Stopped.Count -ge $r.Playing.Count) { $r } } -Seconds 15 -PollMs 500
+$lsWanted = if ($PlayerControls -eq 'Mpv') { $lsRounds } else { 1 }
+# the last round's reports can still be on their way (a slow runner): wait for the state the check wants, every wanted Playing
+# in and a Stopped for each, for up to 90 s; only a report that never comes fails it
+$lsSeen = Wait-Until { $r = & $lsReports; if ($r.Playing.Count -ge $lsWanted -and $r.Stopped.Count -eq $r.Playing.Count) { $r } } -Seconds 90 -PollMs 500
 if (-not $lsSeen) { $lsSeen = & $lsReports }
 $lsFrom = @($lsSeen.Playing + $lsSeen.Stopped | ForEach-Object { Get-Origin $_ } | Sort-Object -Unique)
-$lsWanted = if ($PlayerControls -eq 'Mpv') { $lsRounds } else { 1 }
 Check 'leavestress: one Stopped for every Playing, by the backend' ($lsSeen.Stopped.Count -eq $lsSeen.Playing.Count -and $lsSeen.Playing.Count -ge $lsWanted -and ($lsFrom -join ',') -eq 'backend') `
     "$($lsSeen.Playing.Count) Playing and $($lsSeen.Stopped.Count) Stopped in $lsRounds rounds, from: $(if ($lsFrom) { $lsFrom -join ', ' } else { 'nobody' })"

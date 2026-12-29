@@ -121,7 +121,10 @@ function Get-ExitDetail($Process, $Code) {
     $detail = Format-ExitCode $Code
     if (Test-CrashExitCode $Code) {
         if (-not $script:exitDetails.ContainsKey($Process.Id)) {
-            $script:exitDetails[$Process.Id] = Save-CrashEvidence $Process.Id $script:appStartedAt $Code (Join-Path $Out 'crash.txt') 'Nixie.exe' @($script:crashDumps, $env:NIXIE_CRASH_DUMPS)
+            # the events must be this very process's: its id, the program's name and when it started (an id can be another's later)
+            $started = if ($script:Tracked.ContainsKey($Process.Id)) { [long]$script:Tracked[$Process.Id].Created } else { 0 }
+            $script:exitDetails[$Process.Id] = Save-CrashEvidence $Process.Id $script:appStartedAt $Code (Join-Path $Out 'crash.txt') 'Nixie.exe' `
+                @($script:crashDumps, $env:NIXIE_CRASH_DUMPS) -Name ([IO.Path]::GetFileName($Exe)) -Created $started
         }
         $detail += ': ' + $script:exitDetails[$Process.Id]
     }

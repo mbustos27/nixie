@@ -29,16 +29,19 @@ Test 'not crash exit codes: 0, 1 (ended by the harness), 3, none' (-not (Test-Cr
 
 # --- written-down events ------------------------------------------------------------------------------------------------
 function New-Event([string]$Provider, [int]$Id, [int]$ProcessId, [string]$Message) {
-    [pscustomobject]@{ ProviderName = $Provider; Id = $Id; ProcessId = $ProcessId; TimeCreated = [datetime]'2026-01-02 03:04:05'; Message = $Message }
+    [pscustomobject]@{ ProviderName = $Provider; Id = $Id; ProcessId = $ProcessId; TimeCreated = [datetime]::SpecifyKind([datetime]'2026-01-02 03:04:05', 'Utc'); Message = $Message }
 }
-$faultText = "Faulting application name: Example.exe, version: 1.0.0.0, time stamp: 0x00000000`r`nFaulting module name: Example.Native.dll, version: 3.1.2.0, time stamp: 0x11111111`r`nException code: 0xc0000005`r`nFault offset: 0x000000000012abcd`r`nFaulting process id: {0}`r`nFaulting application start time: 0x1DC0000000000000`r`nFaulting application path: X:\example\Example.exe`r`nFaulting module path: X:\example\Example.Native.dll"
+$faultText = "Faulting application name: Example.exe, version: 1.0.0.0, time stamp: 0x00000000`r`nFaulting module name: Example.Native.dll, version: 3.1.2.0, time stamp: 0x11111111`r`nException code: 0xc0000005`r`nFault offset: 0x000000000012abcd`r`nFaulting process id: {0}`r`nFaulting application start time: {1}`r`nFaulting application path: X:\example\Example.exe`r`nFaulting module path: X:\example\Example.Native.dll"
 $runtimeText = "Application: Example.exe`r`nCoreCLR Version: 10.0.0.0`r`n.NET Version: 10.0.0`r`nDescription: The process was terminated due to an unhandled exception.`r`nException Info: System.AccessViolationException: Attempted to read or write protected memory.`r`nStack:`r`n   at System.Runtime.EH.DispatchEx(System.Runtime.StackFrameIterator ByRef)`r`n   at Example.Player.Hide(IntPtr)`r`n   at Example.Page.OnNavigatedFrom()"
+# when the process under test started (a FILETIME, UTC): 10 s before the events; Windows writes it into the event as hex
+$started = ([datetime]'2026-01-02 03:03:55.250Z').ToUniversalTime().ToFileTimeUtc()
+$startedHex = '0x{0:X}' -f $started
 $events = @(
-    (New-Event 'Application Error' 1000 900 ($faultText -f '0x1e61' -replace 'Example\.Native\.dll', 'Other.dll')),   # another process (7777 = 0x1e61)
+    (New-Event 'Application Error' 1000 900 ($faultText -f '0x1e61', $startedHex -replace 'Example\.Native\.dll', 'Other.dll')),   # another process (7777 = 0x1e61)
     (New-Event '.NET Runtime' 1026 7777 ($runtimeText -replace 'Example\.Player\.Hide', 'Other.Method')),
-    (New-Event 'Application Error' 1000 901 ($faultText -f '0x4d2')),                                                 # ours (1234 = 0x4d2); written by Windows Error Reporting's process
+    (New-Event 'Application Error' 1000 901 ($faultText -f '0x4d2', $startedHex)),                                                 # ours (1234 = 0x4d2); written by Windows Error Reporting's process
     (New-Event '.NET Runtime' 1026 1234 $runtimeText),
-    (New-Event 'Application Error' 1000 902 ($faultText -f '0x4d20' -replace 'Example\.Native\.dll', 'Longer.dll'))   # a pid that only starts with ours
+    (New-Event 'Application Error' 1000 902 ($faultText -f '0x4d20', $startedHex -replace 'Example\.Native\.dll', 'Longer.dll'))   # a pid that only starts with ours
 )
 $e = ConvertFrom-CrashEvents $events 1234
 Test 'events: the faulting module, code and offset are the process''s own' ($e.Found -and $e.Module -eq 'Example.Native.dll' -and $e.Code -eq '0xc0000005' -and $e.Offset -eq '0x000000000012abcd') "$($e.Module) $($e.Code) $($e.Offset)"
@@ -47,11 +50,28 @@ $summary = Format-CrashSummary $e
 Test 'summary: module, code, offset and the first frames that are the app''s' ($summary -match 'faulting module Example\.Native\.dll, exception code 0xc0000005, fault offset 0x000000000012abcd' -and $summary -match 'stack: at Example\.Player\.Hide < at Example\.Page\.OnNavigatedFrom' -and $summary -notmatch 'EH\.DispatchEx') $summary
 $none = ConvertFrom-CrashEvents $events 4321
 Test 'events: a process with no event has no evidence, and the summary says so' (-not $none.Found -and -not $none.Module -and (Format-CrashSummary $none) -match 'no Application Error or \.NET Runtime event for process 4321') (Format-CrashSummary $none)
+# 1.23.11 review: an id alone is not the process. Windows gives a finished process's id to the next program that starts
+$own = ConvertFrom-CrashEvents $events 1234 'example.EXE' $started
+Test 'events: with the program''s name and start time given, the process''s own events are still its own' ($own.Module -eq 'Example.Native.dll' -and $own.Stack.Count -eq 3) "$($own.Module), $($own.Stack.Count) frames"
+$reusedByAnother = @(
+    (New-Event 'Application Error' 1000 901 ($faultText -f '0x4d2', $startedHex -replace 'Example\.exe', 'Stranger.exe')),
+    (New-Event '.NET Runtime' 1026 1234 ($runtimeText -replace 'Application: Example\.exe', 'Application: Stranger.exe'))
+)
+$other = ConvertFrom-CrashEvents $reusedByAnother 1234 'Example.exe' $started
+Test 'events: another program''s crash under the same id is not the process''s' (-not $other.Found) (Format-CrashSummary $other)
+$earlierCopy = @(
+    (New-Event 'Application Error' 1000 901 ($faultText -f '0x4d2', ('0x{0:X}' -f ($started - 600000000)))),   # the same program and id, started a minute earlier
+    [pscustomobject]@{ ProviderName = '.NET Runtime'; Id = 1026; ProcessId = 1234; TimeCreated = [datetime]::SpecifyKind([datetime]'2026-01-02 03:03:00', 'Utc'); Message = $runtimeText }
+)
+$earlier = ConvertFrom-CrashEvents $earlierCopy 1234 'Example.exe' $started
+Test 'events: an earlier copy of the same program under the same id is not the process''s (its start time, the event''s time)' (-not $earlier.Found) (Format-CrashSummary $earlier)
+$notACrash = ConvertFrom-CrashEvents @((New-Event '.NET Runtime' 1022 1234 $runtimeText)) 1234 'Example.exe' $started
+Test 'events: a .NET Runtime event that is not 1023, 1025 or 1026 is no crash' (-not $notACrash.Found) (Format-CrashSummary $notACrash)
 $native = ConvertFrom-CrashEvents @($events[2]) 1234
 Test 'summary: a fault with no .NET event says there is no .NET stack' ((Format-CrashSummary $native) -match 'faulting module Example\.Native\.dll.*no \.NET stack') (Format-CrashSummary $native)
 
 # --- a run's processes (proc_audit.py's records) ----------------------------------------------------------------------------
-$ft = ([datetime]'2026-01-02 03:04:05.250Z').ToUniversalTime().ToFileTimeUtc()
+$ft = $started + 100000000   # Windows Error Reporting starts 10 s after the process did
 $procs = @(
     [pscustomobject]@{ pid = 1234; image = 'X:\pkg\app\Example.exe'; commandLine = 'Example.exe --data-dir d'; created = $ft - 100000000 },
     [pscustomobject]@{ pid = 50; image = 'X:\pkg\app\backend\helper.exe'; commandLine = 'helper.exe'; created = $ft - 90000000 },
@@ -63,6 +83,11 @@ $crashed = @(Find-CrashedProcesses @($procs[0], $procs[1]) $events)
 Test 'a run: a process with an event of its own is a crash without Windows Error Reporting seen' ($crashed.Count -eq 1 -and $crashed[0].Id -eq 1234 -and -not $crashed[0].TakenAt -and $crashed[0].Evidence.Module -eq 'Example.Native.dll') "$($crashed.Count)"
 $crashed = @(Find-CrashedProcesses @($procs[0], $procs[1]) @($events[0], $events[1], $events[4]))
 Test 'a run: processes ended on purpose, beside other programs'' crashes, are no crash' ($crashed.Count -eq 0) "$($crashed.Count)"
+$crashed = @(Find-CrashedProcesses @($procs[0], $procs[1]) @($reusedByAnother + $earlierCopy))
+Test 'a run: a crash of another program, or of an earlier copy, under a run process''s id does not fail the run' ($crashed.Count -eq 0) "$($crashed.Count)"
+$before = [pscustomobject]@{ pid = 60; image = 'X:\Windows\System32\WerFault.exe'; commandLine = 'X:\Windows\system32\WerFault.exe -u -p 1234 -s 2044'; created = $started - 50000000 }
+$crashed = @(Find-CrashedProcesses @($procs[0], $procs[1], $before) @())
+Test 'a run: Windows Error Reporting started before the process did was for another process with that id' ($crashed.Count -eq 0) "$($crashed.Count)"
 
 # --- dumps ------------------------------------------------------------------------------------------------------------
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -92,7 +117,8 @@ if (-not $NoLive) {
     $code = if ($exited) { $p.ExitCode } else { $null }
     Test 'live: the throwaway process ended by itself with an access violation' ($exited -and (Format-ExitCode $code) -eq '0xC0000005') "exit code $(Format-ExitCode $code)"
     if ($exited) {
-        $said = Save-CrashEvidence $p.Id $since $code $crashFile 'the throwaway process' -WaitSeconds 60
+        # by id, program name and start time, as the harness asks: the real event's start time must read as the process's own
+        $said = Save-CrashEvidence $p.Id $since $code $crashFile 'the throwaway process' -WaitSeconds 60 -Name 'powershell.exe' -Created $p.StartTime.ToFileTimeUtc()
         $text = if (Test-Path $crashFile) { Get-Content -LiteralPath $crashFile -Raw } else { '' }
         Test 'live: the summary names the faulting module, the access violation and the offset' ($said -match 'faulting module \S+\.(dll|exe), exception code 0xc0000005, fault offset 0x[0-9a-f]+') $said
         Test 'live: crash.txt has the process, its exit code and the Application Error event''s text' ($text -match "process $($p.Id), exit code 0xC0000005" -and $text -match '--- Application Error 1000' -and $text -match '(?m)^Faulting module name: \S+' -and $text -match '(?m)^Fault offset: 0x') "$crashFile ($($text.Length) characters)"

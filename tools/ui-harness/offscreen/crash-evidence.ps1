@@ -8,7 +8,8 @@
 #   - a small dump by .NET's own createdump.exe (the package ships it), asked for with environment variables only this run's
 #     processes get (Enable-HarnessCrashDumps). A fail-fast (0xC0000409, 0xC000027B) goes past .NET, so that kind leaves a
 #     dump only where Windows Error Reporting's LocalDumps is set, which needs the machine's registry: the release workflow
-#     sets it on its own throwaway runner (tools\release\verify-package.ps1 -CrashDumps), never on a PC.
+#     sets it on its own throwaway runner when a run ticks crash_dumps (.github\workflows\release.yml, which names the
+#     folder in NIXIE_CRASH_DUMPS), never on a PC. No script here writes the registry.
 # Reading the Application log needs no administrator.
 
 # an exit code as Windows shows it (0xC0000005), from the signed number .NET's Process.ExitCode gives
@@ -25,18 +26,32 @@ function Test-CrashExitCode($Code) {
 }
 
 # The evidence in $Events (objects with Id, ProviderName, ProcessId, TimeCreated, Message: Get-WinEvent's, or a test's) for
-# the process $ProcessId. An Application Error event names the faulting process in its text; a .NET Runtime event was
-# written by the crashing process, so the event's own ProcessId is the one. Events of any other process are left out: another
-# copy of the same program may crash beside the run.
-function ConvertFrom-CrashEvents($Events, [int]$ProcessId) {
+# the process $ProcessId. An Application Error event names the faulting process in its text; a .NET Runtime event (1023,
+# 1025, 1026 only) was written by the crashing process, so the event's own ProcessId is the one. Events of any other process
+# are left out: another copy of the same program may crash beside the run, and Windows gives a finished process's id to the
+# next program that starts. So an id alone is not enough where more is known:
+#   -Name     the program's file name (Nixie.exe): the event must name it (Faulting application name / Application);
+#   -Created  when the process started (a FILETIME, UTC): an Application Error event must give that start time, to the
+#             second, and a .NET Runtime event must be no older than it.
+function ConvertFrom-CrashEvents($Events, [int]$ProcessId, [string]$Name, [long]$Created = 0) {
     $hex = '0x{0:x}' -f $ProcessId
+    $named = if ($Name) { [regex]::Escape($Name) } else { $null }
     $fault = $null; $runtime = @()
     foreach ($e in @($Events)) {
         $text = [string]$e.Message
         if ([string]$e.ProviderName -eq 'Application Error' -and [int]$e.Id -eq 1000) {
-            if ($text -match "(?im)^Faulting process id:\s*$hex\s*$" -and -not $fault) { $fault = $e }
+            if ($fault -or $text -notmatch "(?im)^Faulting process id:\s*$hex\s*$") { continue }
+            if ($named -and $text -notmatch "(?im)^Faulting application name:\s*$named\s*,") { continue }
+            if ($Created -and $text -match '(?im)^Faulting application start time:\s*0x([0-9a-f]+)\s*$') {
+                if ([Math]::Abs([Convert]::ToInt64($Matches[1], 16) - $Created) -gt 10000000) { continue }
+            }
+            $fault = $e
         }
-        elseif ([string]$e.ProviderName -eq '.NET Runtime' -and [int]$e.ProcessId -eq $ProcessId) { $runtime += $e }
+        elseif ([string]$e.ProviderName -eq '.NET Runtime' -and [int]$e.Id -in 1023, 1025, 1026 -and [int]$e.ProcessId -eq $ProcessId) {
+            if ($named -and $text -notmatch "(?im)^Application:\s*$named\s*$") { continue }
+            if ($Created -and ([datetime]$e.TimeCreated).ToUniversalTime().ToFileTimeUtc() -lt $Created - 10000000) { continue }
+            $runtime += $e
+        }
     }
     $field = {
         param([string]$Pattern)
@@ -63,28 +78,33 @@ function ConvertFrom-CrashEvents($Events, [int]$ProcessId) {
 # Application Error or .NET Runtime event of its. Each with its name, when Windows Error Reporting took it (UTC; that is
 # when it faulted, the process itself stays for seconds more) and the events' evidence. A process ended on purpose has neither.
 function Find-CrashedProcesses($Procs, $Events) {
-    $taken = @{}
+    $taken = @{}; $takenAt = @{}
     foreach ($p in @($Procs)) {
         if ([IO.Path]::GetFileName("$($p.image)") -ieq 'WerFault.exe' -and "$($p.commandLine)" -match '(?:^|\s)-p\s+(\d+)') {
+            $takenAt[[int]$Matches[1]] = [long]$p.created
             $taken[[int]$Matches[1]] = [DateTime]::FromFileTimeUtc([long]$p.created).ToString('HH:mm:ss.fff') + ' UTC'
         }
     }
     foreach ($p in @($Procs)) {
         $id = [int]$p.pid
         if ([IO.Path]::GetFileName("$($p.image)") -ieq 'WerFault.exe') { continue }
-        $evidence = ConvertFrom-CrashEvents $Events $id
-        if (-not $taken.ContainsKey($id) -and -not $evidence.Found) { continue }
-        [pscustomobject]@{ Id = $id; Name = [IO.Path]::GetFileName("$($p.image)"); TakenAt = $taken[$id]; Evidence = $evidence }
+        $name = [IO.Path]::GetFileName("$($p.image)")
+        $created = [long]$p.created
+        $evidence = ConvertFrom-CrashEvents $Events $id $name $created
+        # Windows Error Reporting was started for this process only if it started after it (the id may have been another's before)
+        $wasTaken = $taken.ContainsKey($id) -and $takenAt[$id] -ge $created
+        if (-not $wasTaken -and -not $evidence.Found) { continue }
+        [pscustomobject]@{ Id = $id; Name = $name; Created = $created; TakenAt = $(if ($wasTaken) { $taken[$id] }); Evidence = $evidence }
     }
 }
 
 # Reads the Application log for $ProcessId's crash since $Since. Windows writes the event a moment after the process is gone
 # (Windows Error Reporting holds it first), so this asks again for up to $WaitSeconds until the Application Error event is in.
-function Get-CrashEvidence([int]$ProcessId, [datetime]$Since, [double]$WaitSeconds = 10) {
+function Get-CrashEvidence([int]$ProcessId, [datetime]$Since, [double]$WaitSeconds = 10, [string]$Name, [long]$Created = 0) {
     $until = (Get-Date).AddSeconds($WaitSeconds)
     do {
         $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', '.NET Runtime'; StartTime = $Since.AddSeconds(-2) } -ErrorAction SilentlyContinue)
-        $evidence = ConvertFrom-CrashEvents $events $ProcessId
+        $evidence = ConvertFrom-CrashEvents $events $ProcessId $Name $Created
         if ($evidence.Module) { break }
         if ((Get-Date) -lt $until) { Start-Sleep -Milliseconds 500 }
     } while ((Get-Date) -lt $until)
@@ -124,9 +144,9 @@ function Find-CrashDumps([int]$ProcessId, [string[]]$Folders) {
 
 # Reads the evidence for $ProcessId (which ended with $ExitCode), appends it to $File (crash.txt) with the events' full text and
 # any dump found, and returns the one-line summary. Never throws: evidence that can't be read says so in the summary.
-function Save-CrashEvidence([int]$ProcessId, [datetime]$Since, $ExitCode, [string]$File, [string]$What = 'the app', [string[]]$DumpFolders = @(), [double]$WaitSeconds = 10) {
+function Save-CrashEvidence([int]$ProcessId, [datetime]$Since, $ExitCode, [string]$File, [string]$What = 'the app', [string[]]$DumpFolders = @(), [double]$WaitSeconds = 10, [string]$Name, [long]$Created = 0) {
     try {
-        $evidence = Get-CrashEvidence $ProcessId $Since $WaitSeconds
+        $evidence = Get-CrashEvidence $ProcessId $Since $WaitSeconds $Name $Created
         $dumps = @(Find-CrashDumps $ProcessId $DumpFolders)
         $summary = Format-CrashSummary $evidence
         if ($dumps) { $summary += "; dump: $(($dumps | ForEach-Object { Split-Path -Leaf $_ }) -join ', ')" }

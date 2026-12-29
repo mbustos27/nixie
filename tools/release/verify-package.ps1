@@ -304,8 +304,8 @@ function Test-RunCrashes([string]$Name, $Procs, [datetime]$Began) {
         $what = "$($c.Name)#$($c.Id)"
         # the event can come a moment after the process is gone: both ways below wait for it
         $written = (Test-Path -LiteralPath $crashFile) -and (Select-String -LiteralPath $crashFile -Pattern "process $($c.Id), exit code" -Quiet)
-        $said = if ($written) { Format-CrashSummary (Get-CrashEvidence $c.Id $Began 15) }
-        else { Save-CrashEvidence $c.Id $Began $null $crashFile $what $dumpFolders 15 }
+        $said = if ($written) { Format-CrashSummary (Get-CrashEvidence $c.Id $Began 15 $c.Name $c.Created) }
+        else { Save-CrashEvidence $c.Id $Began $null $crashFile $what $dumpFolders 15 $c.Name $c.Created }
         $crashes += "${what}: $said$(if ($c.TakenAt) { "; Windows Error Reporting took it at $($c.TakenAt)" })"
     }
     $dumps = Join-Path $Out "$Name\crash-dumps"
