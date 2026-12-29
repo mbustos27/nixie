@@ -58,8 +58,16 @@ for ($lsI = 0; $lsI -lt $lsRounds; $lsI++) {
 }
 $script:page = 'season'
 Check "leavestress: $lsRounds rounds of play, leave and back on the season page, Nixie still running" ($lsDone -eq $lsRounds) "$lsDone rounds, player controls $PlayerControls$(if ($lsQuiet) { ', quiet after leaving' })"
-# one Stopped a round, from the backend alone (with the mpv player nothing else reports playback)
-$lsStops = Wait-Until { $s = @(Get-Requests $lsBegan | Where-Object { $_.route -eq 'report-stopped' }); if ($s.Count -ge $lsRounds) { , $s } } -Seconds 15 -PollMs 500
-if (-not $lsStops) { $lsStops = @(Get-Requests $lsBegan | Where-Object { $_.route -eq 'report-stopped' }) }
-$lsFrom = @($lsStops | ForEach-Object { Get-Origin $_ } | Sort-Object -Unique)
-Check 'leavestress: one Stopped a round, by the backend' ($lsStops.Count -eq $lsRounds -and ($lsFrom -join ',') -eq 'backend') "$($lsStops.Count) Stopped for $lsRounds rounds, from: $(if ($lsFrom) { $lsFrom -join ', ' } else { 'nobody' })"
+# one Stopped for every Playing, from the backend alone (with the mpv player nothing else reports playback). With mpv's
+# controls every round plays (mpv's own window showed the video); with Nixie's the sign that the video shows is approximate,
+# so a round with a short dwell can leave before playback began: no Playing then, and no Stopped
+$lsReports = {
+    $r = @(Get-Requests $lsBegan | Where-Object { $_.route -in 'report-playing', 'report-stopped' })
+    [pscustomobject]@{ Playing = @($r | Where-Object { $_.route -eq 'report-playing' }); Stopped = @($r | Where-Object { $_.route -eq 'report-stopped' }) }
+}
+$lsSeen = Wait-Until { $r = & $lsReports; if ($r.Stopped.Count -ge $r.Playing.Count) { $r } } -Seconds 15 -PollMs 500
+if (-not $lsSeen) { $lsSeen = & $lsReports }
+$lsFrom = @($lsSeen.Playing + $lsSeen.Stopped | ForEach-Object { Get-Origin $_ } | Sort-Object -Unique)
+$lsWanted = if ($PlayerControls -eq 'Mpv') { $lsRounds } else { 1 }
+Check 'leavestress: one Stopped for every Playing, by the backend' ($lsSeen.Stopped.Count -eq $lsSeen.Playing.Count -and $lsSeen.Playing.Count -ge $lsWanted -and ($lsFrom -join ',') -eq 'backend') `
+    "$($lsSeen.Playing.Count) Playing and $($lsSeen.Stopped.Count) Stopped in $lsRounds rounds, from: $(if ($lsFrom) { $lsFrom -join ', ' } else { 'nobody' })"
