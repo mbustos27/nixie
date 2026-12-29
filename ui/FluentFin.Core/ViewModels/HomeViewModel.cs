@@ -732,7 +732,15 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		var libraries = await JellyfinClient.GetUserViews();
 		// 1.23.11 (m4): none is an empty server or a failed read (GetUserViews answers both with none): Home said nothing of the second,
 		// and with nothing else on it "Nothing to watch yet"
-		var read = libraries.Count > 0 || await JellyfinClient.GetUserViewsOrNull() is not null;
+		// (the release review, H2) the second ask's answer is the libraries: the first one's failure (a short drop) left none, and Home
+		// went on with none: no "New" rows and nothing said
+		var read = libraries.Count > 0;
+		if (!read && await JellyfinClient.GetUserViewsOrNull() is { } again)
+		{
+			libraries = again;
+			read = true;
+		}
+
 		var views = libraries.Where(HasLatestRow).Where(x => !NewInHidden(x)).ToList(); // 1.13 (silo2, #18): less the kinds the profile hid on Silo
 		if (!read || (views.Count == 0 && RecentItems.Count > 0) || newest?.Invoke() == false)
 		{
@@ -1101,7 +1109,18 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			// 1.23.11 (the Home rows hunt, M3): asked after the report, never answered by a read begun before it (Silo's two rows share one
 			// read: Home's own, begun before the stop was reported, was handed back and its old position kept as the new one)
 			HomeReads.StartAfterNow(JellyfinClient);
-			await Task.WhenAll(UpdateContinueItems(), UpdateNextUpItems());
+			var serverUrl = JellyfinClient.BaseUrl ?? "";
+			var userId = JellyfinClient.UserId;
+			var answered = await Task.WhenAll(UpdateContinueItems(), UpdateNextUpItems());
+			if (answered.Contains(false))
+			{
+				// 1.23.11 (the release review, H4): a read after the stop failed, so the rows still show what was there before it. Saved as
+				// current, the old position showed for five minutes with nothing said and nothing asked: saved as a page with a part
+				// unread (M1), the next visit says so and asks again after the wait
+				_unreadWhy = LoadMessages.CheckServer();
+				homeCache.RowFailed(serverUrl, userId, HomeCache.WholePage);
+			}
+
 			await SaveShown();
 		}
 		catch (Exception)

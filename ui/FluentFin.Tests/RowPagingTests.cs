@@ -214,7 +214,9 @@ public sealed class RowPagingTests
 		Assert.Contains("RefocusReplaced(root, decision);", changed, StringComparison.Ordinal);
 		var refocus = row[row.IndexOf("private void RefocusReplaced", StringComparison.Ordinal)..];
 		Assert.Contains("RowPaging.FocusAfterReplace(_memory.Index, decision.Index, Count)", refocus, StringComparison.Ordinal);
-		Assert.Contains("FocusIndex(index, state);", refocus, StringComparison.Ordinal);
+		// 1.23.11 (the release review, H1): at the place its card has when the queued focus runs (cards came or went ahead of it since)
+		Assert.Contains("RowMemory.PlaceWhenRun(CurrentItems(), decision, index)", refocus, StringComparison.Ordinal);
+		Assert.Contains("FocusIndex(to, state);", refocus, StringComparison.Ordinal);
 
 		// every theme's Home binds a Nixie row's words one way: the row stays (its cards, the keyboard), its collection changes
 		foreach (var page in new[] { "Views/HomePage.xaml", "Themes/Cinematic/Views/CinematicHomePage.xaml", "Themes/DriveIn/Views/DriveInHomePage.xaml", "Themes/Editorial/Views/EditorialHomePage.xaml" })

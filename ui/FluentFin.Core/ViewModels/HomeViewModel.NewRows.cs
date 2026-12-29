@@ -224,12 +224,25 @@ public partial class HomeViewModel
 		}
 
 		var all = HomeNewRows.Merge([.. answers.OfType<List<BaseItemDto>>()]);
-		// 1.23.11 (the Home rows hunt, m2): a library of the row got no answer. The row's saved cards stay whole (the others' answer
-		// alone dropped that library's titles without a word), and with nothing from the others the row is unread, not empty (it was
-		// taken off the page and its kind remembered as having nothing new)
-		if (answers.Any(x => x is null) && (row.Items.Count > 0 || all.Count == 0))
+		// 1.23.11 (the Home rows hunt, m2): a library of the row got no answer. With nothing from the others the row is unread, not
+		// empty (it was taken off the page and its kind remembered as having nothing new), and its saved cards stay
+		if (answers.Any(x => x is null))
 		{
-			return null;
+			if (all.Count == 0)
+			{
+				return null;
+			}
+
+			// (the release review, H3) the others answered: the row takes their titles, and keeps the saved cards they don't list: the
+			// failed library's (the others' answer alone dropped them without a word; the saved cards kept whole, one library that
+			// kept failing froze the row). Which library a saved card came from isn't known, so a title the others stopped listing
+			// stays too until every library answers.
+			var listed = all.Select(x => x.Id).ToHashSet();
+			List<BaseItemDto> kept = [.. row.Items.Select(x => x.Dto).Where(x => !listed.Contains(x.Id))];
+			if (kept.Count > 0)
+			{
+				all = HomeNewRows.Merge([.. answers.OfType<List<BaseItemDto>>(), kept]);
+			}
 		}
 
 		row.AllItems = all;

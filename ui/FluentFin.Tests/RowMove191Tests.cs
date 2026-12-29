@@ -228,7 +228,7 @@ public sealed class RowMove191Tests
 					break;
 				case RowMemory.Act.Replaced:
 					// RefocusReplaced, then Refocus: the keyboard in the row, the card in the replaced one's place takes it (queued)
-					Refocus(decision, RowPaging.FocusAfterReplace(Memory.Index, decision.Index, Items.Count), "replaced");
+					Refocus(decision, RowPaging.FocusAfterReplace(Memory.Index, decision.Index, Items.Count), "replaced", byItem: true);
 					break;
 				case RowMemory.Act.Moved:
 					Refocus(decision, decision.Index, "moved");
@@ -236,7 +236,7 @@ public sealed class RowMove191Tests
 			}
 		}
 
-		private void Refocus(RowMemory.Decision decision, int index, string why)
+		private void Refocus(RowMemory.Decision decision, int index, string why, bool byItem = false)
 		{
 			if (Place != RowMemory.Place.InRow || index < 0)
 			{
@@ -245,9 +245,10 @@ public sealed class RowMove191Tests
 
 			_queue.Enqueue(() =>
 			{
-				if (Memory.IsCurrent(decision) && index < Items.Count)
+				var to = byItem ? RowMemory.PlaceWhenRun(Items, decision, index) : index;
+				if (Memory.IsCurrent(decision) && to < Items.Count)
 				{
-					Moved(Items[index], why);
+					Moved(Items[to], why);
 				}
 			});
 		}
@@ -361,6 +362,37 @@ public sealed class RowMove191Tests
 		Assert.Null(live.Focus); // and nothing took the keyboard into the row
 		Assert.Same(tiles[id], live.Memory.Item);
 		Assert.Equal(row.Tiles.ToList().IndexOf(tiles[id]), live.Memory.Index);
+	}
+
+	// Nixie 1.23.11 (the release review, H1): the card under the keyboard is replaced where it is (Home: its title has new progress)
+	// and, in the same change, a card ahead of it comes or goes. The queued focus went to the place the card had when it was replaced:
+	// the card that came in before it, or the one after it
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public void TheKeyboardOnACardReplacedWhereItIs_StaysOnIt_WhenACardAheadComesOrGoesInTheSameChange(bool comes)
+	{
+		var n = Tile("n"); var x = Tile("x"); var b = Tile("b"); var a = Tile("a"); var b2 = Tile("b2");
+		var row = Week(comes ? [b, a] : [x, b, a]);
+		var live = new LiveRow(row);
+		live.Keyboard(b);
+
+		var list = (IList)row.Tiles;
+		list[list.IndexOf(b)] = b2; // the title's new card, where the old one was
+		if (comes)
+		{
+			list.Insert(0, n);
+		}
+		else
+		{
+			list.RemoveAt(0);
+		}
+
+		live.Settle();
+
+		Assert.True(ReferenceEquals(b2, live.Focus), $"the keyboard ends on {(live.Focus as CollectionTile)?.Nixie?.Id}; {string.Join(", ", live.Trail)}");
+		Assert.Same(b2, live.Memory.Item);
+		Assert.Equal(list.IndexOf(b2), live.Memory.Index);
 	}
 
 	[Fact]

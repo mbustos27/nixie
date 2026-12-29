@@ -235,6 +235,15 @@ internal sealed class RowMemory
 		Item = Index >= 0 ? items[Index] : null;
 	}
 
+	/// <summary>
+	/// Nixie 1.23.11 (the release review, H1): where a replaced card's queued focus goes when it runs: the place its card (the decision's
+	/// item, the one put in the old one's place) has now, else <paramref name="queued"/>, the place it had when it was replaced. Home
+	/// replaces the card of a title with new progress and, in the same change, puts cards in or takes cards out ahead of it; those
+	/// make no decision, so the queued focus was still the latest and went to the old place: another title.
+	/// </summary>
+	internal static int PlaceWhenRun(IList items, Decision decision, int queued) =>
+		decision.Item is { } item && IndexOf(items, item) is >= 0 and var at ? at : queued;
+
 	/// <summary>The place of <paramref name="item"/> in <paramref name="items"/> (the same object), -1 when it isn't there.</summary>
 	public static int IndexOf(IList items, object item)
 	{

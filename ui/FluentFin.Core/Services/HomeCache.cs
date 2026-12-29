@@ -151,12 +151,19 @@ public sealed class HomeCache : IDisposable
 	}
 
 	public HomeCache(KnownFolders folders, IObservable<IOutboundWebSocketMessage> serverMessages, ILogger<HomeCache> logger)
-		: this(Path.Combine(folders.ApplicationData, "HomeCache"), serverMessages, logger, TimeProvider.System)
+		: this(Path.Combine(folders.ApplicationData, "HomeCache"), serverMessages, logger, TimeProvider.System, static _ => true)
 	{
 	}
 
-	internal HomeCache(string folder, IObservable<IOutboundWebSocketMessage> serverMessages, ILogger<HomeCache> logger, TimeProvider time)
+	/// <param name="hearsMark">
+	/// 1.23.11 (m3): which marks made in Nixie (<see cref="ItemUserData.Changed"/>) make the page stale: all of them in the app (it has
+	/// one cache). None by default: that event is the process's, so a cache made by a test heard every other test class's marks while
+	/// they ran beside it, and its saved page went stale under it (two tests of other classes failed so in a full run).
+	/// </param>
+	internal HomeCache(string folder, IObservable<IOutboundWebSocketMessage> serverMessages, ILogger<HomeCache> logger, TimeProvider time,
+		Func<ItemUserDataChangedEventArgs, bool>? hearsMark = null)
 	{
+		_hearsMark = hearsMark;
 		_folder = folder;
 		_logger = logger;
 		_time = time;
@@ -167,14 +174,19 @@ public sealed class HomeCache : IDisposable
 				MarkStale();
 			}
 		});
-		ItemUserData.Changed += OnMarkedHere;
+		if (hearsMark is not null)
+		{
+			ItemUserData.Changed += OnMarkedHere;
+		}
 	}
+
+	private readonly Func<ItemUserDataChangedEventArgs, bool>? _hearsMark;
 
 	// Nixie 1.23.11 (the Home rows hunt, m3): a watched mark or a favorite made in Nixie changes what Home shows whether or not the
 	// server says so afterwards (its live updates can be down): the next visit asks again. A mark the server didn't take changed nothing.
 	private void OnMarkedHere(object? sender, ItemUserDataChangedEventArgs e)
 	{
-		if (!e.Failed)
+		if (!e.Failed && _hearsMark?.Invoke(e) == true)
 		{
 			MarkStale();
 		}

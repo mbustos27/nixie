@@ -612,13 +612,14 @@ public sealed partial class ShelfRow : UserControl
 	{
 		if (RowPaging.FocusAfterReplace(_memory.Index, decision.Index, Count) is >= 0 and var index)
 		{
-			Refocus(root, decision, index, "a replaced card's focus");
+			Refocus(root, decision, index, "a replaced card's focus", byItem: true);
 		}
 	}
 
 	// the keyboard in this row: once the repeater has the card at `index` again, that card takes it (while the decision is the
 	// row's latest: Nixie 1.9.1, fix2)
-	private void Refocus(XamlRoot root, RowMemory.Decision decision, int index, string what)
+	// 1.23.11 (the release review, H1) byItem: the place is looked up again when the queued focus runs (RowMemory.PlaceWhenRun)
+	private void Refocus(XamlRoot root, RowMemory.Decision decision, int index, string what, bool byItem = false)
 	{
 		var focused = FocusManager.GetFocusedElement(root) as DependencyObject;
 		if (!IsInside(focused, Repeater) || index < 0)
@@ -629,10 +630,11 @@ public sealed partial class ShelfRow : UserControl
 		var state = focused is Control { FocusState: FocusState.Keyboard } ? FocusState.Keyboard : FocusState.Programmatic;
 		_ = UiDispatch.Enqueue(DispatcherQueue, what, () =>
 		{
-			if (!App.IsClosing && _memory.IsCurrent(decision) && IsLoaded && XamlRoot is not null && index < Count)
+			var to = byItem ? RowMemory.PlaceWhenRun(CurrentItems(), decision, index) : index;
+			if (!App.IsClosing && _memory.IsCurrent(decision) && IsLoaded && XamlRoot is not null && to < Count)
 			{
 				Repeater.UpdateLayout();
-				FocusIndex(index, state);
+				FocusIndex(to, state);
 			}
 		});
 	}

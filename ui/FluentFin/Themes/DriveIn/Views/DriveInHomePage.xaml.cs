@@ -186,7 +186,7 @@ public sealed partial class DriveInHomePage : Page
 			Screen.Slides = features;
 		}
 
-		DriveInHome.Sync(ContinueShown, DriveInHome.ContinueRow(ViewModel.ContinueItems, x => x.Id, features));
+		DriveInHome.Sync(ContinueShown, DriveInHome.ContinueRow(ViewModel.ContinueItems, x => x.Id, features), x => x.Id); // 1.23.11 (H1): a new card for a title, in its place
 		DriveInRows.SetSubtitle(ContinueRow, DriveInHome.InProgressText(ViewModel.ContinueItems.Count(x => ContinueWatchingRules.IsUnderWay(x.Dto)))); // 1.12.3
 		// 1.7.3: the sign's entries and its link's count from one list, the one the link opens (Next Up)
 		Sign.IsNextUpKnown = ComingUpSign.KnowsNextUp(ViewModel.IsNextUpLoading, ViewModel.State.Status, ViewModel.State.HasProblem);

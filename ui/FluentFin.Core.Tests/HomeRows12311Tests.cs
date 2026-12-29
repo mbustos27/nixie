@@ -39,17 +39,19 @@ public sealed class HomeRows12311Tests : IDisposable
 	private Func<BaseItemDto[]?> _resume = () => [], _nextUp = () => [];
 	private Func<BaseItemDto, List<BaseItemDto>?> _latest = _ => [Film("A film")];
 	private BaseItemDto[]? _views = [Movies]; // null: the libraries can't be read
+	private readonly HashSet<Guid> _marked = []; // the titles this test marks in Nixie (the event is the process's: other classes' marks are not this cache's)
+	private int _viewsFail; // this many asks for the libraries fail first (a short drop), whatever _views is
 	private readonly Dictionary<Guid, BaseItemDto> _server = [];
 	private int _resumeAsks, _nextUpAsks;
 
 	public HomeRows12311Tests(ITestOutputHelper output)
 	{
 		_out = output;
-		_cache = new HomeCache(_folder, _socket, new CoreListLogger<HomeCache>(), _clock);
+		_cache = new HomeCache(_folder, _socket, new CoreListLogger<HomeCache>(), _clock, e => _marked.Contains(e.ItemId)); // this class's own marks only
 		_client.SetupGet(x => x.BaseUrl).Returns(Server);
 		_client.SetupGet(x => x.UserId).Returns(User);
-		_client.Setup(x => x.GetUserViews()).ReturnsAsync(() => _views ?? []);
-		_client.Setup(x => x.GetUserViewsOrNull()).ReturnsAsync(() => _views);
+		_client.Setup(x => x.GetUserViews()).ReturnsAsync(() => _viewsFail-- > 0 ? [] : _views ?? []);
+		_client.Setup(x => x.GetUserViewsOrNull()).ReturnsAsync(() => _viewsFail-- > 0 ? null : _views);
 		_client.Setup(x => x.GetLatestItems(It.IsAny<BaseItemDto>())).ReturnsAsync((BaseItemDto l) => _latest(l));
 		_client.Setup(x => x.GetContinueWatching()).ReturnsAsync(() => { _resumeAsks++; return _resume() is { } r ? new BaseItemDtoQueryResult { Items = [.. r] } : null; });
 		_client.Setup(x => x.GetNextUp()).ReturnsAsync(() => { _nextUpAsks++; return _nextUp() is { } r ? new BaseItemDtoQueryResult { Items = [.. r] } : null; });
@@ -287,6 +289,43 @@ public sealed class HomeRows12311Tests : IDisposable
 		Assert.Same(home.ContinueItems[1], shelf.Items[1]);
 	}
 
+	// the release review's H1: the card under the keyboard has new progress and a card ahead of it comes in the same answer. The list
+	// says a Replace where the card is, then an Add before it (the row's part: RowMove191Tests, in the app's tests)
+	[Fact]
+	public void CardsOf_TheTitleWithNewProgress_AndACardAddedAheadOfIt_IsAReplaceThenAnAdd_InDriveInsRowToo()
+	{
+		var b = Film("B"); var a = Film("A"); var n = Film("N");
+		System.Collections.ObjectModel.ObservableCollection<BaseItemViewModel> shown = [.. new[] { b, a }.Select(BaseItemViewModel.FromDto)];
+		System.Collections.ObjectModel.ObservableCollection<BaseItemViewModel> driveIn = [.. shown]; // Drive-in's own list of the same cards
+		var changes = new List<string>(); var driveInChanges = new List<string>();
+		shown.CollectionChanged += (_, e) =>
+		{
+			changes.Add($"{e.Action}@{Math.Max(e.NewStartingIndex, e.OldStartingIndex)}");
+			DriveInHome.Sync(driveIn, shown, x => x.Id); // as its page does at each change
+		};
+		driveIn.CollectionChanged += (_, e) => driveInChanges.Add($"{e.Action}@{Math.Max(e.NewStartingIndex, e.OldStartingIndex)}");
+
+		var b2 = Copy(b); b2.UserData!.PlaybackPositionTicks = 9 * Minute;
+		HomeViewModel.CardsOf(shown, [n, b2, Copy(a)]);
+
+		Assert.Equal("N@0|B@9|A@0", Names(shown));
+		Assert.Equal(["Replace@0", "Add@0"], changes);
+		Assert.Equal(shown, driveIn);
+		Assert.Equal(["Replace@0", "Add@0"], driveInChanges); // never taken out and put in again: the keyboard went to a neighbour
+	}
+
+	[Fact]
+	public void DriveInsSync_WithoutIds_AndForATitleNotThere_StillRemovesAndInserts()
+	{
+		var a = BaseItemViewModel.FromDto(Film("A")); var b = BaseItemViewModel.FromDto(Film("B")); var c = BaseItemViewModel.FromDto(Film("C"));
+		System.Collections.ObjectModel.ObservableCollection<BaseItemViewModel> shown = [a, b];
+		var changes = new List<string>();
+		shown.CollectionChanged += (_, e) => changes.Add($"{e.Action}@{Math.Max(e.NewStartingIndex, e.OldStartingIndex)}");
+		DriveInHome.Sync(shown, [a, c], x => x.Id);
+		Assert.Equal([a, c], shown);
+		Assert.Equal(["Remove@1", "Add@1"], changes); // another title: a removal and an arrival, as before
+	}
+
 	[Fact]
 	public void CardsOf_EdgeLists()
 	{
@@ -389,6 +428,48 @@ public sealed class HomeRows12311Tests : IDisposable
 		Assert.Equal(3, silo.Paths.Count(x => x.Contains("/cw/items")));
 	}
 
+	// the release review's H4: the read after a stop fails. What shows is the old position, so it is not saved as current
+	[Fact]
+	public async Task TheReadAfterAStopFails_TheOldPositionIsNotSavedAsCurrent_TheNextVisitSaysSo_ThenAsksAgain()
+	{
+		var id = Guid.NewGuid();
+		_resume = () => [Episode("Under way", 1, 10 * Minute, id: id)];
+		var home = await Home();
+		_resume = () => null; // the stop is reported; Home's read after it gets no answer
+		var play = new RecentPlay(id, "ps", 20 * Minute, Runtime, "stopped", "sent", Server, User, _clock.GetUtcNow());
+		await _ui.Run(() => home.OnPlay(play)); Say("after the stop", home);
+		await home.OnNavigatedFrom();
+
+		_resume = () => [Episode("Under way", 1, 20 * Minute, id: id)];
+		var asks = _resumeAsks;
+		var again = await Home(); Say("opened again at once", again);
+		Assert.Equal(CouldNot, again.State.Title); // inside the wait: not asked, and said
+		Assert.Equal(asks, _resumeAsks);
+		await again.OnNavigatedFrom();
+
+		_clock.Advance(HomeCache.RowBackoff(1));
+		var later = await Home(); Say("after the wait", later);
+		Assert.Equal(asks + 1, _resumeAsks);
+		Assert.False(later.State.HasProblem);
+		Assert.Equal("Under way@20", Names(later.ContinueItems));
+	}
+
+	[Fact]
+	public async Task Control_TheReadAfterAStopAnswers_NothingIsSaid_AndThePageStaysFresh()
+	{
+		var id = Guid.NewGuid();
+		_resume = () => [Episode("Under way", 1, 10 * Minute, id: id)];
+		var home = await Home();
+		_resume = () => [Episode("Under way", 1, 20 * Minute, id: id)];
+		await _ui.Run(() => home.OnPlay(new RecentPlay(id, "ps", 20 * Minute, Runtime, "stopped", "sent", Server, User, _clock.GetUtcNow())));
+		await home.OnNavigatedFrom();
+		var asks = _resumeAsks;
+		var again = await Home();
+		Assert.False(again.State.HasProblem);
+		Assert.Equal(asks, _resumeAsks);
+		Assert.Equal("Under way@20", Names(again.ContinueItems));
+	}
+
 	[Fact]
 	public void HomeReads_OnAJellyfinClient_DoesNothing() => HomeReads.StartAfterNow(_client.Object); // each ask there is its own request
 
@@ -483,6 +564,33 @@ public sealed class HomeRows12311Tests : IDisposable
 		Assert.Contains("From 4K", before);
 	}
 
+	// the release review's H3: a library that keeps failing must not freeze the row: the other libraries' new titles still come
+	[Fact]
+	public async Task OneLibraryOfAMergedRowKeepsFailing_TheRowStillTakesTheOthersNewTitles_AndKeepsItsSavedOnes()
+	{
+		_views = [Movies, Movies4K];
+		var a = Film("From Movies"); var b = Film("From 4K");
+		_latest = l => l.Id == Movies.Id ? [a] : [b];
+		await Home();
+		_latest = l => l.Id == Movies.Id ? [Film("New in Movies"), a] : null;
+		_cache.MarkStale();
+		var again = await Home(); Say("4K failed, Movies has a new title", again);
+		var names = again.RecentItems.Single().Items.Select(x => x.Dto.Name).ToList();
+		Assert.Contains("New in Movies", names);
+		Assert.Contains("From 4K", names);   // the failed library's saved title stays
+		Assert.Contains("From Movies", names);
+		Assert.Equal(3, names.Count);
+
+		// and again at the next read, still failing: a restart or a later visit shows the same, each title once
+		_latest = l => l.Id == Movies.Id ? [Film("Newer in Movies"), a] : null;
+		_cache.MarkStale();
+		var third = await Home(); Say("still failing", third);
+		names = [.. third.RecentItems.Single().Items.Select(x => x.Dto.Name)];
+		Assert.Contains("Newer in Movies", names);
+		Assert.Contains("From 4K", names);
+		Assert.Equal(names.Count, names.Distinct().Count());
+	}
+
 	[Fact]
 	public async Task OneLibraryFailsAndTheOtherIsEmpty_TheRowIsNotGoneInSilence()
 	{
@@ -528,6 +636,7 @@ public sealed class HomeRows12311Tests : IDisposable
 	{
 		var film = Film("Half"); film.UserData!.PlaybackPositionTicks = 10 * Minute;
 		_resume = () => [film];
+		_marked.Add(film.Id!.Value);
 		var home = await Home();
 		await home.OnNavigatedFrom();
 		Assert.True(await ItemUserData.SetPlayedAsync(_client.Object, new BaseItemDto { Id = film.Id, Name = "Half", Type = BaseItemDto_Type.Movie, UserData = new UserItemDataDto { PlaybackPositionTicks = 10 * Minute } }, true));
@@ -542,6 +651,7 @@ public sealed class HomeRows12311Tests : IDisposable
 	{
 		var film = Film("Half"); film.UserData!.PlaybackPositionTicks = 10 * Minute;
 		_resume = () => [film];
+		_marked.Add(film.Id!.Value);
 		await (await Home()).OnNavigatedFrom();
 		_client.Setup(x => x.SetPlayed(It.IsAny<BaseItemDto>(), It.IsAny<bool>())).ReturnsAsync((UserItemDataDto?)null);
 		Assert.False(await ItemUserData.SetPlayedAsync(_client.Object, new BaseItemDto { Id = film.Id, Name = "Half", Type = BaseItemDto_Type.Movie, UserData = new UserItemDataDto { PlaybackPositionTicks = 10 * Minute } }, true));
@@ -554,12 +664,44 @@ public sealed class HomeRows12311Tests : IDisposable
 	public async Task ADisposedCache_NoLongerHearsMarks()
 	{
 		var folder = Path.Combine(Path.GetTempPath(), "nixie-home12311-" + Guid.NewGuid().ToString("N"));
-		var cache = new HomeCache(folder, _socket, new CoreListLogger<HomeCache>(), _clock);
+		var mine = Guid.NewGuid();
+		var cache = new HomeCache(folder, _socket, new CoreListLogger<HomeCache>(), _clock, e => e.ItemId == mine);
+		var before = cache.ChangeCount;
+		ItemUserData.Publish(mine, new UserItemDataDto());
+		Assert.Equal(before + 1, cache.ChangeCount); // (it heard it while it lived)
 		cache.Dispose();
+		ItemUserData.Publish(mine, new UserItemDataDto());
+		Assert.Equal(before + 1, cache.ChangeCount);
+		await Task.CompletedTask;
+	}
+
+	// the release build's full run: a cache a test makes hears no mark of the process's event unless it asks to (every other test
+	// class's marks made its saved page stale; HomeRequestTests and HomeViewModelTests failed so beside the watch-flow tests)
+	[Fact]
+	public void TheAppsCache_HearsEveryMarkMadeInNixie()
+	{
+		var root = Path.Combine(Path.GetTempPath(), "nixie-home12311-" + Guid.NewGuid().ToString("N"));
+		try
+		{
+			using var cache = new HomeCache(new KnownFolders(root), _socket, new CoreListLogger<HomeCache>()); // as the app makes it
+			var before = cache.ChangeCount;
+			ItemUserData.Publish(Guid.NewGuid(), new UserItemDataDto());
+			Assert.True(cache.ChangeCount > before);
+		}
+		finally
+		{
+			TestFolder.Delete(root);
+		}
+	}
+
+	[Fact]
+	public void ACacheMadeWithoutSayingSo_HearsNoMarks()
+	{
+		var folder = Path.Combine(Path.GetTempPath(), "nixie-home12311-" + Guid.NewGuid().ToString("N"));
+		using var cache = new HomeCache(folder, _socket, new CoreListLogger<HomeCache>(), _clock);
 		var before = cache.ChangeCount;
 		ItemUserData.Publish(Guid.NewGuid(), new UserItemDataDto());
 		Assert.Equal(before, cache.ChangeCount);
-		await Task.CompletedTask;
 	}
 
 	[Fact]
@@ -583,6 +725,17 @@ public sealed class HomeRows12311Tests : IDisposable
 		_views = null;
 		var home = await Home(); Say("libraries unread", home);
 		Assert.Equal(LoadStatus.Failed, home.State.Status);
+	}
+
+	// the release review's H2: the libraries fail once and are read at the second ask (a short drop): they are the libraries
+	[Fact]
+	public async Task LibrariesFailOnce_ThenAnswer_TheNewRowsShow_AndNothingIsSaid()
+	{
+		_resume = () => [Episode("Under way", 1, 10 * Minute)];
+		_viewsFail = 1;
+		var home = await Home(); Say("libraries failed once", home);
+		Assert.False(home.State.HasProblem);
+		Assert.Equal("A film@0", Names(Assert.Single(home.RecentItems).Items));
 	}
 
 	[Fact]

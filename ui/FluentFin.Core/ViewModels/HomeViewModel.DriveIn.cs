@@ -34,13 +34,24 @@ public static class DriveInHome
 	/// <summary>
 	/// Makes <paramref name="shown"/> hold <paramref name="target"/> (same items, same order) by removing, moving and inserting
 	/// only what differs, so a row sees a removal as a removal (its focus follows to the next card) and keeps the cards it
-	/// still shows.
+	/// still shows. Nixie 1.23.11 (the release review, H1), with <paramref name="id"/>: a title that stays with a new card (Home gives
+	/// one to a title with new progress) takes its old card's place as a Replace, as Home's own lists do: taken out and put in again,
+	/// the keyboard on it went to a neighbour.
 	/// </summary>
-	public static void Sync<T>(System.Collections.ObjectModel.ObservableCollection<T> shown, IReadOnlyList<T> target) where T : class
+	public static void Sync<T>(System.Collections.ObjectModel.ObservableCollection<T> shown, IReadOnlyList<T> target, Func<T, Guid?>? id = null) where T : class
 	{
 		for (var i = shown.Count - 1; i >= 0; i--)
 		{
-			if (!target.Contains(shown[i]))
+			if (target.Contains(shown[i]))
+			{
+				continue;
+			}
+
+			if (id?.Invoke(shown[i]) is { } key && target.FirstOrDefault(x => id(x) == key && !shown.Contains(x)) is { } fresh)
+			{
+				shown[i] = fresh;
+			}
+			else
 			{
 				shown.RemoveAt(i);
 			}

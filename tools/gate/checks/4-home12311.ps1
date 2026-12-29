@@ -6,6 +6,8 @@
 #      difference; the keyboard landed on another title, and Classic scrolled there by itself.) The same with an episode; then
 #      the film, the second card now with the keyboard on it, is played on elsewhere: it moves to the front with its new
 #      progress (its spoken name says so), and the keyboard is still on it.
+#      Then (the release review, H1) with the keyboard on the row's first card: its title is played on and another card comes
+#      in ahead of it in the same answer; the keyboard stays on the title.
 #   3. Silo refuses Home's rows (500) on a visit: Home says "Some of Home couldn't be loaded" over the saved cards. A visit
 #      after the first wait (15 s) asks again, is refused again, and says so again; the wait is 30 s now.
 #   4. Silo answers again; Home opened again at once: it still says so, in the refused load's own words (the read is not asked
@@ -93,6 +95,43 @@ Hm-Visit 'another card added' $fixture.episode.id 100
 # visit still checks that the keyboard stays on the title it was on
 if ($hmTheme -eq 'DriveIn') { Hm-Visit 'a title played on elsewhere' $fixture.movie.id 300 }
 else { Hm-Visit 'the card under the keyboard moved' $fixture.movie.id 300 $fixture.movie.name }
+
+# ---- 2b. (the release review, H1) the card under the keyboard has new progress AND a card comes in ahead of it, in one answer ----
+# The keyboard is on the row's first card this time. Its title is played on elsewhere, then other titles after it, so the answer
+# puts a card before it: the keyboard stays on the title (it went to the card that came in, and Enter acted on that one).
+#   Classic and Cinematic: the row leads with the film; the film is played on, then the episode (the second card moves ahead).
+#   Drive-in: its row leaves out the title its screen features (the film), so the row leads with the episode; the episode is
+#   played on, then the film, then a third title, which shows in the row ahead of the episode until the screen takes it.
+function Hm-First([string]$Label, $Plays, [string]$On) {
+    Open-Nav 'Settings'; Start-Sleep -Seconds 2
+    foreach ($p in $Plays) { [void](Invoke-Server '/__harness/position' 'POST' @{ id = $p[0]; seconds = $p[1] }); Start-Sleep -Milliseconds 300 }
+    Hm-Stale
+    Hm-Rules @(, @('home/sections', 5000))
+    Open-Nav 'Home'; Start-Sleep -Milliseconds 1800
+    $cards = @(Hm-Cards); $n0 = $cards.Count
+    if ($n0 -lt 3) { Hm-Check "${Label}: the saved row has cards" $false "$n0 cards"; Shot "hm-$Label-nocards"; Hm-Rules @(); return }
+    [void][OffscreenUi]::SetFocus($cards[0]); Start-Sleep -Milliseconds 500
+    $before = Hm-Focus
+    Shot "hm-$Label-before"
+    Start-Sleep -Seconds 14
+    $after = Hm-Focus; $now = @(Hm-Cards)
+    Shot "hm-$Label-after"
+    $names = @($now | ForEach-Object { Hm-Title $_.Current.Name })
+    $at = [array]::IndexOf($names, (Hm-Title $after))
+    Hm-Check "${Label}: the keyboard was on the row's first card, the title played on" ((Hm-Title $before) -eq $On) (Hm-Title $before)
+    Hm-Check "${Label}: the keyboard is on the same title after the answer" ((Hm-Title $before) -eq (Hm-Title $after) -and $at -ge 0) "before: $(Hm-Title $before); after: $(Hm-Title $after), card $($at + 1) of $($now.Count)"
+    Hm-Check "${Label}: a card came in ahead of it" ($at -ge 1) "card $($at + 1); the row now leads with: $($names[0])"
+    Hm-Check "${Label}: the card says its new progress" ($after -ne $before -and $after -match 'watched') "before: $($before -replace '^[^,]*,', ''); after: $($after -replace '^[^,]*,', '')"
+    Key 0x27; Start-Sleep -Milliseconds 600; $arrow = Hm-Focus
+    if ($at -ge 0 -and $at + 1 -lt $names.Count) { Hm-Check "${Label}: Right from there goes to the next title" ((Hm-Title $arrow) -eq $names[$at + 1]) "now: $(Hm-Title $arrow); the next card: $($names[$at + 1])" }
+    Hm-Rules @()
+}
+$hmEp = if ($fixture.series.name) { "$($fixture.series.name)" } else { '' }
+if ($hmTheme -eq 'DriveIn') {
+    if (-not $fixture.documentary.id) { Hm-Check 'the fixture has a third title to start elsewhere' $false '' }
+    else { Hm-First 'played on, and a card ahead' @(@($fixture.episode.id, 200), @($fixture.movie.id, 400), @($fixture.documentary.id, 60)) $hmEp }
+}
+else { Hm-First 'played on, and a card ahead' @(@($fixture.movie.id, 400), @($fixture.episode.id, 200)) $fixture.movie.name }
 
 # ---- 3. Silo refuses Home's rows, twice (the wait before a visit asks again is 15 s after the first, 30 s after the second) --
 Open-Nav 'Settings'; Start-Sleep -Seconds 2
