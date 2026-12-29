@@ -527,6 +527,15 @@ public static class WatchlistActions
 						// 1.23.10 (the Silo review's Minor 4): not readable. The first press removes nothing and says the request may
 						// stay; the next press removes the title, the person knowing that (it sent nothing on every press, and the
 						// title couldn't be taken off from this page while Silo refused the list)
+						// 1.23.11 (the 1.23.10 review's Minor 3): the two presses only where Silo answered and refused the list. With no
+						// answer, nothing sent (the profile's PIN, a pause, no sign-in) or a busy Silo, the removal would fail the same way:
+						// the press says why, as 1.23.9 did (the first press said only that the request couldn't be checked)
+						if (trace.SawNoAnswer || trace.Withheld is not null || trace.Busy)
+						{
+							ItemUserData.SayRefused(Refused(WatchlistWords.NotTaken(title, false), trace));
+							return null;
+						}
+
 						if (request == WatchlistRequest.Pending)
 						{
 							requestChanged?.Invoke(WatchlistRequest.Unread);

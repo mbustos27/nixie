@@ -40,12 +40,30 @@ public sealed class SmartCollectionStore : Builders.ISpotlightPicks, ICategoryWe
 	/// <summary>How long a use waits for another window that holds the file, before it goes on without (as before 1.23.10).</summary>
 	internal static readonly TimeSpan AcrossWindowsWait = TimeSpan.FromSeconds(2);
 
+	/// <summary>
+	/// Nixie 1.23.11 (the 1.23.10 review's Minor 6): after a wait that ran out, how long the uses that follow don't wait at all (the
+	/// file is taken if it is free, else they go on). A window frozen while it held the file cost every use its full wait, one after
+	/// another: a page that uses the store several times opened many seconds late.
+	/// </summary>
+	internal static readonly TimeSpan AcrossWindowsGiveUp = TimeSpan.FromSeconds(30);
+
+	private long _acrossNoWaitUntil; // (a Stopwatch timestamp; 0: none)
+
 	private async Task Enter()
 	{
 		await _lock.WaitAsync().ConfigureAwait(false);
 		try
 		{
-			_across = await _files.AcrossProcesses(HomeCache.FileKey(_client.BaseUrl, _client.UserId), AcrossWindowsWait).ConfigureAwait(false);
+			var waits = System.Diagnostics.Stopwatch.GetTimestamp() >= _acrossNoWaitUntil;
+			_across = await _files.AcrossProcesses(HomeCache.FileKey(_client.BaseUrl, _client.UserId), waits ? AcrossWindowsWait : TimeSpan.Zero).ConfigureAwait(false);
+			if (_across is not null)
+			{
+				_acrossNoWaitUntil = 0;
+			}
+			else if (waits)
+			{
+				_acrossNoWaitUntil = System.Diagnostics.Stopwatch.GetTimestamp() + (long)(AcrossWindowsGiveUp.TotalSeconds * System.Diagnostics.Stopwatch.Frequency);
+			}
 		}
 		catch (Exception ex)
 		{

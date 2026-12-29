@@ -28,7 +28,7 @@ internal sealed class UserFiles
 		homeCache.ForgettingLogin += login =>
 		{
 			Forgot(key: null, login);
-			_ = Delete(path => SavedLogin(path) is not { } saved || saved == login);
+			_ = Delete(path => LoginOf(path) is not { } saved || saved == login);
 		};
 	}
 
@@ -323,12 +323,10 @@ internal sealed class UserFiles
 					return;
 				}
 
-				foreach (var path in Directory.GetFiles(_folder))
+				// (chosen first, then deleted: a copy kept aside is judged by the file beside it, which may go in the same pass)
+				foreach (var path in Directory.GetFiles(_folder).Where(which).ToList())
 				{
-					if (which(path))
-					{
-						File.Delete(path);
-					}
+					File.Delete(path);
 				}
 			}).ConfigureAwait(false);
 		}
@@ -343,6 +341,14 @@ internal sealed class UserFiles
 
 		Deleted?.Invoke();
 	}
+
+	/// <summary>
+	/// Nixie 1.23.11 (the 1.23.10 review's Minor 5): whose a file is, for a removed sign-in. A copy kept aside (<see cref="AsideOf"/>) is
+	/// damaged JSON, so it has no login to read: it counted as "login unknown" and went when any other saved sign-in was removed. It is
+	/// its user's file beside it that says whose it is (written since, with the login); with none beside it, unknown as before.
+	/// </summary>
+	private static string? LoginOf(string path) =>
+		SavedLogin(string.Equals(Path.GetExtension(path), ".damaged", StringComparison.OrdinalIgnoreCase) ? Path.ChangeExtension(path, ".json") : path);
 
 	private static string? SavedLogin(string path)
 	{

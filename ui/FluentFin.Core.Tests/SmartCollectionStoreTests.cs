@@ -406,6 +406,44 @@ public sealed class SmartCollectionStoreTests : IDisposable
 		Assert.Empty(Directory.GetFiles(folder));
 	}
 
+	// 1.23.11 (the 1.23.10 review's Minor 5): the copy has no login to read (it is damaged JSON), so it counted as "login unknown" and
+	// went when any other saved sign-in was removed
+	[Fact]
+	public async Task TheCopyKeptAside_StaysWhenAnotherSavedSignInIsRemoved_AndGoesWithItsOwn()
+	{
+		var alice = _user;
+		var bob = Guid.NewGuid();
+		_homeCache.SignedIn("http://server", alice, "server-id", "alice");
+		_homeCache.SignedIn("http://server", bob, "server-id", "bob");
+		await NewStore().SetFavorite("franchise:2344", true, "The Matrix");
+		var aside = Aside; // alice's
+		File.WriteAllText(StoreFile, "{ damaged");
+		await NewStore().SaveLineupDay("2026-12-27", ["decade:movie:1990"]);
+		Assert.Equal("{ damaged", File.ReadAllText(aside));
+		_user = bob;
+		await NewStore().SetFavorite("franchise:87096", true, "Avatar");
+		var folder = Path.Combine(_folder, "SmartCollections");
+		Assert.Equal(3, Directory.GetFiles(folder).Length); // alice's file and her copy, bob's file
+
+		await _homeCache.ForgetLogin("server-id", "bob");
+		for (var i = 0; i < 100 && Directory.GetFiles(folder).Length > 2; i++)
+		{
+			await Task.Delay(20);
+		}
+
+		await Task.Delay(100); // (the delete is one pass: nothing more goes after it)
+		Assert.Equal("{ damaged", File.ReadAllText(aside)); // her copy is still there
+		Assert.Equal(2, Directory.GetFiles(folder).Length); // with her file; bob's is gone
+
+		await _homeCache.ForgetLogin("server-id", "alice");
+		for (var i = 0; i < 100 && Directory.GetFiles(folder).Length > 0; i++)
+		{
+			await Task.Delay(20);
+		}
+
+		Assert.Empty(Directory.GetFiles(folder)); // and it goes with her own sign-in
+	}
+
 	// ---- 1.23.10 (the Silo review's Minor 7): two windows saving in the same instant ----
 
 	[Fact]
@@ -461,6 +499,32 @@ public sealed class SmartCollectionStoreTests : IDisposable
 		}
 
 		Assert.Equal(["franchise:1"], await NewStore().FavoritesAsync());
+	}
+
+	// 1.23.11 (the 1.23.10 review's Minor 6): a window frozen while it holds the file cost every use its full 2 s wait, one after another
+	[Fact]
+	public async Task AWindowThatNeverLetsTheFileGo_IsWaitedForOnce_NotAtEveryUse()
+	{
+		var here = NewStore();
+		var other = new UserFiles(Path.Combine(_folder, "SmartCollections"), _homeCache, new CoreListLogger<SmartCollectionStore>());
+		Directory.CreateDirectory(Path.Combine(_folder, "SmartCollections"));
+
+		using (await other.AcrossProcesses(Key, TimeSpan.FromSeconds(30)))
+		{
+			Assert.True(await here.SetFavorite("franchise:1", true).WaitAsync(TimeSpan.FromSeconds(30))); // the one wait
+			var after = System.Diagnostics.Stopwatch.StartNew();
+			for (var i = 2; i <= 5; i++)
+			{
+				Assert.True(await here.SetFavorite($"franchise:{i}", true).WaitAsync(TimeSpan.FromSeconds(30)));
+			}
+
+			// four uses: 8 s of waiting before; none now (the margin is for a loaded machine)
+			Assert.True(after.Elapsed < SmartCollectionStore.AcrossWindowsWait * 2, $"four uses took {after.Elapsed.TotalSeconds:0.0} s");
+		}
+
+		// the other window let go: the saves go on, every one kept
+		Assert.True(await here.SetFavorite("franchise:6", true));
+		Assert.Equal(6, (await NewStore().FavoritesAsync()).Count);
 	}
 
 	[Fact]

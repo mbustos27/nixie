@@ -734,6 +734,39 @@ public sealed class SiloWatchlistTests : IDisposable
 		Assert.Equal("", title.RequestNote);
 	}
 
+	// 1.23.11 (the 1.23.10 review's Minor 3): the request can't be read because nothing answered, or Silo is busy: a removal would fail the
+	// same way, so every press says why (the first press said only "couldn't check its request just now", and the reason came a press later)
+	[Theory]
+	[InlineData(0, "Nixie couldn't reach {0} just now. Check this PC's connection, then try again.")]
+	[InlineData(503, "{0} is busy just now. Try again in a minute.")]
+	public async Task RemovingATitle_WhoseRequestCantBeReadForWantOfAnAnswer_SaysWhy_OnEveryPress_AndSendsNothing(int status, string why)
+	{
+		_silo.Answer = (_, path, _) => path != TitlesPath ? new(204)
+			: status == 0 ? throw new SiloException(SiloFailure.Unreachable)
+			: new(status, $$"""{"status":{{status}}}""");
+		Watchlists.App = _client;
+		using var notices = new Notices();
+		var title = new OutsideTitleViewModel(_client, ListedKind.Movie, 9500007, "Elsewhere 7", 2008) { OnWatchlist = true, Request = WatchlistRequest.Pending };
+		var said = $"Couldn't remove Elsewhere 7 from your watchlist: {string.Format(System.Globalization.CultureInfo.InvariantCulture, why, LoadMessages.ServerName())}";
+
+		for (var press = 1; press <= 2; press++)
+		{
+			await title.ToggleCommand.ExecuteAsync(null);
+
+			Assert.DoesNotContain(_silo.Paths, x => x.StartsWith("DELETE", StringComparison.Ordinal));
+			Assert.Equal(said, notices.Said[^1]);
+			Assert.Equal((true, WatchlistRequest.Pending), (title.OnWatchlist, title.Request)); // as it was: nothing is known to have changed
+			Assert.Equal("Remove Elsewhere 7 from your watchlist and withdraw its request", title.ButtonName);
+			Assert.True(title.ToggleCommand.CanExecute(null));
+		}
+
+		// Silo answers again: the same press removes it, with what became of the request
+		_silo.Answer = (_, path, _) => path == TitlesPath ? new(200, TitlesOf(Entry(9500007, "pending"))) : new(204);
+		await title.ToggleCommand.ExecuteAsync(null);
+		Assert.Equal("DELETE /api/v2/watchlist/titles/movie/9500007", _silo.Paths[^1]);
+		Assert.Equal("Removed Elsewhere 7 from your watchlist and withdrew its request.", notices.Said[^1]);
+	}
+
 	// the list reads again by the second press: the removal says what became of the request, as a removal that knew from the start
 	[Theory]
 	[InlineData("pending", "Removed Elsewhere 7 from your watchlist and withdrew its request.")]
