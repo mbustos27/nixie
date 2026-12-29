@@ -381,11 +381,13 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	}
 
 	/// <summary>
-	/// Nixie 1.23.11 (the Home rows hunt, M2): a row takes an answer that differs from what it shows. A title that stays keeps its card (the
-	/// same object, with the answer's record and watch state), and the list changes in place: what left is removed, what came is inserted,
-	/// what moved is moved. Every card used to be made again for any difference, so each theme's row lost the card the keyboard was on and
-	/// put it on another title (Classic scrolled there by itself). A row keeping none of its titles is still replaced whole: changed in place
-	/// it would be empty for a moment, and an emptied row hands the keyboard to the next one.
+	/// Nixie 1.23.11 (the Home rows hunt, M2): a row takes an answer that differs from what it shows. A title that stays as it is keeps its
+	/// card (the same object, with the answer's record), and the list changes in place: what left is removed, what came is inserted, what
+	/// moved is moved. A title whose watch state changed gets a new card in the old one's place (a Replace: a row keeps the keyboard on a
+	/// card replaced where it is, and every theme's card draws a new card's progress; the themes' own cards read it once, when they are
+	/// given their card). Every card used to be made again for any difference, so each theme's row lost the card the keyboard was on and
+	/// put it on another title (Classic scrolled there by itself). A row keeping none of its titles is still replaced whole: changed in
+	/// place it would be empty for a moment, and an emptied row hands the keyboard to the next one.
 	/// </summary>
 	/// <returns>The row's list: <paramref name="shown"/>, or a new one when none of its titles stays.</returns>
 	internal static ObservableCollection<BaseItemViewModel> CardsOf(ObservableCollection<BaseItemViewModel> shown, IReadOnlyList<BaseItemDto> items)
@@ -411,19 +413,16 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			// the same title: its id and its name (a card's name is drawn once; a renamed title gets a new card)
 			if (dto.Id is { } id && kept.TryGetValue(id, out var card) && card.Dto.Name == dto.Name && kept.Remove(id))
 			{
-				if (!SameUserData(card.Dto.UserData, dto.UserData))
-				{
-					card.UserData = UserItemDataViewModel.FromDto(dto.UserData); // its badges and its progress, drawn again
-				}
-
-				card.Dto = dto;
-				target.Add(card);
 				any = true;
+				if (SameUserData(card.Dto.UserData, dto.UserData))
+				{
+					card.Dto = dto;
+					target.Add(card);
+					continue;
+				}
 			}
-			else
-			{
-				target.Add(BaseItemViewModel.FromDto(dto));
-			}
+
+			target.Add(BaseItemViewModel.FromDto(dto)); // a new title, or one whose watch state changed (Apply puts it in its old card's place)
 		}
 
 		if (!any)
@@ -431,8 +430,57 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			return [.. target];
 		}
 
-		UpNextShelf.Apply(shown, target);
+		PutInPlace(shown, target);
 		return shown;
+	}
+
+	/// <summary>
+	/// 1.23.11 (M2): makes <paramref name="shown"/> hold <paramref name="target"/> in place. A title with a new card takes its old card's
+	/// place (a Replace); what left is removed; what came is inserted; a card that moved is taken out and put straight back in its new
+	/// place, never moved: a row's repeater doesn't follow a Move, and a card taken out with the keyboard that comes straight back gets
+	/// it back (the row's memory: RowMemory, in the app), as "This week" moves its tiles.
+	/// </summary>
+	private static void PutInPlace(ObservableCollection<BaseItemViewModel> shown, List<BaseItemViewModel> target)
+	{
+		var wanted = new HashSet<BaseItemViewModel>(target, ReferenceEqualityComparer.Instance);
+		var placed = new HashSet<BaseItemViewModel>(shown, ReferenceEqualityComparer.Instance);
+		for (var i = shown.Count - 1; i >= 0; i--)
+		{
+			if (wanted.Contains(shown[i]))
+			{
+				continue;
+			}
+
+			var id = shown[i].Dto?.Id;
+			if (id is not null && target.Find(x => x.Dto?.Id == id && !placed.Contains(x)) is { } fresh)
+			{
+				placed.Add(fresh);
+				shown[i] = fresh;
+			}
+			else
+			{
+				shown.RemoveAt(i);
+			}
+		}
+
+		for (var i = 0; i < target.Count; i++)
+		{
+			if (i < shown.Count && ReferenceEquals(shown[i], target[i]))
+			{
+				continue;
+			}
+
+			for (var j = i + 1; j < shown.Count; j++)
+			{
+				if (ReferenceEquals(shown[j], target[i]))
+				{
+					shown.RemoveAt(j);
+					break;
+				}
+			}
+
+			shown.Insert(i, target[i]);
+		}
 	}
 
 	private static bool Same(IReadOnlyList<BaseItemViewModel> shown, IReadOnlyList<BaseItemDto> items) =>

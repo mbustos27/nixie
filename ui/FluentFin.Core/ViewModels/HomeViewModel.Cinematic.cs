@@ -126,14 +126,29 @@ public sealed partial class UpNextShelf : ObservableObject
 
 	/// <summary>
 	/// Makes <paramref name="shown"/> hold <paramref name="target"/> with the fewest changes: what left is removed, what came
-	/// is inserted, what moved is moved; an unchanged list is not touched at all.
+	/// is inserted, what moved is moved; an unchanged list is not touched at all. Nixie 1.23.11 (the Home rows hunt, M2): a title
+	/// that stays with a new card (its watch state changed) takes its old card's place as a Replace, then moves with the rest: a row
+	/// keeps the keyboard on a card replaced where it is (taken out and put in again, the keyboard went to a neighbour).
 	/// </summary>
 	public static void Apply(ObservableCollection<BaseItemViewModel> shown, IReadOnlyList<BaseItemViewModel> target)
 	{
 		var wanted = new HashSet<BaseItemViewModel>(target, ReferenceEqualityComparer.Instance);
+		HashSet<BaseItemViewModel>? placed = null; // the cards the list holds, once one is found that leaves
 		for (var i = shown.Count - 1; i >= 0; i--)
 		{
-			if (!wanted.Contains(shown[i]))
+			if (wanted.Contains(shown[i]))
+			{
+				continue;
+			}
+
+			placed ??= new HashSet<BaseItemViewModel>(shown, ReferenceEqualityComparer.Instance);
+			var id = shown[i].Dto?.Id;
+			if (id is not null && target.FirstOrDefault(x => x.Dto?.Id == id && !placed.Contains(x)) is { } fresh)
+			{
+				placed.Add(fresh);
+				shown[i] = fresh;
+			}
+			else
 			{
 				shown.RemoveAt(i);
 			}

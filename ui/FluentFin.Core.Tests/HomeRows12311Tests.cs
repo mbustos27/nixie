@@ -235,26 +235,56 @@ public sealed class HomeRows12311Tests : IDisposable
 	}
 
 	[Fact]
-	public void CardsOf_KeepsACardByItsId_WithTheAnswersWatchState_AndMovesWhatMoved()
+	public void CardsOf_KeepsTheCardOfATitleThatStays_AndReplacesInPlaceOneWhoseWatchStateChanged()
 	{
 		var a = Film("A"); var b = Film("B"); var c = Film("C");
 		System.Collections.ObjectModel.ObservableCollection<BaseItemViewModel> shown = [.. new[] { a, b, c }.Select(BaseItemViewModel.FromDto)];
 		var cards = shown.ToList();
-		var said = new List<string>();
-		cards[1].PropertyChanged += (_, e) => said.Add(e.PropertyName!);
+		var changes = new List<string>();
+		shown.CollectionChanged += (_, e) => changes.Add($"{e.Action}@{Math.Max(e.NewStartingIndex, e.OldStartingIndex)}");
 
 		// C played on (it leads now), B further along, A gone, D new
 		var b2 = Copy(b); b2.UserData!.PlaybackPositionTicks = 9 * Minute; b2.UserData.PlayedPercentage = 20;
+		var c2 = Copy(c);
 		var d = Film("D");
-		var result = HomeViewModel.CardsOf(shown, [Copy(c), b2, d]);
+		var result = HomeViewModel.CardsOf(shown, [c2, b2, d]);
 
 		Assert.Same(shown, result);
 		Assert.Equal("C@0|B@9|D@0", Names(result));
-		Assert.Same(cards[2], result[0]);
-		Assert.Same(cards[1], result[1]);
-		Assert.Same(b2, result[1].Dto);                          // the answer's record (the saved page, the card's menu)
-		Assert.Equal(20, result[1].UserData!.PlayedPercentage);  // and its progress, drawn again
-		Assert.Contains(nameof(BaseItemViewModel.UserData), said);
+		Assert.Same(cards[2], result[0]);                        // as it was: the same card, moved
+		Assert.Same(c2, result[0].Dto);                          // with the answer's record (the saved page, the card's menu)
+		Assert.NotSame(cards[1], result[1]);                     // its watch state changed: a new card, which draws it
+		Assert.Equal(20, result[1].UserData!.PlayedPercentage);
+		// B's new card in the old one's place first (a row keeps the keyboard on a card replaced where it is); A out; C taken out and
+		// put straight back at the front (a row's repeater doesn't follow a Move; a card that comes straight back gets the keyboard back); D in
+		Assert.Equal(["Replace@1", "Remove@0", "Remove@1", "Add@0", "Add@2"], changes);
+	}
+
+	[Fact]
+	public async Task TheTitleUnderWayPlayedOnElsewhere_IsReplacedWhereItIs_InContinueWatchingAndInCinematicsShelf()
+	{
+		var a = Film("A"); a.UserData!.PlaybackPositionTicks = 5 * Minute;
+		var b = Film("B"); b.UserData!.PlaybackPositionTicks = 6 * Minute;
+		_resume = () => [a, b];
+		var home = await Home();
+		var list = home.ContinueItems;
+		var first = list[0];
+		var shelf = home.UpNext;
+		var changes = new List<string>();
+		var shelfChanges = new List<string>();
+		list.CollectionChanged += (_, e) => changes.Add($"{e.Action}@{Math.Max(e.NewStartingIndex, e.OldStartingIndex)}");
+		shelf.Items.CollectionChanged += (_, e) => shelfChanges.Add($"{e.Action}@{Math.Max(e.NewStartingIndex, e.OldStartingIndex)}");
+
+		var b2 = Copy(b); b2.UserData!.PlaybackPositionTicks = 20 * Minute;
+		_resume = () => [Copy(a), b2];
+		await _ui.Run(() => home.State.RetryCommand.ExecuteAsync(null)); Say("played on", home);
+
+		Assert.Same(list, home.ContinueItems);
+		Assert.Equal("A@5|B@20", Names(home.ContinueItems));
+		Assert.Same(first, home.ContinueItems[0]);
+		Assert.Equal(["Replace@1"], changes);       // never taken out and put in again: the keyboard would go to a neighbour
+		Assert.Equal(["Replace@1"], shelfChanges);
+		Assert.Same(home.ContinueItems[1], shelf.Items[1]);
 	}
 
 	[Fact]
