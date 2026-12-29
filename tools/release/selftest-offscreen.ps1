@@ -26,6 +26,10 @@ $desktop = [OffscreenUi]::ThisDesktop()
 if (-not $desktop -or $desktop -eq 'Default' -or $desktop -eq [OffscreenUi]::InputDesktop()) { throw "runs only on a private desktop (this one: '$desktop')" }
 
 New-Item -ItemType Directory -Force $Out | Out-Null
+# 1.23.11: a crash of the app leaves a small dump in <Out>\crash-dumps when .NET wrote one (verify-package.ps1 reads the rest
+# from the Application log)
+. (Join-Path $PSScriptRoot '..\ui-harness\offscreen\crash-evidence.ps1')
+[void](Enable-HarnessCrashDumps (Join-Path $Out 'crash-dumps'))
 $checks = [ordered]@{}
 function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     $checks[$Name] = [ordered]@{ ok = $Ok; detail = $Detail }

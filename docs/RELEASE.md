@@ -108,6 +108,13 @@ Do not upload the files to VirusTotal or any other online scanner without the ow
 - **Checks failed for the runner's own reasons?** Fix the workflow and run it again with that run's number as **package_run**: the same files are
   checked and published, with no new build. The tag goes on that
   run's commit, and only when nothing but the workflows, the docs and the site changed since the files were built.
+- **A check lost to a crash** (from 1.23.11) keeps what was written about it: the run's `crash.txt` in the `verify` artifact names the
+  faulting module, the exception code, the fault offset and the .NET stack when there is one. Tick **crash_dumps** to keep small
+  dumps of Nixie.exe too (thread stacks, no heap), as the artifact `verify-crash-dumps`; that one sets a Windows Error Reporting key
+  on the runner, which is thrown away after the job. **leave_rounds** sets how often the Mpv run plays, quits mpv and returns to
+  the season page (5; 100 to look for a rare crash). On a PC the same loop is
+  `tools\ui-harness\run-offscreen.ps1 -Script season -NoA11y -Then tools\ui-harness\offscreen\then-mpv-leavestress.ps1` with
+  `MPV_LEAVE_ROUNDS` set.
 - **libmpv and its sources** come from an earlier release's own files (`LIBMPV_FROM`), checked against their hashes. A new libmpv
   is still built as section 2 says.
 - **Left to the build PC:** the basics gate, the upgrade test in Windows Sandbox and the Defender scan. The release notes say when they

@@ -14,6 +14,14 @@ on:
         description: Check (and publish) the package an earlier run built, by its run number in the address; empty builds one
         type: string
         default: ""
+      leave_rounds:
+        description: Rounds of play, quit mpv, back on the season page in the check's Mpv run (100 to look for a rare crash)
+        type: string
+        default: "5"
+      crash_dumps:
+        description: Keep small crash dumps of Nixie.exe (thread stacks, no heap) with the check's files; anyone signed in can download them
+        type: boolean
+        default: false
   push:
     branches: ["claude/**"]
     paths:
@@ -151,14 +159,29 @@ jobs:
       - name: mpv, for the test video and the mpv controls' run
         shell: pwsh
         run: winget install --id mpv-player.mpv-CI.MSVC -e --accept-source-agreements --accept-package-agreements --disable-interactivity
+      - name: Crash dumps of Nixie.exe, on this runner only
+        # Windows Error Reporting writes a dump for a fail-fast too (.NET's own, which the check asks for by itself, does not), but
+        # only from a key in the machine's registry: set here, on a runner that is thrown away after the job, never by the check
+        if: ${{ inputs.crash_dumps }}
+        shell: powershell
+        run: |
+          $dumps = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\verify\crash-dumps").FullName
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Nixie.exe'
+          New-Item -Force $key | Out-Null
+          Set-ItemProperty $key -Name DumpFolder -Value $dumps -Type ExpandString
+          Set-ItemProperty $key -Name DumpType -Value 1 -Type DWord
+          Set-ItemProperty $key -Name DumpCount -Value 10 -Type DWord
+          "NIXIE_CRASH_DUMPS=$dumps" >> $env:GITHUB_ENV
       - name: Check the package
         shell: powershell
+        env:
+          LEAVE_ROUNDS: ${{ inputs.leave_rounds || '5' }}
         run: |
           $env:TEMP = $env:TMP = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\tmp").FullName
           py -3 -m venv "$env:RUNNER_TEMP\venv"
           $py = "$env:RUNNER_TEMP\venv\Scripts\python.exe"
           & $py -m pip install --quiet -e "backend[all]"
-          .\tools\release\verify-package.ps1 -Zip (Get-Item "$env:RUNNER_TEMP\release\Nixie-*-win-x64.zip").FullName -Out "$env:RUNNER_TEMP\verify" -HarnessPython $py -NoGate
+          .\tools\release\verify-package.ps1 -Zip (Get-Item "$env:RUNNER_TEMP\release\Nixie-*-win-x64.zip").FullName -Out "$env:RUNNER_TEMP\verify" -HarnessPython $py -NoGate -LeaveRounds ([int]$env:LEAVE_ROUNDS)
           exit $LASTEXITCODE
       - name: Pictures and logs
         if: ${{ !cancelled() }}
@@ -170,6 +193,14 @@ jobs:
             ${{ runner.temp }}/verify/**/*.json
             ${{ runner.temp }}/verify/**/*.log
             ${{ runner.temp }}/verify/**/Logs/*.txt
+            ${{ runner.temp }}/verify/**/crash.txt
+      - name: Crash dumps
+        if: ${{ !cancelled() && inputs.crash_dumps }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-crash-dumps
+          if-no-files-found: ignore
+          path: ${{ runner.temp }}/verify/**/*.dmp
 
   publish:
     if: ${{ !cancelled() && needs.verify.result == 'success' && github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main' }}

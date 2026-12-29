@@ -67,6 +67,7 @@ if ($StepsFile) { $Steps = (Get-Content -LiteralPath $StepsFile -Raw -Encoding u
 $LatencyRule = if ($LatencyRulesFile) { @(Get-Content $LatencyRulesFile -Raw | ConvertFrom-Json) } else { @() }
 . (Join-Path $PSScriptRoot '..\common.ps1')
 . (Join-Path $PSScriptRoot 'uia.ps1')
+. (Join-Path $PSScriptRoot 'crash-evidence.ps1')
 
 $desktop = [OffscreenUi]::ThisDesktop()
 $inputDesktop = [OffscreenUi]::InputDesktop()
@@ -108,6 +109,23 @@ function Check([string]$Name, [bool]$Ok, [string]$Detail = '') {
     }
     else { $checks[$Name] = [ordered]@{ ok = $Ok; detail = $Detail } }
     Say ("{0} {1}{2}" -f $(if ($Ok) { 'PASS' } else { 'FAIL' }), $Name, $(if ($Detail) { ": $Detail" } else { '' }))
+}
+# 1.23.11 (crash-evidence.ps1): a crash of Nixie's leaves what Windows and .NET wrote about it in <Out>\crash.txt, and a small
+# dump in <Out>\crash-dumps when .NET wrote one (the variables below reach only the processes this script starts). The release
+# workflow's runner adds Windows Error Reporting's dumps, in the folder NIXIE_CRASH_DUMPS names.
+$script:crashDumps = Enable-HarnessCrashDumps (Join-Path $Out 'crash-dumps')
+$script:appStartedAt = Get-Date
+# the detail of a check on Nixie's exit code: the code, and for a crash's code what was kept about it (crash.txt)
+$script:exitDetails = @{}   # by process id: a crash is read and written down once, however many checks name it
+function Get-ExitDetail($Process, $Code) {
+    $detail = Format-ExitCode $Code
+    if (Test-CrashExitCode $Code) {
+        if (-not $script:exitDetails.ContainsKey($Process.Id)) {
+            $script:exitDetails[$Process.Id] = Save-CrashEvidence $Process.Id $script:appStartedAt $Code (Join-Path $Out 'crash.txt') 'Nixie.exe' @($script:crashDumps, $env:NIXIE_CRASH_DUMPS)
+        }
+        $detail += ': ' + $script:exitDetails[$Process.Id]
+    }
+    $detail
 }
 function Ms([double]$From, [double]$To) { if ($From -and $To) { [int][Math]::Round(($To - $From) * 1000) } else { $null } }
 function Safe-Name([string]$Name) { ($Name -replace '[^A-Za-z0-9._-]+', '-').Trim('-').ToLowerInvariant() }
@@ -841,7 +859,7 @@ function Step-Close([string]$What = 'close') {
     # 1.7.3 fix round: a crash at the close (0xC000027B, a stowed exception, then Windows Error Reporting's seconds) still ended
     # within the 20 s and passed the check above (verify-package's NoMpv run of the first 1.7.3 build); a clean close exits 0
     $code = try { if ($script:ui.HasExited) { $script:ui.ExitCode } else { $null } } catch { $null }
-    Check "$($What): a clean exit (exit code 0, not a crash)" ($code -eq 0) $(if ($null -ne $code) { '0x{0:X8}' -f $code } elseif ($script:ui.HasExited) { 'exit code not readable' } else { 'still running' })
+    Check "$($What): a clean exit (exit code 0, not a crash)" ($code -eq 0) $(if ($null -ne $code) { Get-ExitDetail $script:ui $code } elseif ($script:ui.HasExited) { 'exit code not readable' } else { 'still running' })
     $script:closedByStep = $script:ui   # 1.7.5: this copy's end was the close step's (the end of the run doesn't count it again)
     Start-Sleep -Milliseconds 800
     $alive = @($tree | Where-Object { Get-TrackedProcess ([int]$_.ProcessId) })
@@ -850,6 +868,7 @@ function Step-Close([string]$What = 'close') {
 
 # FluentFin on this run's data folder: its process and main window (the window's time under $Timing)
 function Start-App([string]$Timing) {
+    $script:appStartedAt = Get-Date
     $script:ui = Start-FluentFin $Exe @('--data-dir', ('"' + $DataDir + '"'))
     $script:launchedAt = ([DateTimeOffset][DateTime]::FromFileTimeUtc($script:Tracked[$script:ui.Id].Created)).ToUnixTimeMilliseconds() / 1000.0
     Say "FluentFin#$($script:ui.Id) started ($Exe --data-dir $DataDir)"
@@ -1053,13 +1072,13 @@ finally {
         # Nixie 1.7.5 (g1; 1.7.4's Left): a run without the close step ends with this close, which is a close like any other:
         # a crash here (0xC000027B, a stowed exception) or a hang fails the run, as Step-Close's check does
         $endCode = try { if ($script:ui.HasExited) { $script:ui.ExitCode } else { $null } } catch { $null }
-        Check 'end of run: the close is a clean exit (exit code 0, not a crash)' ($endCode -eq 0) $(if ($null -ne $endCode) { '0x{0:X8}' -f $endCode } elseif ($script:ui.HasExited) { 'exit code not readable' } else { "still running after $CloseSeconds s" })
+        Check 'end of run: the close is a clean exit (exit code 0, not a crash)' ($endCode -eq 0) $(if ($null -ne $endCode) { Get-ExitDetail $script:ui $endCode } elseif ($script:ui.HasExited) { 'exit code not readable' } else { "still running after $CloseSeconds s" })
     }
     elseif ($script:ui -and $script:ui.HasExited -and -not [object]::ReferenceEquals($script:closedByStep, $script:ui) -and -not $script:exitExpected) {
         # 1.7.5 (the review's Minor): Nixie had ended before the end of the run without the close step (a crash after the last
         # check passed the run). A script that ends it on purpose (Restart to update) sets $script:exitExpected
         $endCode = try { $script:ui.ExitCode } catch { $null }
-        Check 'end of run: Nixie was still running (it ended without the close step)' $false $(if ($null -ne $endCode) { 'exit code 0x{0:X8}' -f $endCode } else { 'exit code not readable' })
+        Check 'end of run: Nixie was still running (it ended without the close step)' $false $(if ($null -ne $endCode) { 'exit code ' + (Get-ExitDetail $script:ui $endCode) } else { 'exit code not readable' })
     }
     if ($script:serverUrl) { try { [void](Invoke-Server '/__harness/shutdown' 'POST') } catch {} }
     Start-Sleep -Milliseconds 500
@@ -1095,6 +1114,8 @@ finally {
         # an unreadable request log proves nothing: the run fails rather than pass the check unread
         Check 'auth: no request used a form Jellyfin 12 refuses (X-Emby-*, the Emby scheme, api_key)' $false "the request log could not be read: $($_.Exception.Message)"
     }
+    # no crash, no dump: the folder made for them goes
+    if ((Test-Path -LiteralPath $script:crashDumps) -and -not @(Get-ChildItem -LiteralPath $script:crashDumps -Force).Count) { Remove-Item -LiteralPath $script:crashDumps -Force -ErrorAction SilentlyContinue }
     $failed = @($checks.Keys | Where-Object { -not $checks[$_].ok })
     # sg-parallel: every monitor that dropped off during the run, minimizing the window or not
     $script:display.removals = @(Get-DisplayRemovals $runStarted)

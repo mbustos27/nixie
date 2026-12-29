@@ -21,7 +21,9 @@
                  bundled libmpv): sign in, relaunch (the automatic sign-in), play an episode with nothing over the middle of
                  the video once it plays steadily, stop, close; the logs must show the in-process mpv
       Mpv        "Player controls: mpv", with mpv's folder added to PATH (the documented requirement for mpv's
-                 controls): the same steps. Skipped when no mpv.exe is on the Machine/User PATH.
+                 controls): the same steps, then -LeaveRounds (5) more rounds of play, mpv's q and back on the season
+                 page (1.23.11: 1.23.10's check lost one run to a crash just after that; offscreen\then-mpv-leavestress.ps1).
+                 Skipped when no mpv.exe is on the Machine/User PATH.
       NoMpv      "Player controls: mpv" without mpv on PATH: sign in and play; playback must stop with "mpv could not be
                  started" and report nothing to the server (the release notes' "needs mpv on PATH"), then close.
       SelfTest   Nixie.exe --mpv-selftest with FluentFin's controls (no server), tools\release\selftest-offscreen.ps1.
@@ -38,6 +40,13 @@
   - Alongside each run, tools\release\proc_audit.py records every process FluentFin starts (image, command line, every
     DLL loaded). A run fails if any of them comes from the repository, a dev checkout, a Python install, the build's
     work folder or (except mpv.exe and its DLLs in the Mpv run) a WinGet mpv; or if a command line names a token.
+  - 1.23.11: a run fails if anything it started ended in a crash, and keeps what was written about it: <Out>\<run>\crash.txt
+    (the Application log's Application Error and .NET Runtime events for that process: faulting module, exception code, fault
+    offset, the .NET stack when there is one, and when Windows Error Reporting took the process) and, when .NET wrote one, a
+    small dump in <Out>\<run>\crash-dumps (asked for with environment variables the run's own processes get; no
+    administrator, nothing machine-wide). Windows Error Reporting's own dumps (a fail-fast leaves no other) need a key in
+    the machine's registry: only the release workflow sets it, on its throwaway runner, and names the folder in
+    NIXIE_CRASH_DUMPS; this script never writes the registry.
   - Fails if the run wrote anything into the unzipped folder.
   The harness itself (fake server, hidden_run.py, proc_audit.py) runs with -HarnessPython; FluentFin never sees it.
 
@@ -52,6 +61,8 @@ param(
     [string]$Cache = (Join-Path $env:TEMP 'fluentfin-mpv-harness'),
     [ValidateSet('Launcher', 'Default', 'SavedVlc', 'Mpv', 'NoMpv', 'SelfTest', 'Kill', 'InstallSwitch', 'Gate')][string[]]$Runs = @('Launcher', 'Default', 'SavedVlc', 'Mpv', 'NoMpv', 'SelfTest', 'Kill', 'InstallSwitch', 'Gate'),
     [int]$TimeoutSeconds = 600,
+    # 1.23.11: the Mpv run's extra rounds of play, mpv's q and back on the season page (0 = none; 100 to look for a rare crash)
+    [ValidateRange(0, 1000)][int]$LeaveRounds = 5,
     # Nixie 1.7.5 (rule 12): the basics gate's dev checks run on a Debug build of this checkout; given here, it isn't built
     [string]$GateDevExe,
     # the slots the gate takes when the machine is quiet (else 3); 2 h is the runner's budget for its real time
@@ -72,6 +83,7 @@ if ($NoGate) {
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $harness = Join-Path $repo 'tools\ui-harness'
 . (Join-Path $harness 'offscreen\prepare.ps1')
+. (Join-Path $harness 'offscreen\crash-evidence.ps1')
 $Zip = [IO.Path]::GetFullPath($Zip)
 $Out = [IO.Path]::GetFullPath($Out).TrimEnd('\')
 if (Test-Under $Out $repo) { throw "-Out must be outside the repository ($repo)" }
@@ -225,16 +237,18 @@ $forbidden = @(
     @{ what = 'the harness Python'; root = (Split-Path (Split-Path $HarnessPython)) },
     @{ what = 'an MSYS2 install (libmpv''s DLLs must be the package''s)'; root = 'C:\msys64' }
 )
-function Start-Audit([string]$Name) {
+function Start-Audit([string]$Name, [int]$Seconds = $TimeoutSeconds) {
+    $began = Get-Date
     $stop = Join-Path $Out "$Name\audit.stop"
     if (Test-Path $stop) { Remove-Item $stop }
     $file = Join-Path $Out "$Name\audit.json"
     $p = Start-Process -FilePath $HarnessPython -PassThru -WindowStyle Hidden -ArgumentList @('-B', '-I', ('"' + (Join-Path $PSScriptRoot 'proc_audit.py') + '"'),
-        '--root-exe', ('"' + $exe + '"'), '--out', ('"' + $file + '"'), '--stop-file', ('"' + $stop + '"'), '--max-seconds', ($TimeoutSeconds + 120))
+        '--root-exe', ('"' + $exe + '"'), '--out', ('"' + $file + '"'), '--stop-file', ('"' + $stop + '"'), '--max-seconds', ($Seconds + 120))
     $null = $p.Handle   # held: the wait below is on this process, not on a pid
-    @{ Process = $p; Stop = $stop; File = $file }
+    @{ Process = $p; Stop = $stop; File = $file; Began = $began }
 }
 function Complete-Audit($Audit, [string]$Name, [bool]$MpvAllowed) {
+    $auditBegan = $Audit.Began   # read now: $audit below is this same variable (names are not case-sensitive)
     New-Item -ItemType File -Force $Audit.Stop | Out-Null
     if (-not $Audit.Process.WaitForExit(30000)) { Write-Warning "proc_audit.py (pid $($Audit.Process.Id)) did not stop; it ends by its own --max-seconds" }
     if (-not (Test-Path $Audit.File)) { Check "$($Name): process audit" $false 'no audit.json'; return }
@@ -274,10 +288,33 @@ function Complete-Audit($Audit, [string]$Name, [bool]$MpvAllowed) {
         Check "$($Name): libmpv's DLLs were loaded from the package's libmpv folder only" ($elsewhere.Count -eq 0) $(if ($elsewhere) { $elsewhere -join ', ' } else { $folder })
     }
     if ($other.Count) { Write-Host "  outside the package and Windows (drivers, shell extensions; allowed): $(($other | Sort-Object) -join ', ')" }
+    Test-RunCrashes $Name $procs $auditBegan
+}
+
+# 1.23.11: nothing a run started may end in a crash, whatever its own checks saw (1.23.10's Mpv run: the exit code was all that
+# was kept). A crash shows as Windows Error Reporting's WerFault.exe started for the process (-p <pid>), or as an
+# Application Error or .NET Runtime event for it; what the events say goes into the run's crash.txt (the run's driver may
+# have written it already) and into the check's detail. Ending a process on purpose (the Kill run) leaves neither.
+function Test-RunCrashes([string]$Name, $Procs, [datetime]$Began) {
+    $crashFile = Join-Path $Out "$Name\crash.txt"
+    $dumpFolders = @((Join-Path $Out "$Name\crash-dumps"), $env:NIXIE_CRASH_DUMPS)
+    $events = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'Application Error', '.NET Runtime'; StartTime = $Began.AddSeconds(-2) } -ErrorAction SilentlyContinue)
+    $crashes = @()
+    foreach ($c in @(Find-CrashedProcesses $Procs $events)) {
+        $what = "$($c.Name)#$($c.Id)"
+        # the event can come a moment after the process is gone: both ways below wait for it
+        $written = (Test-Path -LiteralPath $crashFile) -and (Select-String -LiteralPath $crashFile -Pattern "process $($c.Id), exit code" -Quiet)
+        $said = if ($written) { Format-CrashSummary (Get-CrashEvidence $c.Id $Began 15) }
+        else { Save-CrashEvidence $c.Id $Began $null $crashFile $what $dumpFolders 15 }
+        $crashes += "${what}: $said$(if ($c.TakenAt) { "; Windows Error Reporting took it at $($c.TakenAt)" })"
+    }
+    $dumps = Join-Path $Out "$Name\crash-dumps"
+    if ((Test-Path -LiteralPath $dumps) -and -not @(Get-ChildItem -LiteralPath $dumps -Force).Count) { Remove-Item -LiteralPath $dumps -Force -ErrorAction SilentlyContinue }
+    Check "$($Name): nothing the run started ended in a crash (Windows Error Reporting, the Application log)" ($crashes.Count -eq 0) $(if ($crashes) { ($crashes -join ' | ') + "; $crashFile" } else { "$(@($Procs).Count) processes" })
 }
 
 # --- the runs -------------------------------------------------------------------------------------------------------
-function Invoke-ServerRun([string]$Name, [string]$Controls, [bool]$WithMpv, [string]$Steps, [bool]$ExpectPlay = $true, [string]$SavedPlayer) {
+function Invoke-ServerRun([string]$Name, [string]$Controls, [bool]$WithMpv, [string]$Steps, [bool]$ExpectPlay = $true, [string]$SavedPlayer, [string]$Then, [int]$ExtraSeconds = 0) {
     $runOut = Join-Path $Out $Name
     $data = Join-Path $Out "data-$Name"
     foreach ($d in $runOut, $data) { if (Test-Path $d) { Remove-Item -Recurse -Force $d } }
@@ -300,9 +337,10 @@ function Invoke-ServerRun([string]$Name, [string]$Controls, [bool]$WithMpv, [str
     $driveArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $harness 'offscreen\drive.ps1'),
         '-Exe', $exe, '-DataDir', $data, '-Out', $runOut, '-Python', $HarnessPython, '-Media', $media,
         '-SignIn', 'quickconnect', '-PlayerControls', $prepared.PlayerControls, '-StepsFile', $stepsFile, '-NoA11y')
-    $audit = Start-Audit $Name
+    if ($Then) { $driveArgs += @('-Then', $Then) }
+    $audit = Start-Audit $Name ($TimeoutSeconds + $ExtraSeconds)
     Write-Host "`n== $Name (controls $(if ($Controls) { $Controls } else { "not set: the default" }), mpv on PATH: $WithMpv; $runOut)"
-    & $HarnessPython -B -I $hidden --log (Join-Path $runOut 'hidden_run.log') --timeout $TimeoutSeconds --desktop "ffv-$Name-$PID" `
+    & $HarnessPython -B -I $hidden --log (Join-Path $runOut 'hidden_run.log') --timeout ($TimeoutSeconds + $ExtraSeconds) --desktop "ffv-$Name-$PID" `
         --env "APPDATA=$envA" --env "LOCALAPPDATA=$envL" --env "PATH=$path" -- $ps @driveArgs | Out-Host
     Complete-Audit $audit $Name ($Name -eq 'Mpv')
     $resultFile = Join-Path $runOut 'result.json'
@@ -352,7 +390,15 @@ foreach ($run in $Runs) {
         }
         'Mpv' {
             if (-not $mpvDir) { Write-Host "`n== Mpv: skipped (no mpv.exe on the Machine/User PATH)"; continue }
-            $data = Invoke-ServerRun 'Mpv' 'Mpv' $true 'season,play,leave,close'
+            # 1.23.11: then -LeaveRounds more rounds of play, mpv's q and back on the season page, before the close (a round
+            # takes about 8 s on the build PC; 30 s each is allowed for)
+            $leaveBefore = $env:MPV_LEAVE_ROUNDS
+            $env:MPV_LEAVE_ROUNDS = [string]$LeaveRounds
+            try {
+                $data = Invoke-ServerRun 'Mpv' 'Mpv' $true 'season,play,leave,close' `
+                    -Then $(if ($LeaveRounds) { Join-Path $harness 'offscreen\then-mpv-leavestress.ps1' }) -ExtraSeconds ($LeaveRounds * 30)
+            }
+            finally { if ($null -ne $leaveBefore) { $env:MPV_LEAVE_ROUNDS = $leaveBefore } else { Remove-Item Env:MPV_LEAVE_ROUNDS -ErrorAction SilentlyContinue } }
             # mpv's controls are the uosc bar when the package carries it (backend\_internal\fluentfin); the backend says so
             $bundledUosc = Test-Path (Join-Path $app 'backend\_internal\fluentfin\uosc-files.txt')
             if ($bundledUosc) {

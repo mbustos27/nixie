@@ -93,6 +93,10 @@ param(
     # with mpv's controls (-Setting MpvPlayerControls=Mpv) the player page says "mpv isn't installed on this PC", as
     # verify-package's NoMpv run does
     [switch]$WithoutMpv,
+    # 1.23.11 (the package check's Mpv crash): with -Exe a release package's app\Nixie.exe, no backend command is set, so the
+    # app starts the backend bundled beside it, as tools\release\verify-package.ps1's runs do (-Backend and its Python are then
+    # the fake server's only)
+    [switch]$BundledBackend,
     # Nixie 1.12.2 (the gate's simulated 2K monitor; the owner: "just simulate 2k"): a dev build maximises as on a monitor with this
     # work area (NIXIE_HARNESS_WORKAREA, ui\FluentFin\Services\HarnessMonitor.cs), whatever the PC's displays are: 2560x1392 is the
     # 2560 x 1440 monitor's (client 2560 x 1392; the window 2576 x 1400, a normal one with no top border). 'real' (the default since
@@ -195,6 +199,10 @@ if (-not $QaServer -and -not $qaUpstream -and (Test-MediaNeeded)) {
 # silent with no log file (offscreen\prepare.ps1)
 $pycache = Join-Path $Cache 'pycache'
 $backendCommand = '"{0}" -I -X "pycache_prefix={1}" "{2}" "{3}"' -f $Python, $pycache, (Join-Path $PSScriptRoot 'offscreen\run_backend.py'), $Backend
+if ($BundledBackend) {
+    if (-not (Test-Path (Join-Path (Split-Path $Exe) 'backend\fluentfin-mpv-backend.exe'))) { throw "-BundledBackend: no backend\fluentfin-mpv-backend.exe beside $Exe (give a release package's app\Nixie.exe)" }
+    $backendCommand = ''
+}
 $prepared = Initialize-HarnessSettings $DataDir $backendCommand $Setting -LibmpvThere (Test-Path (Join-Path (Split-Path $Exe) 'libmpv\libmpv-2.dll'))
 if ($prepared.RemovedServers) { Write-Host "removed $($prepared.RemovedServers) saved server(s) that are not on this machine from $DataDir\LocalSettings.json" }
 $controls = $prepared.PlayerControls
