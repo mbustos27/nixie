@@ -121,8 +121,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private int _nextUpChanges;
 
 	// 1.23.11 (the Home rows hunt, M1): the last load left a part of the page unread (Continue watching, Up next or the libraries): kept
-	// with the saved page (HomeCache.Save), whoever saves it
-	private bool _unread;
+	// with the saved page (HomeCache.Save), whoever saves it, in the words that said why (null: all of it was read)
+	private string? _unreadWhy;
 
 	public IJellyfinClient JellyfinClient { get; } = jellyfinClient;
 
@@ -243,7 +243,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				failed = !continueLoaded.Result || !nextUpLoaded.Result || !librariesRead.Result;
 				// 1.23.11 (M1): the page is saved as it is, with what it couldn't read: the next visit says so too, and asks again after a
 				// wait that doubles (it was saved as fresh, and for five minutes Home said "Nothing to continue or up next" over a failed read)
-				_unread = failed;
+				_unreadWhy = failed ? LoadMessages.CheckServer() : null; // why, while this load's answers are the ones known
 				if (failed)
 				{
 					homeCache.RowFailed(serverUrl ?? "", userId, HomeCache.WholePage);
@@ -261,12 +261,13 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
 					WatchlistSaved(); // 1.12 (B6)
-					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unread); // 1.14.5 (BH-1123-m1); 1.23.11 (M1)
+					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy); // 1.14.5 (BH-1123-m1); 1.23.11 (M1)
 				}
 			}
 			else
 			{
-				failed = _unread = cached.Unread; // 1.23.11 (M1): not asked again yet (its wait): still said, never shown as empty
+				_unreadWhy = cached.UnreadWhy; // 1.23.11 (M1): not asked again yet (its wait): still said, never shown as empty
+				failed = cached.Unread;
 				await RefreshNixieIfNewDay(); // 1.8 (P1-1): a page saved under five minutes ago, before midnight: the new day's rows behind
 				if (!behind && cached.FailedRows.Count > 0)
 				{
@@ -284,7 +285,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			{
 				(true, true) => LoadMessages.CouldNotLoad("Home"),
 				(true, false) when unreachable => LoadMessages.ShowingSaved(), // 1.13 (clear): "Can't reach the server" over what is saved
-				(true, false) => LoadOutcome.Partly("Some of Home couldn't be loaded", LoadMessages.CheckServer()),
+				(true, false) => LoadOutcome.Partly("Some of Home couldn't be loaded", _unreadWhy ?? LoadMessages.CheckServer()), // 1.23.11 (M1): the words of the load that failed
 				(false, true) => LoadOutcome.Empty("Nothing to watch yet",
 					$"Movies and shows on {LoadMessages.ServerName()} appear here once its libraries have some. Libraries shows what is there now."),
 				_ => LoadOutcome.Loaded,
@@ -1251,7 +1252,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			if (JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 			{
 				WatchlistSaved(); // 1.12 (B6)
-				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unread); // 1.14.5 (BH-1123-m1); 1.23.11 (M1): as the last load left it
+				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy); // 1.14.5 (BH-1123-m1); 1.23.11 (M1): as the last load left it
 			}
 		}
 	}

@@ -56,7 +56,10 @@ public sealed record CachedHome(HomeSnapshot? Snapshot, bool IsFresh, int Change
 	/// no answer). A visit while it is fresh still says so, and asks the page again once its wait is over (<see cref="HomeCache.WholePage"/>):
 	/// a failed read is never shown as an empty row.
 	/// </summary>
-	public bool Unread { get; init; }
+	public bool Unread => UnreadWhy is not null;
+
+	/// <summary>Why that part couldn't be read, in the words Home said then (the server's own error isn't this PC's connection); null: all read.</summary>
+	public string? UnreadWhy { get; init; }
 
 	/// <summary>Nixie 1.14.5: the rows that had failed on their own when a fresh page was saved (none from disk: that page is refreshed whole).</summary>
 	public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
@@ -100,7 +103,7 @@ public sealed class HomeCache : IDisposable
 
 	private sealed record Remembered(string Key, HomeSnapshot Snapshot, long SavedAt, bool Changed)
 	{
-		public bool Unread { get; init; } // 1.23.11 (M1)
+		public string? UnreadWhy { get; init; } // 1.23.11 (M1)
 
 		public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
 	}
@@ -342,7 +345,7 @@ public sealed class HomeCache : IDisposable
 			changes = _changes;
 			if (_memory is { } memory && memory.Key == key)
 			{
-				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows, Unread = memory.Unread };
+				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows, UnreadWhy = memory.UnreadWhy };
 			}
 		}
 
@@ -387,9 +390,9 @@ public sealed class HomeCache : IDisposable
 	/// drops it. Nixie 1.14.5 (BH-1123-m1; the review of wip/1145-minors, Minor 5): <paramref name="failedRows"/>, the rows that failed
 	/// on their own (a snapshot keeps none), kept beside it in memory: a visit while it is fresh shows them in their places and asks
 	/// only them again (<see cref="MayAskRowAgain"/>). The file keeps none: a page read from disk is refreshed whole.
-	/// Nixie 1.23.11 (M1): <paramref name="unread"/>, a part of the page got no answer (<see cref="CachedHome.Unread"/>), in memory only too.
+	/// Nixie 1.23.11 (M1): <paramref name="unreadWhy"/>, a part of the page got no answer and why (<see cref="CachedHome.UnreadWhy"/>), in memory only too.
 	/// </summary>
-	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, IReadOnlyList<HomeFailedRow>? failedRows = null, bool unread = false)
+	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, IReadOnlyList<HomeFailedRow>? failedRows = null, string? unreadWhy = null)
 	{
 		var key = Key(serverUrl, userId);
 		string? login;
@@ -400,7 +403,7 @@ public sealed class HomeCache : IDisposable
 				return;
 			}
 
-			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [], Unread = unread };
+			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [], UnreadWhy = unreadWhy };
 			_logins.TryGetValue(key, out login);
 		}
 

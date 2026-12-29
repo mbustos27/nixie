@@ -135,6 +135,23 @@ public sealed class HomeRows12311Tests : IDisposable
 	}
 
 	[Fact]
+	public async Task TheServersOwnError_IsStillSaidAsItsOwn_OnTheNextVisit_NeverAsThisPCsConnection()
+	{
+		_resume = () => { AnswerTrace.Current?.Answered(System.Net.HttpStatusCode.InternalServerError, null); return null; };
+		var first = await Home(); Say("first", first);
+		Assert.Contains("had a problem", first.State.Message);
+		await first.OnNavigatedFrom();
+
+		// the next visit asks nothing (its wait): the words are the failed load's, not what a load with no request would say
+		_resume = () => [Episode("Under way", 1, 10 * Minute)];
+		var again = await Home(); Say("again", again);
+		Assert.Equal(1, _resumeAsks);
+		Assert.Equal(CouldNot, again.State.Title);
+		Assert.Equal(first.State.Message, again.State.Message);
+		Assert.DoesNotContain("connection", again.State.Message);
+	}
+
+	[Fact]
 	public async Task ContinueWatchingKeepsFailing_EachVisitWaitsLonger()
 	{
 		_resume = () => null;
