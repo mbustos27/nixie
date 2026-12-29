@@ -330,6 +330,12 @@ else {
     # the release tools' own tests (tools\release\tests: the libmpv folder check and its stub rule, sources, notices)
     $toolTests = Join-Path $PSScriptRoot 'tests'
     Invoke-Checked 'release tools tests' { & $venvPython -B -I -m unittest discover -s $toolTests -t $toolTests }
+    # 1.23.11: what the package check keeps of a crash, read from written-down events (its live half, a throwaway process that
+    # ends in an access violation, is run by hand, off-screen: offscreen\test_crash_evidence.ps1 without -NoLive)
+    Invoke-Checked 'crash evidence tests' {
+        & (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -NoProfile -ExecutionPolicy Bypass `
+            -File (Join-Path $repo 'tools\ui-harness\offscreen\test_crash_evidence.ps1') -Out (Join-Path $work 'crash-evidence-test') -NoLive
+    }
 }
 
 # --- 3. the backend, frozen -----------------------------------------------------------------------------------------

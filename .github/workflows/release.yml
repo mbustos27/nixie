@@ -163,7 +163,7 @@ jobs:
         # Windows Error Reporting writes a dump for a fail-fast too (.NET's own, which the check asks for by itself, does not), but
         # only from a key in the machine's registry: set here, on a runner that is thrown away after the job, never by the check
         if: ${{ inputs.crash_dumps }}
-        shell: powershell
+        shell: pwsh
         run: |
           $dumps = (New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\verify\crash-dumps").FullName
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\Nixie.exe'
