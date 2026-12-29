@@ -59,7 +59,8 @@ public sealed partial class Libraries12310Tests
 		return text;
 	}
 
-	private static string Time => @"\d{1,2}:\d\d\s?[AP]M";
+	// a wait that ends after midnight names the day: these tests must pass at 11:50 PM too
+	private static string Time => @"\d{1,2}:\d\d\s?[AP]M( tomorrow)?";
 
 	[Theory]
 	[InlineData(30, false)] // up to a minute: "a moment"
