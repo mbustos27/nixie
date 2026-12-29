@@ -6,13 +6,16 @@
 #   2. Silo answers again; Try again by the keyboard (Enter): the library shows and reads on ("Loading...").
 #   3. A pause Silo asks for part way (a 429 with Retry-After 15 s, shorter than the reader waits out): the page never says the rest
 #      didn't load and offers no "Load the rest"; no catalog request comes before the pause is over. (Before: the read stopped for good
-#      3 s after the 429.)
+#      3 s after the 429.) 1.23.11: while it is waited out the count says so ("Silo asked Nixie to wait a moment ... so far").
 #   4. A pause longer than the reader waits (Retry-After 125 s; it waits 120): the read stops; the count says "... the rest didn't
-#      load" and the toolbar shows "Load the rest", whole, beside Sort, never over it.
+#      load" and the toolbar shows "Load the rest", whole, beside Sort, never over it. 1.23.11: the count says why and until when
+#      ("... the rest didn't load ... Silo asked Nixie to wait until 4:36 PM").
 #   5. Load the rest by the keyboard (Enter on it) while Silo's pause still runs: the button goes, the keyboard is on Sort (never on
-#      nothing), the count says "Loading..." again, no catalog request comes before Silo's pause is over, and the read goes on after it.
-#   6. The same again (another 125 s), Load the rest by the mouse: the button goes, and every show comes: the count says the library's
-#      size, with no "didn't load".
+#      nothing), the count says Nixie is waiting and until when (1.23.11: "Silo asked Nixie to wait until 4:36 PM ... so far"; it
+#      said "Loading..." as a load that is stuck does), no catalog request comes before Silo's pause is over, and the read goes on
+#      after it ("Loading..." again).
+#   6. The same again (another 125 s), Load the rest by the mouse: the button goes, the count says it waits, and every show comes:
+#      the count says the library's size, with no "didn't load".
 #   7. Sort's menu offers neither "Date played" nor "Play count" (Silo's cards carry neither), and still offers Title and Date added.
 # A click is the dev build's pointer hook (posted clicks never reach WinUI off-screen), so the entry is Dev.
 # Dot-sourced by drive.ps1: every name here starts with lb / Lb. ASCII only.
@@ -35,6 +38,11 @@ function Lb-Texts { @(S111-Texts) }
 function Lb-Counts { @(Lb-Texts | Where-Object { $_ -match '\d[\d,]* (of [\d,]+ )?shows' }) }
 function Lb-Stopped { @(Lb-Texts | Where-Object { $_ -match "the rest didn.t load" }) }
 function Lb-Loading { @(Lb-Texts | Where-Object { $_ -match '^Loading' }) }
+# 1.23.11: the count while a pause the server asked for is waited out: "<server> asked Nixie to wait a moment" (up to a minute) or
+# "... to wait until 4:36 PM", then how far the library came ("... 1,200 of 12,500 shows so far"). Never "your server".
+function Lb-Waiting { @(Lb-Texts | Where-Object { $_ -match '^\S.* asked \S+ to wait (a moment|until \d{1,2}:\d\d).* \d[\d,]* of [\d,]+ \S+ so far$' -and $_ -notmatch 'your server' }) }
+# the stopped count that says why: "... the rest didn't load ... <server> asked Nixie to wait until 4:36 PM"
+function Lb-StoppedWhy { @(Lb-Stopped | Where-Object { $_ -match 'asked \S+ to wait (a moment|until \d{1,2}:\d\d)' }) }
 function Lb-Button { Find-Ui -Id 'LoadRestButton' -Type 'Button' }
 function Lb-Sort { Find-Ui -Id 'SortButton' -Type 'Button' }
 function Lb-Rect($e) { if ($e) { try { $r = $e.Current.BoundingRectangle; if (-not $r.IsEmpty) { return $r } } catch {} }; $null }
@@ -83,11 +91,12 @@ if (-not $lbUp) { return }
 $lbBefore = (S111-Native).burst
 $lbMark = Get-Mark
 Lb-Burst $lbShort
-$lbSaidStopped = $false; $lbOffered = $false
+$lbSaidStopped = $false; $lbOffered = $false; $lbSaidWait = ''
 $lbUntil = [DateTime]::UtcNow.AddSeconds($lbShort + 12)
 while ([DateTime]::UtcNow -lt $lbUntil) {
     if (@(Lb-Stopped).Count) { $lbSaidStopped = $true }
     if (Lb-Button) { $lbOffered = $true }
+    if (-not $lbSaidWait) { $lbSaidWait = "$(@(Lb-Waiting) | Select-Object -First 1)" }
     Start-Sleep -Milliseconds 700
 }
 $lbB = (S111-Native).burst
@@ -95,6 +104,7 @@ $lbSent = [int]$lbB.sent - [int]$lbBefore.sent
 $lbEarly = Lb-Early $lbMark $lbShort
 Lb-Check "a pause of $lbShort s Silo asks for part way (a 429): the page never says the rest didn't load, and offers no Load the rest" ($lbSent -eq 1 -and -not $lbSaidStopped -and -not $lbOffered -and @(Lb-Loading).Count -ge 1) "429s sent: $lbSent; said stopped: $lbSaidStopped; offered: $lbOffered; the count: $((Lb-Counts) -join ' | ')"
 Lb-Check 'and no catalog request came before the pause was over' ($lbEarly -eq 0) "early: $lbEarly"
+Lb-Check 'while it was waited out the count said that Silo asked Nixie to wait a moment, and how far the library came' ($lbSaidWait -match 'to wait a moment') "said: '$lbSaidWait'"
 
 # ---- 4. a pause longer than the reader waits: stopped, said so, with Load the rest --------------------------------------------
 function Lb-Stop([string]$Tag) {
@@ -109,6 +119,7 @@ function Lb-Stop([string]$Tag) {
     $w = New-Object OffscreenUi+RECT; [void][OffscreenUi]::GetWindowRect($script:hwnd, [ref]$w)
     $whole = [bool]($b -and $s -and $b.Width -ge 28 -and $b.Height -ge 24 -and $b.Left -ge $w.L -and $b.Right -le $w.R -and $b.Top -ge $w.T -and ($b.Right -le $s.Left + 1 -or $b.Left -ge $s.Right - 1))
     Lb-Check "$Tag a pause of $lbLong s (longer than the reader waits): the count says the rest didn't load, and Load the rest shows" ([bool]$button -and $stopped -match "\d[\d,]* of [\d,]+ shows . the rest didn.t load") "the button: $([bool]$button); the count: $stopped"
+    Lb-Check "$Tag the count says why and until when (Silo asked Nixie to wait until a time)" (@(Lb-StoppedWhy).Count -ge 1) "the count: $stopped"
     Lb-Check "$Tag Load the rest is whole in the window, beside Sort and never over it" $whole "Load the rest $(Lb-Say $b); Sort $(Lb-Say $s); the window $($w.L),$($w.T) to $($w.R),$($w.B)"
     $name = if ($button) { try { "$($button.Current.Name)" } catch { '' } } else { '' }
     Lb-Check "$Tag Narrator's name for it is 'Load the rest'" ($name -eq 'Load the rest') "'$name'"
@@ -125,7 +136,7 @@ Key 0x0D
 $lbGone = Wait-Until { if (-not (Lb-Button)) { $true } } -Seconds 15 -PollMs 200
 Start-Sleep -Milliseconds 600
 $lbFocus = "$([OffscreenUi]::Focused($script:hwnd, $script:ui.Id))"   # (the focused element as JSON, its name in it)
-Lb-Check 'Load the rest by the keyboard (Enter): the button goes and the count says "Loading..." again, with no "didn''t load"' ([bool]$lbGone -and @(Lb-Loading).Count -ge 1 -and -not @(Lb-Stopped).Count) "gone: $([bool]$lbGone); the count: $((Lb-Counts) -join ' | ')"
+Lb-Check 'Load the rest by the keyboard (Enter) while Silo''s pause runs: the button goes and the count says Nixie is waiting, until when, and how far it came, with no "didn''t load"' ([bool]$lbGone -and @(Lb-Waiting).Count -ge 1 -and -not @(Lb-Stopped).Count) "gone: $([bool]$lbGone); the count: $((Lb-Counts) -join ' | ')"
 Lb-Check 'and the keyboard is on Sort, not on nothing' ($lbFocus -match ', Sort') "focus: $lbFocus"
 # the rest of Silo's pause is waited out (it is under two minutes by now), then the read goes on by itself
 $lbWait = [Math]::Max(1, $lbLong + 6 - ((Get-Epoch) - $lbStop.At))
@@ -140,7 +151,7 @@ if (-not $lbStop.Button) { return }
 G2-Click $lbStop.Button
 $lbGone = Wait-Until { if (-not (Lb-Button)) { $true } } -Seconds 15 -PollMs 200
 Start-Sleep -Milliseconds 600
-Lb-Check 'Load the rest by the mouse: the button goes and the count says "Loading..." again' ([bool]$lbGone -and @(Lb-Loading).Count -ge 1 -and -not @(Lb-Stopped).Count) "gone: $([bool]$lbGone); the count: $((Lb-Counts) -join ' | ')"
+Lb-Check 'Load the rest by the mouse while Silo''s pause runs: the button goes and the count says Nixie is waiting, with no "didn''t load"' ([bool]$lbGone -and @(Lb-Waiting).Count -ge 1 -and -not @(Lb-Stopped).Count) "gone: $([bool]$lbGone); the count: $((Lb-Counts) -join ' | ')"
 Lb-Rules 0   # the pages as fast as the fake answers from here: only the pause is waited
 $lbAllIn = "{0:N0} shows" -f $lbSize
 $lbDone = Wait-Until { if (@(Lb-Texts | Where-Object { $_ -match ('^' + [regex]::Escape($lbAllIn) + '\b') }).Count) { $true } } -Seconds ($lbLong + 150) -PollMs 1000
