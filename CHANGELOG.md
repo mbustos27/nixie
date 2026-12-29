@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.23.11 - 2026-12-28
+
+Fixes for 1.23.10's three known issues, and for problems found in a review of Home and its rows.
+
+- **Home**
+  - Home no longer says "Nothing to continue or up next" when the server could not be read. It keeps the saved rows, says
+    a part of Home couldn't be loaded, and reads again when Home is opened after a short wait.
+  - Keyboard focus stays on the same title when a Home row updates, in Classic, Cinematic and Drive-in.
+  - On Silo, Home shows the new position right after you stop playing.
+  - After you mark an episode watched in Continue watching, the next episode shows in Up next. Titles marked watched in
+    the app show as watched the next time Home opens.
+  - A row whose library could not be read keeps its saved titles, and a card removed from a row stays removed.
+  - When every title in Continue watching is older than the hide-after limit, Home says so and names the setting.
+- **Libraries (Silo)**
+  - A library that the server asked to wait now says so, and until when, instead of looking stuck. After repeated waits
+    a large library loads in smaller steps.
+  - A library that stopped loading on an error now offers "Load the rest".
+  - The Unwatched count updates at once when a title is marked watched elsewhere.
+- **Seasons, episodes and collections**
+  - One that is no longer on the server is said to be gone, not refused.
+- **Watchlist and watch parties**
+  - Removing a watchlist title while Silo can't be reached says why, every time.
+  - A watch party that ends no longer shows "Connecting…" for a moment, and its last line stays.
+- **Under the hood**
+  - A damaged saved file's backup copy is kept when another sign-in is removed.
+  - Pages no longer open seconds late when another Nixie window is frozen.
+  - The release check keeps a crash's module, code and stack, and repeats the play-and-leave path. The crash seen once
+    while 1.23.10 was checked did not come back in 300 rounds and 60 cold starts.
+
+Not checked: a real server, a real mouse, wheel or gamepad, 150% scaling, high contrast, the light theme, a screen reader.
+The Home fixes were seen off-screen in Classic, Cinematic and Drive-in, not in Editorial. The new library and "gone"
+messages were tested as text and not seen on screen. The TV app does not have these fixes yet.
+
 ## 1.23.10 - 2026-12-27
 
 Fixes from a review of libraries on Silo, and the small problems the 1.23.9 reviews left.
