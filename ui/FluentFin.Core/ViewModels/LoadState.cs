@@ -396,7 +396,8 @@ public static class LoadMessages
 	/// </summary>
 	public static LoadOutcome CouldNotLoad(string what, bool mayBeGone = false)
 	{
-		if (!mayBeGone || Services.AnswerTrace.Current is not { NotOnServer: true, Withheld: null })
+		// (1.23.11: by the answer to the page's own request where it marked one, AnswerTrace.Own)
+		if (!mayBeGone || Services.AnswerTrace.Current is not { OwnGone: true, Withheld: null })
 		{
 			return LoadOutcome.Failed($"Couldn't load {what}", WhyNotRead());
 		}

@@ -183,6 +183,76 @@ public sealed class Gone12311Tests : IDisposable
 		await vm.OnNavigatedFrom();
 	}
 
+	// ---- the release review's Minor 3: "gone" only by the answer to the page's own request ----------------------------------------------
+
+	// the page's own item answers one way, what it asks for beside it (the season's episodes, the series' seasons) another
+	private static Mock<IJellyfinClient> Mixed(int? own, string ownType, int beside)
+	{
+		var client = new Mock<IJellyfinClient>();
+		client.Setup(x => x.GetItem(It.IsAny<Guid>())).Returns(() =>
+		{
+			if (own is { } code)
+			{
+				AnswerTrace.Current?.Answered((HttpStatusCode)code, ownType);
+			}
+			else
+			{
+				AnswerTrace.Current?.NoAnswer();
+			}
+
+			return Task.FromResult<BaseItemDto?>(null);
+		});
+		client.Setup(x => x.GetItems(It.IsAny<BaseItemDto>(), It.IsAny<bool>())).Returns(() =>
+		{
+			AnswerTrace.Current?.Answered((HttpStatusCode)beside, "application/json");
+			return Task.FromResult<BaseItemDtoQueryResult?>(null);
+		});
+		return client;
+	}
+
+	public static TheoryData<int?, string, int, bool> MixedAnswers => new()
+	{
+		{ 403, "application/json", 404, false }, // refused; the list beside it says "not found"
+		{ 429, "application/json", 404, false }, // told to wait
+		{ 401, "application/json", 404, false }, // the sign-in
+		{ null, "", 404, false }, // no answer
+		{ 404, "text/html", 404, false }, // a proxy's page answering for a server that is down
+		{ 404, "application/json", 403, true }, // gone, whatever the list beside it was answered
+		{ 410, "application/json", 200, true },
+	};
+
+	[Theory]
+	[MemberData(nameof(MixedAnswers))]
+	public async Task ASeasonOrEpisode_IsSaidGone_OnlyByTheAnswerToItsOwnRequest(int? own, string ownType, int beside, bool gone)
+	{
+		var client = Mixed(own, ownType, beside);
+		var season = new SeasonViewModel(client.Object);
+		await season.OnNavigatedTo(new BaseItemDto { Id = Guid.NewGuid(), SeriesId = Guid.NewGuid(), Type = BaseItemDto_Type.Season, Name = "Season 1" });
+		var episode = new EpisodeViewModel(client.Object, Commands(client.Object));
+		await episode.OnNavigatedTo(new BaseItemDto { Id = Guid.NewGuid(), SeasonId = Guid.NewGuid(), Type = BaseItemDto_Type.Episode, Name = "Episode 1" });
+
+		Assert.Equal((LoadStatus.Failed, LoadStatus.Failed), (season.State.Status, episode.State.Status));
+		Assert.Equal((gone, gone), (season.State.Message == Gone, episode.State.Message == Gone));
+		if (own == 403)
+		{
+			Assert.Equal((Refused, Refused), (season.State.Message, episode.State.Message));
+		}
+
+		await season.OnNavigatedFrom();
+	}
+
+	[Fact]
+	public async Task ACollectionWhoseOwnReadIsRefused_IsNotSaidGone_ThoughItsListAnswersNotFound()
+	{
+		var client = Mixed(403, "application/json", 404);
+		var vm = new CollectionViewModel(client.Object, Commands(client.Object));
+		await vm.OnNavigatedTo(new BaseItemDto { Id = Guid.NewGuid(), Name = "Copper and Glass", Type = BaseItemDto_Type.BoxSet });
+
+		Assert.Equal(LoadStatus.Failed, vm.State.Status);
+		Assert.NotEqual(Gone, vm.State.Message);
+		await vm.OnNavigatedFrom();
+	}
+
 	[Fact]
 	public async Task AnEpisodeGoneWhileItsPageWasKept_KeepsTheCopyShown_OnBack_WithNoRefusal()
 	{

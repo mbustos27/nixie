@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentFin.Contracts.ViewModels;
 using FluentFin.Core.Contracts.Services;
@@ -103,7 +103,7 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 		// 1.8.1 (BH-175-q2, the review): written only while this refresh is the newest (an older one answering last overwrote it)
 		await State.RefreshBehindAsync(async newest =>
 		{
-			var fresh = await jellyfinClient.GetItem(id);
+			var fresh = await Services.AnswerTrace.Own(() => jellyfinClient.GetItem(id));
 			if (fresh is null)
 			{
 				return LoadMessages.CouldNotLoad("this episode", mayBeGone: true); // 1.23.11: gone, not "refused"
@@ -179,7 +179,7 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 	private async Task UpdateEpisode(Guid id)
 	{
 		_streamsPreselected = _streamsPicked = false;
-		var episode = await jellyfinClient.GetItem(id);
+		var episode = await Services.AnswerTrace.Own(() => jellyfinClient.GetItem(id)); // 1.23.11: "gone" is judged by this answer alone
 		if (episode is null)
 		{
 			return;

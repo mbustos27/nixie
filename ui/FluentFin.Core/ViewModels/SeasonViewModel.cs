@@ -289,7 +289,7 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 	private async Task<bool> UpdateSeason(Guid id)
 	{
 		var ticket = _item.Next();
-		var season = await jellyfinClient.GetItem(id);
+		var season = await AnswerTrace.Own(() => jellyfinClient.GetItem(id)); // 1.23.11: "gone" is judged by this answer alone
 		if (season is null)
 		{
 			return false;

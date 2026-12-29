@@ -354,7 +354,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	/// </summary>
 	private async Task<LoadOutcome> RefreshBehind(Guid id, BaseItemDto shown, Func<bool> newest)
 	{
-		var fresh = JellyfinClient.GetItem(id);
+		var fresh = Services.AnswerTrace.Own(() => JellyfinClient.GetItem(id));
 		var items = await ItemsOf(shown);
 		var known = await fresh;
 		if (known is null || items?.Items is not { } list)
@@ -407,7 +407,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 	private async Task<LoadOutcome> Load(Guid id, BaseItemDto? given)
 	{
 		// the set itself (its overview, its DisplayOrder, its user data) and its items, asked together when the card said what it is
-		var fresh = JellyfinClient.GetItem(id);
+		var fresh = Services.AnswerTrace.Own(() => JellyfinClient.GetItem(id));
 		var early = given is { Type: not null } ? ItemsOf(given) : null;
 		var known = await fresh ?? given;
 		if (known is null)
@@ -451,8 +451,9 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		return LoadOutcome.Loaded;
 	}
 
+	// (1.23.11: the set's own list, as its own item is: "gone" is judged by these answers alone, AnswerTrace.Own)
 	private Task<BaseItemDtoQueryResult?> ItemsOf(BaseItemDto dto) =>
-		dto.Type == BaseItemDto_Type.Playlist && dto.Id is { } id ? JellyfinClient.GetPlaylistItems(id) : JellyfinClient.GetItems(dto);
+		Services.AnswerTrace.Own(() => dto.Type == BaseItemDto_Type.Playlist && dto.Id is { } id ? JellyfinClient.GetPlaylistItems(id) : JellyfinClient.GetItems(dto));
 
 	partial void OnOrderChanged(CollectionOrder value)
 	{

@@ -47,8 +47,53 @@ public sealed class AnswerTrace
 	public bool NotOnServer => Volatile.Read(ref _notFound) > 0 && !SawNoAnswer && !SawServerError;
 	// end 1.9
 
+	// ---- Nixie 1.23.11 (the release review's Minor 3) ----
+	private static readonly AsyncLocal<bool> s_own = new();
+	private int _ownAsked;
+	private int _ownGone;
+	private int _ownOther;
+
+	/// <summary>
+	/// Asks for the thing a page is about (its own item, or its own list), so "gone" is judged by that answer alone. A page asks for
+	/// things beside its own at the same time (an episode's season, a season's series): one of those answering 404 made the page say
+	/// the server "doesn't have it any more" while its own request was refused, or the server was busy.
+	/// </summary>
+	public static async Task<T> Own<T>(Func<Task<T>> ask)
+	{
+		if (Current is { } trace)
+		{
+			Interlocked.Increment(ref trace._ownAsked);
+		}
+
+		s_own.Value = true; // (this method's flow only: an async method's change ends with it)
+		return await ask().ConfigureAwait(false);
+	}
+
+	/// <summary>
+	/// Whether the server said it doesn't have what the work is about. With requests asked as the work's own (<see cref="Own{T}"/>):
+	/// one of them was answered 404 or 410 by the server itself (not a page of HTML: a proxy answering for a server that is down), and
+	/// none was refused, told to wait, unanswered or held back. With none asked that way: <see cref="NotOnServer"/>, as before.
+	/// </summary>
+	public bool OwnGone => Volatile.Read(ref _ownAsked) == 0
+		? NotOnServer
+		: Volatile.Read(ref _ownGone) > 0 && Volatile.Read(ref _ownOther) == 0;
+
+	private void NoteOwn(bool gone)
+	{
+		if (s_own.Value)
+		{
+			Interlocked.Increment(ref gone ? ref _ownGone : ref _ownOther);
+		}
+	}
+	// end 1.23.11
+
 	internal void Answered(HttpStatusCode status, string? mediaType)
 	{
+		if ((int)status is < 200 or > 299 || IsPage(mediaType))
+		{
+			NoteOwn(status is HttpStatusCode.NotFound or HttpStatusCode.Gone && !IsPage(mediaType)); // 1.23.11
+		}
+
 		if (status is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
 		{
 			Interlocked.Increment(ref _busy); // 1.12 bug hunt (M1); a 503 still counts as the server's own error below
@@ -89,7 +134,11 @@ public sealed class AnswerTrace
 	public bool Refused => (Volatile.Read(ref _refused) > 0 || Volatile.Read(ref _notFound) > 0) && !SawNoAnswer && !SawServerError;
 	// end 1.12
 
-	internal void NoAnswer() => Interlocked.Increment(ref _noAnswers);
+	internal void NoAnswer()
+	{
+		NoteOwn(gone: false); // 1.23.11
+		Interlocked.Increment(ref _noAnswers);
+	}
 
 	// 1.23.4 (the 1.23.3 review's m3)
 	private int _read;
@@ -114,6 +163,7 @@ public sealed class AnswerTrace
 
 	internal void Withhold(AnswerWithheld why, string? profileName = null)
 	{
+		NoteOwn(gone: false); // 1.23.11
 		if (Interlocked.CompareExchange(ref _withheld, (int)why + 1, 0) == 0 && profileName is not null)
 		{
 			Volatile.Write(ref _withheldProfile, profileName);
