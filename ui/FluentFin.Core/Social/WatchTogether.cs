@@ -132,7 +132,20 @@ public sealed partial class WatchTogetherSession : IDisposable
 	public bool IsOneClick => _with is not null;
 
 	/// <summary>1.23: the player's chip: "Watching with Sam", or who is waited for. Empty when there is no party.</summary>
-	public string ChipText => !IsActive ? "" : IsConnected ? $"Watching with {With ?? "a friend"}" : Role == WatchRole.Host ? $"Waiting for {With ?? "a friend"}" : $"Connecting to {With ?? "the host"}";
+	/// <remarks>
+	/// Nixie 1.23.11: read with no lock, while the party may be ending on another thread (the link's, as the timer's tick says its line).
+	/// <see cref="Leave"/> writes that the party is over before it takes it apart, and the chip is none when it is over by the time it
+	/// was read. A read part way through the end said "Connecting to Sam" (the link gone, the party not yet over) for a moment before the
+	/// chip went: seen as a test that failed once under load.
+	/// </remarks>
+	public string ChipText
+	{
+		get
+		{
+			var chip = !IsActive ? "" : IsConnected ? $"Watching with {With ?? "a friend"}" : Role == WatchRole.Host ? $"Waiting for {With ?? "a friend"}" : $"Connecting to {With ?? "the host"}";
+			return IsActive ? chip : "";
+		}
+	}
 
 	/// <summary>For tests: the host's clock is known (guest).</summary>
 	internal bool HasClock => _clock.HasOffset;
@@ -571,12 +584,25 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 	}
 
+	/// <summary>For tests: called part way through <see cref="Leave"/>, once the links are gone (what another thread reading the party then sees).</summary>
+	internal Action? TakenApart { get; set; }
+
 	/// <summary>Ends the party, whatever the reason (a button, Esc, leaving the page, a server switch, standby). Safe to call any time, any number of times.</summary>
 	public void Leave(string? why)
 	{
 		IWatchPlayer? toRestore = null;
 		lock (_lock)
 		{
+			// 1.23.11: over first, with its line, then taken apart. What reads the party with no lock (the player's chip, on the tick's
+			// thread) saw it part way: its link gone and the party still on ("Connecting to Sam", just as it ended)
+			var was = Role;
+			if (was != WatchRole.None)
+			{
+				Role = WatchRole.None;
+				Status = PartyText.Ended(why ?? "You left the watch party.", _with);
+				_party++;
+			}
+
 			toRestore = _player;
 			_gather?.Cancel();
 			_gather = null;
@@ -590,6 +616,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 			_host = null;
 			_guest = null;
 			_spare = null;
+			TakenApart?.Invoke();
 			_lastHost = null;
 			_lastSent = null;
 			_hostPlayed = false;
@@ -597,15 +624,11 @@ public sealed partial class WatchTogetherSession : IDisposable
 			_pings = 0;
 			_invite = null;
 			InviteCode = null;
-			var with = _with;
 			(_with, _myName, _punchInvite) = (null, null, null);
-			if (Role == WatchRole.None)
+			if (was == WatchRole.None)
 			{
 				return; // already over: the first reason stands
 			}
-
-			Role = WatchRole.None;
-			Status = PartyText.Ended(why ?? "You left the watch party.", with);
 		}
 
 		RestoreSpeed(toRestore);
@@ -676,6 +699,29 @@ public sealed partial class WatchTogetherSession : IDisposable
 		RaiseChanged();
 	}
 
+	// 1.23.11: each party that ends (Leave, under the lock)
+	private int _party;
+
+	/// <summary>
+	/// Nixie 1.23.11: a tick's line is its party's. The tick reads the party, works (the player, the link), then says its line: a party
+	/// that ended meanwhile on the link's thread had "The watch party ended: Sam left." written over with "Playing with Sam. In sync.",
+	/// for good. Nothing is said once the party the tick began in is over.
+	/// </summary>
+	private void SayInParty(int party, string text)
+	{
+		lock (_lock)
+		{
+			if (party != _party || Role == WatchRole.None)
+			{
+				return;
+			}
+
+			Status = text;
+		}
+
+		RaiseChanged();
+	}
+
 	/// <summary>One step: the host sends where it is; the friend's player is brought into step. Called by the timer; public so tests drive it.</summary>
 	public void Tick()
 	{
@@ -711,6 +757,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 			return;
 		}
 
+		var party = Volatile.Read(ref _party); // 1.23.11: what this tick says is said only while this party is on
 		var player = _player;
 		var now = _time.GetUtcNow();
 		// 1.20.1: an answer taken in time keeps its tries (they end by themselves): only an invite nobody answered runs out
@@ -746,16 +793,16 @@ public sealed partial class WatchTogetherSession : IDisposable
 
 			if (_lastHost is { } hostState && player is not null)
 			{
-				await FollowAsync(hostState, player, now).ConfigureAwait(false);
+				await FollowAsync(hostState, player, now, party).ConfigureAwait(false);
 			}
 			else if (_lastHost is null)
 			{
-				Say(JoinedLine());
+				SayInParty(party, JoinedLine());
 			}
 		}
 	}
 
-	private async Task FollowAsync(LinkState host, IWatchPlayer player, DateTimeOffset now)
+	private async Task FollowAsync(LinkState host, IWatchPlayer player, DateTimeOffset now, int party)
 	{
 		var who = _hostLabel is { Length: > 0 } n ? n : "The host";
 		if (!SameTitle(host.TitleId, player.TitleKey))
@@ -766,7 +813,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 				_sync = new WatchSync();
 			}
 
-			Say(host.TitleId is null ? $"{who} isn't playing anything yet." : $"{who} is watching something else. Open the same title and press play.");
+			SayInParty(party, host.TitleId is null ? $"{who} isn't playing anything yet." : $"{who} is watching something else. Open the same title and press play.");
 			return;
 		}
 
@@ -806,7 +853,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 
 		var drift = player.Position - WatchSync.HostPositionAt(hostState, _clock.ToRemote(localNow));
-		Say(DriftText(who, host.Paused, drift));
+		SayInParty(party, DriftText(who, host.Paused, drift));
 	}
 
 	/// <summary>"Sam is paused. In sync." / "Playing with Sam. 0.6 s behind."</summary>
