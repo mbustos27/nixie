@@ -179,7 +179,7 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 				Episodes = null!;
 				SeasonPills = [];
 				Dto = null!;
-				return LoadMessages.CouldNotLoad("this season");
+				return LoadMessages.CouldNotLoad("this season", mayBeGone: true); // 1.23.11: a season the server has no more says so (it said "refused")
 			}
 
 			// 1.2.0: asked alongside the episodes, so the page does not wait for it

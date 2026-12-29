@@ -359,7 +359,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		var known = await fresh;
 		if (known is null || items?.Items is not { } list)
 		{
-			return LoadMessages.CouldNotLoad($"this {Kind.ToLowerInvariant()}");
+			return LoadMessages.CouldNotLoad($"this {Kind.ToLowerInvariant()}", mayBeGone: true); // 1.23.11: gone, not "refused"
 		}
 
 		if (!newest())
@@ -412,7 +412,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		var known = await fresh ?? given;
 		if (known is null)
 		{
-			return LoadMessages.CouldNotLoad("this collection");
+			return LoadMessages.CouldNotLoad("this collection", mayBeGone: true); // 1.23.11: a set the server has no more says so (it said "refused")
 		}
 
 		Collection = known;
@@ -422,7 +422,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		var result = early is not null && known.Type == given!.Type ? await early : await ItemsOf(known);
 		if (result is null or { Items: null })
 		{
-			return LoadMessages.CouldNotLoad(what);
+			return LoadMessages.CouldNotLoad(what, mayBeGone: true); // 1.23.11
 		}
 
 		_serverOrder = [.. result.Items];

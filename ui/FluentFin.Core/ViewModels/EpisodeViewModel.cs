@@ -106,7 +106,7 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 			var fresh = await jellyfinClient.GetItem(id);
 			if (fresh is null)
 			{
-				return LoadMessages.CouldNotLoad("this episode");
+				return LoadMessages.CouldNotLoad("this episode", mayBeGone: true); // 1.23.11: gone, not "refused"
 			}
 
 			if (newest() && KeptCards.RefreshItem(shown, fresh))
@@ -155,7 +155,7 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 			await UpdateEpisode(id);
 			if (Dto?.Id != id)
 			{
-				return LoadMessages.CouldNotLoad("this episode");
+				return LoadMessages.CouldNotLoad("this episode", mayBeGone: true); // 1.23.11: gone, not "refused"
 			}
 
 			await UpdateNextEpisode(id, season, dto.SeasonId);
