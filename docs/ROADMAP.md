@@ -1,5 +1,15 @@
 # Nixie roadmap
 
+Updated 2026-12-29, 1:40 AM PT: **1.23.11 is released** (1:35 AM PT, tag v1.23.11, built on GitHub from f44a4d1b; eight files). **Development from the coordinating session is paused** by the owner from this release until they say to resume; the queue below is where it picks up.
+
+- **What's in it:** 1.23.10's three known issues fixed (a library says when the server asked it to wait and until when; a season, episode or collection that is gone is said gone; "Load the rest" after an error). Home keeps its saved rows and says so when a read fails, keeps keyboard focus on the same title when a row updates (Classic, Cinematic, Drive-in), shows the new position after a stop on Silo, and brings the next episode to Up next after a mark. Watch party end no longer flashes "Connecting…". The release check keeps a crash's module, code, offset and stack and repeats the play-and-leave path.
+- **The 1.23.10 crash:** not reproduced in 300 play/quit/back rounds and 60 cold starts on the published 1.23.10; no cause found, no app change. Clue kept: the fault falls where the season page applies its changes after Back.
+- **Checks:** three independent reviews (known-issue fixes, crash tooling, Home), their Majors fixed and not reviewed a second time; final tree Core 12,198 passed, 0 failed, 34 skipped, app 3,022 passed, 0 failed, 11 skipped; scan of 3,547 added lines, 0 hits; build run 52477792058; checksums OK on 3 installers; Defender no threats on 8 files; package check 164 of 164 in the build run and again in the publish run 52490015946; published digests match.
+- **Not checked:** a real server; the new library and "gone" messages by eye; Home fixes in Editorial; a mouse or gamepad; no leak between sign-ins was shown by a run (code reading only).
+- **Queue (paused):**
+  - Desktop: Home review Minors H5 to H9 and the hunt's m7 (REL-12311-home-review.md, FIX-12311-home.md); the 1.23.11 review's leftover Minors; next shipped-area review "Title pages"; two harness name-check scripts that fail (then-114-palette, then-118-chapters); the backend venv lacks `pefile` for 7 release-tool tests.
+  - TV 1.5.4: "Made by Nixie" collections (other session's branch wip/tv-made-by-nixie, 2 review Majors sent back: lineup rebuilt when picture links expire, wrong watched mark); the flaky Home test (cause known); 1.5.2 and 1.5.3 review Minors; about 6 parity rows with desktop's Silo fixes; correct the 1.5.3 known-issue line in CHANGELOG; TV parity for 1.23.11's Home fixes.
+
 Updated 2026-12-28, 10:40 PM PT: **Nixie for TV 1.5.3 is released** (10:38 PM PT, tag v1.5.3 on 6fedf153 of nixie-tv; signed by the owner) and installed on the owner's TV.
 
 - **What's in it:** on Silo, picture subtitles (PGS, VobSub, DVB) inside the played file are read from the file by the TV's player; when the player lists no fitting track, Nixie asks the server for a burn-in, and a failed ask never ends a play. Match frame rate keeps the video's mode for 12 seconds after the player closes, so a next video at the same rate causes no black screen. The loading tube counts at 600 ms per digit with a fade.
