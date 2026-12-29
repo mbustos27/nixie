@@ -981,6 +981,51 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 	}
 	// end 1.23.10
 
+	// ---- Nixie 1.23.11 (1.23.10's known issue: a long wait asked by the server looks like a load that is stuck) --------------------
+
+	/// <summary>
+	/// The pause the server asked for that the read is waiting out now, in the count's words ("Silo asked Nixie to wait until
+	/// 4:36 PM"); null while none is waited. The count stood still at "Loading… 24,000 of 190,000 movies" for up to two minutes a pause
+	/// (ten after "Load the rest"), with nothing to tell it from a load that is stuck.
+	/// </summary>
+	private string? _waitWords;
+
+	/// <summary>The reader began to wait out a pause (<paramref name="left"/> of it), or the wait is over (zero): said on the window's thread.</summary>
+	private void ServerWaits(LibraryPageReader reader, TimeSpan left)
+	{
+		void Say()
+		{
+			if (!ReferenceEquals(_reader, reader))
+			{
+				return; // a newer load's reader is the page's now
+			}
+
+			var words = left > TimeSpan.Zero ? LibraryBrowse.WaitWords(LoadMessages.ServerName(), left, DateTimeOffset.Now) : null;
+			if (words != _waitWords)
+			{
+				_waitWords = words;
+				UpdateBrowse(gridSame: true);
+			}
+		}
+
+		if (_marksContext is { } context && context != SynchronizationContext.Current)
+		{
+			context.Post(_ => Say(), null);
+		}
+		else
+		{
+			Say();
+		}
+	}
+
+	/// <summary>
+	/// A read that stopped while the server's pause still runs: the pause in the count's words, so the page says why the rest didn't
+	/// load and when "Load the rest" can go on (pressed during a pause longer than a press waits, it stopped again at once with no word).
+	/// </summary>
+	private string? StoppedWait() =>
+		CanLoadRest && JellyfinClient.PauseAsked is var left && left > TimeSpan.Zero ? LibraryBrowse.WaitWords(LoadMessages.ServerName(), left, DateTimeOffset.Now) : null;
+	// end 1.23.11
+
 	/// <summary>The pages after the first, while they are read (done at once when there are none). Tests wait for it.</summary>
 	public Task RestLoaded { get; private set; } = Task.CompletedTask;
 
@@ -1124,6 +1169,10 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		{
 			// never "Loading…" for ever: the library as far as it came, said so
 			Debug.WriteLine($"Library: the rest stopped: {ex}");
+			// 1.23.11: the reader counts as stopped part way, so "Load the rest" is offered (only R went past this, from the start)
+			_logger?.LogWarning("Library {Library}: the rest stopped on an error ({Error}) at {Read} titles", _library?.Name, ex.GetType().Name, reader.Next);
+			reader.Stop();
+			_waitWords = null;
 			IsLoadingMore = false;
 			LoadStopped = true;
 			UpdateBrowse();
@@ -1518,8 +1567,13 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 		}
 		else if (IsLoadingMore || (LoadStopped && (whole > all || CanLoadRest))) // 1.23.10: a read that can go on is never said whole
 		{
-			LibraryCountText = IsLoadingMore ? LibraryBrowse.LoadingText(all, whole, kind) : LibraryBrowse.StoppedText(all, whole, kind);
-			CountText = shown == all ? LibraryCountText : LibraryBrowse.PartCountText(shown, all, kind, IsLoadingMore);
+			// 1.23.11: a pause the server asked for is said while it is waited out, and beside a read it stopped
+			var wait = IsLoadingMore ? _waitWords : StoppedWait();
+			LibraryCountText = !IsLoadingMore ? LibraryBrowse.StoppedText(all, whole, kind, wait)
+				: wait is null ? LibraryBrowse.LoadingText(all, whole, kind)
+				: LibraryBrowse.WaitingText(wait, all, whole, kind);
+			var part = LibraryBrowse.PartCountText(shown, all, kind, IsLoadingMore);
+			CountText = shown == all ? LibraryCountText : IsLoadingMore && wait is not null ? $"{wait} · {part}" : part;
 			ShowingText = $"Showing {LibraryBrowse.PartCountText(shown, all, kind, IsLoadingMore)}";
 		}
 		else
@@ -2089,8 +2143,14 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				}
 			}
 
-			var reader = playlist || fromIndex is not null ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger, Order = asked };
+			// (1.23.11: a page whose request throws is a failed try, so a read that stops on an error can go on with "Load the rest")
+			var reader = playlist || fromIndex is not null ? null : new LibraryPageReader(JellyfinClient, dto) { Log = _logger, Order = asked, ErrorsFailAPage = true };
 			_reader = reader; // 1.7.5
+			_waitWords = null; // 1.23.11
+			if (reader is not null)
+			{
+				reader.Waiting = left => ServerWaits(reader, left);
+			}
 			var first = playlist ? (await JellyfinClient.GetPlaylistItems(dto.Id!.Value))?.Items : fromIndex?.Select(x => x.Dto).ToList() ?? await reader!.ReadFirstAsync(cancellationToken);
 			cancellationToken.ThrowIfCancellationRequested();
 

@@ -18,7 +18,7 @@ namespace FluentFin.Core.Tests;
 /// </list>
 /// </summary>
 [Collection(SessionInfoCollection.Name)]
-public sealed class Libraries12310Tests : IDisposable
+public sealed partial class Libraries12310Tests : IDisposable // (partial: 1.23.11's follow-ups share its test Silo, Libraries12311Tests.cs)
 {
 	private readonly string _folder = Path.Combine(Path.GetTempPath(), "nixie-12310-lib-" + Guid.NewGuid().ToString("N"));
 	private readonly FakeSiloCatalog _fake = new();
@@ -210,7 +210,9 @@ public sealed class Libraries12310Tests : IDisposable
 		// stopped, said so, and never shown as the whole library; nothing was waited (the page is not held for ten minutes)
 		var (stopped, more, count, text, offered) = await ui.Invoke(() => (vm.LoadStopped, vm.IsLoadingMore, vm.Items.Count, vm.LibraryCountText, vm.CanLoadRest));
 		Assert.True(count is > 0 and < Big, $"{count} titles");
-		Assert.Equal((true, false, $"{count:N0} of 6,000 movies · the rest didn't load", true), (stopped, more, text, offered));
+		// (1.23.11: and why, with until when: StoppedByAPauseStillRunning in Libraries12311Tests.cs)
+		Assert.Equal((true, false, true), (stopped, more, offered));
+		Assert.StartsWith($"{count:N0} of 6,000 movies · the rest didn't load", text, StringComparison.Ordinal);
 		lock (_waited)
 		{
 			Assert.DoesNotContain(_waited, x => x > TimeSpan.FromSeconds(10));
@@ -256,7 +258,10 @@ public sealed class Libraries12310Tests : IDisposable
 		var size = reader.Size;
 		Assert.Null(await reader.ReadNextAsync().WaitAsync(TimeSpan.FromSeconds(30)));
 		Assert.True(reader.HasFailed);
-		Assert.Equal(size, reader.Size); // a pause waited is no failed try: the next page is no smaller for it
+		// a first pause waited is no failed try: the page is asked again as large. 1.23.11: from the second pause in a row it is asked
+		// half as large each time (a page that is several requests to Silo never came through a server this tight)
+		Assert.Equal(Math.Max(LibraryPageReader.MinPageSize, size / 4), reader.Size);
+		size = reader.Size;
 		lock (_waited)
 		{
 			Assert.Equal(LibraryPageReader.PausesMost, _waited.Count(x => x > TimeSpan.FromSeconds(10)));

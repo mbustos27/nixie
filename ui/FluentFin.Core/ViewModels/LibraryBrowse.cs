@@ -164,16 +164,43 @@ public static class LibraryBrowse
 	}
 
 	/// <summary>Nixie 1.4.1: a page failed every try: "1,200 of 25,842 movies · the rest didn't load".</summary>
-	public static string StoppedText(int loaded, int total, BaseItemDto_CollectionType? collection)
+	/// <param name="wait">Nixie 1.23.11: the pause the server asked for that still runs (<see cref="WaitWords"/>), said after it; null: none.</param>
+	public static string StoppedText(int loaded, int total, BaseItemDto_CollectionType? collection, string? wait = null)
 	{
 		var (one, many) = Words(collection);
+		var why = wait is null ? "" : $" · {wait}";
 		if (total <= loaded)
 		{
 			// 1.23.10: the server gave no count (or one already passed): how many are in, and that it isn't all
-			return $"{loaded:N0} {(loaded == 1 ? one : many)} · the rest didn't load";
+			return $"{loaded:N0} {(loaded == 1 ? one : many)} · the rest didn't load{why}";
 		}
 
-		return $"{loaded:N0} of {total:N0} {(total == 1 ? one : many)} · the rest didn't load";
+		return $"{loaded:N0} of {total:N0} {(total == 1 ? one : many)} · the rest didn't load{why}";
+	}
+
+	/// <summary>
+	/// Nixie 1.23.11 (1.23.10's known issue: a long wait asked by the server looks like a load that is stuck): the pause the server asked
+	/// for, <paramref name="left"/> of it from <paramref name="now"/>: "Silo asked Nixie to wait a moment" up to a minute, else until
+	/// when, by this PC's clock ("… to wait until 4:36 PM": the minute after it ends, so the read never goes on later than said).
+	/// </summary>
+	public static string WaitWords(string server, TimeSpan left, DateTimeOffset now, System.Globalization.CultureInfo? culture = null)
+	{
+		var who = server == "the server" ? "The server" : server;
+		if (left <= TimeSpan.FromMinutes(1))
+		{
+			return $"{who} asked {AppIdentity.Name} to wait a moment";
+		}
+
+		var until = (now + left).ToLocalTime();
+		until = until.AddTicks(-(until.Ticks % TimeSpan.TicksPerMinute)).AddMinutes(until.Ticks % TimeSpan.TicksPerMinute == 0 ? 0 : 1);
+		return $"{who} asked {AppIdentity.Name} to wait until {until.ToString("t", culture ?? System.Globalization.CultureInfo.CurrentCulture)}";
+	}
+
+	/// <summary>Nixie 1.23.11: while a pause is waited out: "Silo asked Nixie to wait until 4:36 PM · 1,200 of 25,842 movies so far".</summary>
+	public static string WaitingText(string wait, int loaded, int total, BaseItemDto_CollectionType? collection)
+	{
+		var (one, many) = Words(collection);
+		return $"{wait} · {loaded:N0} of {total:N0} {(total == 1 ? one : many)} so far";
 	}
 
 	/// <summary>

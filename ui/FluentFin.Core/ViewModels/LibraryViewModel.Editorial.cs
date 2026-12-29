@@ -23,13 +23,19 @@ public partial class LibraryViewModel
 		if (_all.Count > 0 && (IsLoadingMore || (LoadStopped && whole > _all.Count)))
 		{
 			var count = EditorialLibrary.Count(whole, _library?.CollectionType);
-			return IsLoadingMore ? $"Loading… {_all.Count:N0} of {count}" : $"{_all.Count:N0} of {count} · the rest didn't load";
+			// 1.23.11: a pause the server asked for, while it is waited out and beside a read it stopped
+			if (IsLoadingMore)
+			{
+				return _waitWords is { } wait ? $"{wait} · {_all.Count:N0} of {count} so far" : $"Loading… {_all.Count:N0} of {count}";
+			}
+
+			return $"{_all.Count:N0} of {count} · the rest didn't load{(StoppedWait() is { } pause ? $" · {pause}" : "")}";
 		}
 
 		if (_all.Count > 0 && CanLoadRest)
 		{
 			// 1.23.10: stopped with no count from the server: never said whole while it can go on
-			return $"{EditorialLibrary.Count(_all.Count, _library?.CollectionType)} · the rest didn't load";
+			return $"{EditorialLibrary.Count(_all.Count, _library?.CollectionType)} · the rest didn't load{(StoppedWait() is { } pause ? $" · {pause}" : "")}";
 		}
 
 		return EditorialLibrary.Summary(_all, _library?.CollectionType, DateTimeOffset.UtcNow);

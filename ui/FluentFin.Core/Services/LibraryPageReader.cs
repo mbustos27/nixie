@@ -133,7 +133,7 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 			if (waitPauses && PauseLeft() is var left && left > PauseMost && left <= AskedPauseMost)
 			{
 				Log?.LogInformation("Library {Library}: asked to go on; the server's pause has {Seconds:0} s left, then the page from {Start}", library.Name, left.TotalSeconds, Next);
-				await client.WaitOutPause(cancellationToken).ConfigureAwait(false);
+				await WaitOutAsync(left, cancellationToken).ConfigureAwait(false);
 			}
 		}
 
@@ -145,7 +145,7 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 			// a pause still running that is longer than is waited: the page would fail with nothing sent
 			(BaseItemDtoQueryResult? Answer, TimeSpan Took) asked = waitPauses && PauseLeft() > PauseMost
 				? (null, TimeSpan.Zero)
-				: await AskAsync(Next, size, withTotal: false, cancellationToken).ConfigureAwait(false);
+				: await AskAsync(Next, size, withTotal: false, cancellationToken, ErrorsFailAPage).ConfigureAwait(false);
 			var (answer, took) = asked;
 			cancellationToken.ThrowIfCancellationRequested();
 			if (answer?.Items is { } items)
@@ -164,10 +164,18 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 					return null;
 				}
 
+				// 1.23.11: from the second pause in a row the page is asked half as large. A page of 1,000 titles is several requests to
+				// Silo; a server that asks for a pause before they are all through was asked the same ones again after each pause, and the
+				// page never came
+				if (pauses >= 1)
+				{
+					Size = Math.Max(MinPageSize, size / 2);
+				}
+
 				pauses++;
 				tried--;
-				Log?.LogInformation("Library {Library}: the server asked for a pause; the page from {Start} is asked again in {Seconds:0.0} s", library.Name, Next, pause.TotalSeconds);
-				await client.WaitOutPause(cancellationToken).ConfigureAwait(false);
+				Log?.LogInformation("Library {Library}: the server asked for a pause; the page from {Start} is asked again in {Seconds:0.0} s ({Size} titles)", library.Name, Next, pause.TotalSeconds, Size);
+				await WaitOutAsync(pause, cancellationToken).ConfigureAwait(false);
 				continue;
 			}
 
@@ -220,6 +228,45 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 
 	private bool _asked;
 	// end 1.23.10
+
+	// ---- Nixie 1.23.11 (1.23.10's known issues) ------------------------------------------------------------------------------------
+
+	/// <summary>
+	/// Told when a pause the server asked for begins to be waited out (how long is left of it) and when the wait is over
+	/// (<see cref="TimeSpan.Zero"/>; cancelled too), so the page can say that it waits and why: for up to two minutes a pause (ten after
+	/// "Load the rest") the count stood still at "Loading…", as a load that is stuck does. Called on the reader's thread.
+	/// </summary>
+	public Action<TimeSpan>? Waiting { get; set; }
+
+	private async Task WaitOutAsync(TimeSpan left, CancellationToken cancellationToken)
+	{
+		Waiting?.Invoke(left);
+		try
+		{
+			await client.WaitOutPause(cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			Waiting?.Invoke(TimeSpan.Zero);
+		}
+	}
+
+	/// <summary>
+	/// The read stopped outside the reader (the wait for a pause threw, or its caller did while it took a page in): the reader counts
+	/// as stopped part way (<see cref="HasFailed"/>), so <see cref="Resume"/> reads on from the next page. A read that stopped this way
+	/// had no "Load the rest": only R went past it, from the start. Nothing to stop once every page is in.
+	/// </summary>
+	public void Stop()
+	{
+		if (IsDone || HasFailed)
+		{
+			return;
+		}
+
+		HasFailed = true;
+		Log?.LogWarning("Library {Library}: stopped at {Read} of {Total} titles: the read ended on an error", library.Name, Next, Total?.ToString() ?? "?");
+	}
+	// end 1.23.11
 
 	/// <summary>Every page, one after another; null when one failed every try.</summary>
 	/// <remarks>
@@ -324,7 +371,15 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 		}
 	}
 
-	private async Task<(BaseItemDtoQueryResult? Answer, TimeSpan Took)> AskAsync(int start, int limit, bool withTotal, CancellationToken cancellationToken)
+	/// <summary>
+	/// Nixie 1.23.11 (the library page sets it): a page after the first whose request throws (anything but the caller's own
+	/// cancellation) is a failed try, as one answered with nothing is: asked again, smaller, and after <see cref="Tries"/> the reader
+	/// stops where "Load the rest" goes on. The throw ended the whole read with no way on but R. The first page still throws: its page
+	/// shows the failure's own words. Off for the other readers (the index's, a saved filter's), whose callers handle the throw.
+	/// </summary>
+	public bool ErrorsFailAPage { get; init; }
+
+	private async Task<(BaseItemDtoQueryResult? Answer, TimeSpan Took)> AskAsync(int start, int limit, bool withTotal, CancellationToken cancellationToken, bool errorsFail = false)
 	{
 		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 		timeout.CancelAfter(PageTimeout);
@@ -344,13 +399,31 @@ public sealed class LibraryPageReader(IJellyfinClient client, BaseItemDto librar
 				: Order.IsByTitle ? client.GetLibraryItems(library, start, limit, withTotal, timeout.Token)
 				: client.GetLibraryItems(library, Order, start, limit, withTotal, timeout.Token);
 		}
+		catch (Exception ex) when (errorsFail && !cancellationToken.IsCancellationRequested)
+		{
+			return Threw(ex, start, started);
+		}
 		finally
 		{
 			SynchronizationContext.SetSynchronizationContext(context);
 		}
 
-		var answer = await asked.ConfigureAwait(false);
-		return (answer, Stopwatch.GetElapsedTime(started));
+		try
+		{
+			var answer = await asked.ConfigureAwait(false);
+			return (answer, Stopwatch.GetElapsedTime(started));
+		}
+		catch (Exception ex) when (errorsFail && !cancellationToken.IsCancellationRequested)
+		{
+			return Threw(ex, start, started);
+		}
+	}
+
+	// 1.23.11: the kind of error only (its message may name a title or an address)
+	private (BaseItemDtoQueryResult? Answer, TimeSpan Took) Threw(Exception ex, int start, long started)
+	{
+		Log?.LogWarning("Library {Library}: the page from {Start} ended on an error ({Error})", library.Name, start, ex.GetType().Name);
+		return (null, Stopwatch.GetElapsedTime(started));
 	}
 }
 

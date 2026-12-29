@@ -68,6 +68,11 @@ public partial class LibraryViewModel
 		if (counted != counts)
 		{
 			UnwatchedCount = Math.Max(0, UnwatchedCount + (counts ? 1 : -1));
+			// 1.23.11 (the 1.23.10 review's Minor 3): the count reaches where it is said: the strip's Unwatched button (Narrator's
+			// "Unwatched, 223 titles") and Editorial's "41 unwatched" line, which kept the old number until the filters next changed.
+			// One title's change only: nothing here goes over the library (Editorial's line counts its titles, once a mark)
+			UpdatePresets();
+			OnPropertyChanged(nameof(EditorialUnwatched));
 		}
 	}
 

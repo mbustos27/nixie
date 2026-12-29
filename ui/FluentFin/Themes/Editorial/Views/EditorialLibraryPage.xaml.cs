@@ -111,7 +111,8 @@ public sealed partial class EditorialLibraryPage : Page, IEditorialDetailsHost
 		{
 			switch (e.PropertyName)
 			{
-				case nameof(LibraryViewModel.Facets) or nameof(LibraryViewModel.AppliedFilters) or nameof(LibraryViewModel.CountText):
+				// (1.23.11: EditorialUnwatched: a title marked watched elsewhere, so the "41 unwatched" line follows it)
+				case nameof(LibraryViewModel.Facets) or nameof(LibraryViewModel.AppliedFilters) or nameof(LibraryViewModel.CountText) or nameof(LibraryViewModel.EditorialUnwatched):
 					UpdateChips();
 					break;
 				case nameof(LibraryViewModel.SortBy) or nameof(LibraryViewModel.Order):
