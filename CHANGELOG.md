@@ -16,6 +16,7 @@ Watch together, reworked: pressing play is enough.
 - **Good to know**
   - Both PCs need 1.24.0 for this. With an older Nixie on one side, a party works as it did before.
   - It needs Nixie's own player controls, not mpv's.
+  - Signed in to Silo through its Jellyfin address? Sign in to Silo in Settings too, so Nixie can start what a friend plays.
 
 ## 1.23.11 - 2026-12-28
 
