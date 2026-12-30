@@ -39,6 +39,9 @@ public sealed partial class CinematicHero : UserControl
 	[GeneratedDependencyProperty(DefaultValue = false)]
 	public partial bool IsNarrow { get; set; }
 
+	/// <summary>1.25.1: Play was pressed on this slide: Home keeps it where it is while its title is under way (<see cref="HomeViewModel.PlayedFromHero"/>).</summary>
+	public event Action<HeroSlide>? Played;
+
 	public CinematicHero()
 	{
 		CinematicResources.Ensure();
@@ -99,7 +102,14 @@ public sealed partial class CinematicHero : UserControl
 
 	partial void OnSlidesChanged(IReadOnlyList<HeroSlide>? newValue)
 	{
-		var previousKey = Current?.Dto.Id;
+		if (Current is not null && newValue is not null && HeroSlides.SameButPlaces(_slides, newValue))
+		{
+			_slides = newValue;
+			ShowPlay(_slides[_index]); // 1.25.1: only where a title was stopped changed: the slide stays as it is, and the keyboard
+			return;
+		}
+
+		var previousKey = Current?.Key; // 1.25.1: by its show: its next episode is the same slide
 		_slides = newValue ?? [];
 		Visibility = _slides.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 		BuildThumbs();
@@ -110,7 +120,7 @@ public sealed partial class CinematicHero : UserControl
 			return;
 		}
 
-		var keep = previousKey is null ? -1 : _slides.ToList().FindIndex(s => s.Dto.Id == previousKey);
+		var keep = previousKey is null ? -1 : _slides.ToList().FindIndex(s => s.Key == previousKey);
 		Show(keep >= 0 ? keep : 0, animate: _index >= 0);
 		UpdateTimer();
 	}
@@ -366,20 +376,26 @@ public sealed partial class CinematicHero : UserControl
 		OverviewText.Text = slide.Overview;
 		OverviewText.Visibility = string.IsNullOrEmpty(slide.Overview) ? Visibility.Collapsed : Visibility.Visible;
 
-		PlayText.Text = slide.IsResume ? "Resume" : "Play";
-		AutomationProperties.SetName(PlayButton, ItemLabels.PlayAction(dto) is { Length: > 4 } name ? name : $"Play {slide.Title}");
-		ToolTipService.SetToolTip(PlayButton, ItemLabels.PlayLabel(dto));
 		AutomationProperties.SetName(MoreInfoButton, $"More info about {slide.Title}");
-		var left = CinematicLabels.TimeLeft(dto);
-		LeftPanel.Visibility = slide.IsResume && left is not null ? Visibility.Visible : Visibility.Collapsed;
-		LeftText.Text = left ?? "";
-		LeftFill.Width = 110 * CinematicLabels.Progress(dto) / 100;
-		ApplyUserData();
+		ShowPlay(slide);
 
 		if (animate)
 		{
 			Fade(Words, 0, 1, fade, null);
 		}
+	}
+
+	private void ShowPlay(HeroSlide slide)
+	{
+		var dto = slide.Dto;
+		PlayText.Text = slide.IsResume ? "Resume" : "Play";
+		AutomationProperties.SetName(PlayButton, ItemLabels.PlayAction(dto) is { Length: > 4 } name ? name : $"Play {slide.Title}");
+		ToolTipService.SetToolTip(PlayButton, ItemLabels.PlayLabel(dto));
+		var left = CinematicLabels.TimeLeft(dto);
+		LeftPanel.Visibility = slide.IsResume && left is not null ? Visibility.Visible : Visibility.Collapsed;
+		LeftText.Text = left ?? "";
+		LeftFill.Width = 110 * CinematicLabels.Progress(dto) / 100;
+		ApplyUserData();
 	}
 
 	private static Border Badge(string text) => new()
@@ -473,9 +489,10 @@ public sealed partial class CinematicHero : UserControl
 
 	private void Play_Click(object sender, RoutedEventArgs e)
 	{
-		if (Current?.Dto is { } dto)
+		if (Current is { } slide)
 		{
-			_ = App.Commands.PlayDto(dto);
+			Played?.Invoke(slide);
+			_ = App.Commands.PlayDto(slide.Dto);
 		}
 	}
 

@@ -139,6 +139,107 @@ public sealed class FriendStatusFileTests : IDisposable
 		Assert.Equal((OurListState.Shared, ShareLevel.Watching), (again.Status.ListWith(bob.Me).State, again.Status.ShareWith(bob.Me.Id)));
 	}
 
+	/// <summary>1.25.1: the file is free again, and the wait for its next try is still a minute long: a title goes on the list at once, and Friends isn't said to be off.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)] // a page asked for what is shared in between, which read the file
+	public async Task Freed_again_the_lists_work_at_once(bool pageAsked)
+	{
+		_w.FileRetry = TimeSpan.FromMinutes(1);
+		var (sam, bob) = await Closed();
+		StatusPc again;
+		using (File.Open(FileOf(sam), FileMode.Open, FileAccess.Read, FileShare.None))
+		{
+			again = await Again(sam);
+			Assert.Equal(FriendPresence.BusyFileText, again.Status.FileProblem);
+		}
+
+		if (pageAsked)
+		{
+			await Task.Delay(1100); // the page tries the file once a second at most
+			Assert.Equal("", again.Status.FileProblem);
+			await Until(() => again.Status.CanList(bob.Me)); // nobody pressed anything
+		}
+
+		Assert.Null(await again.Status.Adds(bob.Me, new PackTitle(PackTitle.Movie, "Ronin", 1998, Tmdb: "8195")));
+		Assert.Equal((OurListState.Shared, 2), (again.Status.ListWith(bob.Me).State, again.Status.ListWith(bob.Me).Titles.Count));
+	}
+
+	/// <summary>1.25.1: one list's bytes are damaged and the copy of that very save is whole: nothing is lost.</summary>
+	[Fact]
+	public async Task One_damaged_list_is_taken_from_the_copy_of_the_same_save()
+	{
+		var (sam, bob) = await Closed();
+		var whole = File.ReadAllText(FileOf(sam));
+		var file = Damaged(whole);
+		File.WriteAllText(FileOf(sam), file);
+		var read = new FileStatusStore(FileOf(sam)).Read();
+		Assert.Equal((1, true), (read.Saved!.Lists!.Count, read.SetAside));
+		Assert.Equal(file, File.ReadAllText(Assert.Single(Aside(sam))));
+		var again = await Again(sam);
+		Assert.Equal((OurListState.Shared, ShareLevel.Watching), (again.Status.ListWith(bob.Me).State, again.Status.ShareWith(bob.Me.Id)));
+	}
+
+	private static string Damaged(string file)
+	{
+		var damaged = file.Replace("\"Lists\":[{\"Id\":\"", "\"Lists\":[{\"Id\":5,\"Was\":\"", StringComparison.Ordinal);
+		Assert.NotEqual(file, damaged);
+		return damaged;
+	}
+
+	/// <summary>1.25.1: a copy of any other save (put back by a backup program, say) gives back neither a list that was left nor a choice taken back.</summary>
+	[Theory]
+	[InlineData("a choice taken back")]
+	[InlineData("a list left")]
+	[InlineData("a list left, its note damaged too")]
+	public async Task A_copy_of_another_save_gives_nothing_back(string what)
+	{
+		var (sam, bob) = await Closed();
+		var older = File.ReadAllText(FileOf(sam));
+		var again = await Again(sam);
+		if (what == "a choice taken back")
+		{
+			Assert.Null(await again.Status.ShareAsync(bob.Me, ShareLevel.Nothing));
+		}
+		else
+		{
+			Assert.Null(await again.Status.LeaveListAsync(bob.Me));
+		}
+
+		await again.Status.DisposeAsync();
+		await again.Inbox.DisposeAsync();
+		var now = File.ReadAllText(FileOf(sam));
+		File.WriteAllText(FileOf(sam), what switch
+		{
+			"a choice taken back" => Damaged(now),
+			"a list left" => now.Contains("\"Lists\":null", StringComparison.Ordinal) ? now.Replace("\"Lists\":null", "\"Lists\":[{\"Id\":5}]", StringComparison.Ordinal) : throw new InvalidOperationException(now),
+			_ => now.Replace("\"Left\":[{\"", "\"Left\":[{\"x", StringComparison.Ordinal),
+		});
+		File.WriteAllText(FileOf(sam) + ".bak", older);
+		var read = new FileStatusStore(FileOf(sam)).Read();
+		Assert.True(read.SetAside);
+		Assert.Null(read.Saved!.Lists);
+		Assert.Equal(what == "a choice taken back" ? 0 : 1, read.Saved.Shares.Count);
+	}
+
+	/// <summary>1.25.1: the file and its copy are both damaged: the page says that both start empty, until the person has chosen again.</summary>
+	[Fact]
+	public async Task Both_damaged_the_page_says_that_the_lists_and_choices_start_empty()
+	{
+		var (sam, bob) = await Closed();
+		File.WriteAllText(FileOf(sam), "not json");
+		File.WriteAllText(FileOf(sam) + ".bak", "{");
+		var again = await Again(sam);
+		using var screen = new TestScreen();
+		var page = screen.On(() => again.Page());
+		Assert.Equal((true, FriendPresence.LostFileText, ""), (page.ShowsInboxStatus, page.InboxStatus, again.Status.FileProblem));
+		Assert.Contains("lists", page.InboxStatus, StringComparison.Ordinal);
+		Assert.Null(await again.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		Assert.Equal("", again.Status.FileNotice);
+		Assert.False(screen.On(() => page.ShowsInboxStatus));
+		screen.On(() => { page.Leave(); return true; });
+	}
+
 	/// <summary>The copy is of the last save, not of the one before: from that one a friend would see again what was taken from them.</summary>
 	[Fact]
 	public async Task The_copy_never_gives_back_what_was_taken_from_a_friend()

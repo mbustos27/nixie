@@ -19,6 +19,9 @@ public sealed partial class FriendPresence
 
 	public const string ListOffText = "Turn on Friends to use our list.";
 
+	/// <summary>Friends is on, and what the lists need isn't up yet (Nixie just started, or the file was only now free).</summary>
+	public const string ListNotYetText = "Friends is still starting, so nothing was changed. Try again in a moment.";
+
 	public OurListNow ListWith(InboxAddress friend) => IsOn && _sync is { } sync ? sync.OursWith(friend) : OurListNow.None;
 
 	/// <summary>How many friends ask for a list and wait for an answer.</summary>
@@ -80,9 +83,19 @@ public sealed partial class FriendPresence
 	/// <param name="change">Runs under the lock; null, or why nothing changed.</param>
 	private async Task<string?> ChangeAsync(InboxAddress friend, Func<FriendSync, string?> change)
 	{
-		if (!IsOn || _sync is not { } sync)
+		if (!IsOn)
 		{
-			return IsOn && FileProblem is { Length: > 0 } unread ? unread : ListOffText;
+			return ListOffText;
+		}
+
+		if (_sync is null)
+		{
+			await ApplyAsync().ConfigureAwait(false); // the file may be free again since it was last tried
+		}
+
+		if (_sync is not { } sync)
+		{
+			return !IsOn ? ListOffText : FileProblem is { Length: > 0 } unread ? unread : _inbox.Problem is { Length: > 0 } problemThere ? problemThere : ListNotYetText;
 		}
 
 		if (!_inbox.IsMutual(friend))

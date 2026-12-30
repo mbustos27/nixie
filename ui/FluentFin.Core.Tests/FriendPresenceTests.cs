@@ -244,27 +244,29 @@ public sealed class FriendPresenceTests : IDisposable
 	{
 		var (sam, bob) = await Sharing(ShareLevel.Online);
 		Assert.Null(await bob.Status.ShareAsync(sam.Me, ShareLevel.Online));
-		var page = sam.Page();
-		await Until(() => page.Friends.Single().Line == "Online");
+		using var screen = new TestScreen(); // 1.25.1: the page on a window thread of the test's own (two reloads ran at once, from two threads)
+		var page = screen.On(() => sam.Page());
+		await Until(() => screen.On(() => page.Friends.Single().Line == "Online"));
 
 		await sam.Status.SetEnabledAsync(false); // as someone had it before there was one switch
 		await Until(() => _w.Relay.GrantsOf(sam.Me) == 0);
 		await Until(() => bob.Status.Of(sam.Me) is { Known: true, Presence.State: PresenceState.Offline });
 		_w.Skew += TimeSpan.FromMinutes(2);
 		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
-		await Until(() => page.Friends.Single().Line == "You're friends"); // nobody's status shows
-		Assert.Equal((true, true, false, ShareLevel.Nothing), (page.FriendsOn, page.StatusIsOff, page.Friends.Single().CanShare, page.Friends.Single().Share)); // the page says status is off, and offers it
+		await Until(() => screen.On(() => page.Friends.Single().Line == "You're friends")); // nobody's status shows
+		Assert.Equal((true, true, false, ShareLevel.Nothing), screen.On(() => (page.FriendsOn, page.StatusIsOff, page.Friends.Single().CanShare, page.Friends.Single().Share))); // the page says status is off, and offers it
 		await Task.Delay(300);
 		var calls = _w.Relay.StatusCallsBy(sam.Me);
 		await Task.Delay(400);
 		Assert.Equal(calls, _w.Relay.StatusCallsBy(sam.Me));
 		Assert.Equal(InboxLiveState.Live, sam.Inbox.State);
 
-		await page.TurnOnStatusCommand.ExecuteAsync(null);
-		Assert.Equal((false, FriendsViewModel.SharedAgainText), (page.StatusIsOff, page.Notice)); // what was chosen before counts again, and that is said
-		await Until(() => _w.Relay.Lets(sam.Me, bob.Me) && page.Friends.Single().Share == ShareLevel.Online);
+		await screen.On(() => page.TurnOnStatusCommand.ExecuteAsync(null));
+		Assert.Equal((false, FriendsViewModel.SharedAgainText), screen.On(() => (page.StatusIsOff, page.Notice))); // what was chosen before counts again, and that is said
+		await Until(() => _w.Relay.Lets(sam.Me, bob.Me) && screen.On(() => page.Friends.Single().Share == ShareLevel.Online));
 		_w.Skew += FriendSync.RefusedWait + TimeSpan.FromMinutes(1); // Bob's Nixie was turned away meanwhile, and tries again after this long at most
-		await Until(() => page.Friends.Single().Line == "Online");
+		await Until(() => screen.On(() => page.Friends.Single().Line == "Online"));
+		Assert.Null(screen.Thrown);
 	}
 
 	[Fact]

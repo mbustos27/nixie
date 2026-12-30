@@ -216,7 +216,8 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
   `friend-status.json` in Nixie's data folder with what the relay holds, so it can be taken back after a restart. No key is in it.
 - **The file is never written over unread** (`FileStatusStore`). In use: friend status and the lists wait and it is tried again (2 seconds, up to a
   minute); nobody sees a status meanwhile. Damaged: it is moved aside and its copy (`.bak`, always of the last save, so nothing taken back returns)
-  is used; one damaged list costs that list alone. From a newer Nixie (`Format`): it stays, nothing is saved, and the page says to update.
+  is used; one damaged list is taken from the copy when that is of the very same save, else it costs that list alone. Both damaged: both start empty, and the page
+  says so until the person has chosen again (`FriendPresence.FileNotice`). From a newer Nixie (`Format`): it stays, nothing is saved, and the page says to update.
 - **Turned on again with choices from before,** every way to turn it on says that they count again (`FriendsSwitch.SaysWhenOn`), and the Details
   beside it say so before (`FriendsSwitch.Details`).
 - **What is said:** Online while Nixie is in front or something plays, Away after 5 minutes behind, and for "What I'm watching" the title that
@@ -236,7 +237,9 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
   nothing reads what they write, and this PC's own values run out by themselves in 15 minutes at most.
 - **A friend who doesn't let this PC in** (an older Nixie, Friend status off there, or 16 friends already): the write is turned away, the
   card says "Shared once Sam's Nixie allows it." ("Sam can see when you're online." only once it is in their box), and it is tried again after 20 seconds, 2 minutes, then every 10 minutes, and from the
-  fifth try once an hour, until their Nixie's status shows up here.
+  fifth try once an hour. Something of theirs arriving here ends the wait, and the waits start over: any copy of a shared list (it is written when it changed,
+  or when Friends came on again there), and of their status the first one since a write last got in. A 429's wait is never shortened. A step lets
+  friends in before it writes to them (1.25.1), so what they answer at once isn't turned away.
 - **A profile with an age limit never sends a title:** "What I'm watching" then says that something is watched, without the title, and
   the menu says so. A profile switch drops the title that was read for the profile before. The answer has three values: no limit, a
   limit, can't be told. It is asked when status comes on and for each title. The age-limit text shows only for a known limit; while it

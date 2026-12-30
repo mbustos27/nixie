@@ -803,7 +803,7 @@ from the offline run on the owner's library (`docs\reports\Made by Nixie on the 
     `b0c0d330`), and a clock before 2001 (`eb81adfb`).
 - **P1-4, titles, reason lines and badges** (t): `NixieTitles` (Next in, More like, More from, Spotlight; `Check`
   refuses "Your" and any word about the viewer), `ReasonLine`, `ReasonCount` and `ReasonFacts` (a reason may say what
-  the user did with a title, a title never), the end date absolute ("until Sun 29 Nov") so a saved Home page is never
+  the user did with a title, a title never), the end date absolute ("until Sun Nov 29") so a saved Home page is never
   wrong the next day; `AwardFacts` from Wikidata's award lists (won beats nominated, at most 2 badges a tile, a
   collection of an award shows none of itself), trending tiles included; the tiles in four themes (the words area from
   Windows' text size: 124, 154 and 184 px at 100, 125 and 150 %; badges on up to two lines; the count's parts on their

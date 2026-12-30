@@ -81,6 +81,7 @@ public sealed partial class FriendPresence : IAsyncDisposable
 	private StatusSaved? _loaded;
 	private bool _unread; // under _lock: the file is there and couldn't be read (in use, or a newer Nixie's): nothing is written until it can be
 	private bool _newer; // under _lock: it is a newer Nixie's, so trying again doesn't help
+	private bool _lost; // under _lock: the file and its copy were both damaged in this run, and the person hasn't chosen anything since
 	private long _triedAt; // under _lock: when it was last tried
 	private int _tries; // how often in a row, for the wait before the next
 	private int _trying; // 1: the next try is under way
@@ -227,6 +228,25 @@ public sealed partial class FriendPresence : IAsyncDisposable
 		}
 	}
 
+	/// <summary><see cref="FileProblem"/>; else that the choices and the lists were lost to a damaged file, until the person chooses again or Nixie closes.</summary>
+	public string FileNotice
+	{
+		get
+		{
+			if (FileProblem is { Length: > 0 } problem)
+			{
+				return problem;
+			}
+
+			lock (_lock)
+			{
+				return _lost ? LostFileText : "";
+			}
+		}
+	}
+
+	public const string LostFileText = "Nixie couldn't read what you share with friends and your lists: the file was damaged. Both start empty, and nobody sees your status until you choose again. The damaged file is kept in Nixie's data folder.";
+
 	public const string NewerFileText = "What you share with friends and your lists were saved by a newer Nixie, and this one can't read them. Nobody sees your status until you update Nixie.";
 
 	public const string BusyFileText = "Nixie can't read what you share with friends and your lists right now: another program has the file. Nobody sees your status until it can.";
@@ -268,6 +288,7 @@ public sealed partial class FriendPresence : IAsyncDisposable
 
 				if (Keep(force: true))
 				{
+					_lost = false; // chosen again
 					return null;
 				}
 
@@ -706,6 +727,7 @@ public sealed partial class FriendPresence : IAsyncDisposable
 			(_loaded, _unread, _newer, _triedAt) = (read.Saved, read.Busy || read.Newer, read.Newer, Environment.TickCount64);
 			if (read.SetAside)
 			{
+				_lost |= read.Saved is null;
 				_log?.LogWarning("[status] the file was damaged and was moved aside; {What}", read.Saved is null ? "it starts empty" : "the rest of it, or its copy, is used");
 			}
 
@@ -742,6 +764,13 @@ public sealed partial class FriendPresence : IAsyncDisposable
 		if (_unread && !_newer && _book is null && Environment.TickCount64 - _triedAt > 1000)
 		{
 			ReadAgain();
+			var shares = Shares();
+			if (!_unread)
+			{
+				_ = Task.Run(ApplyAsync); // read at last: status and the lists start now, not when the wait for the next try is over
+			}
+
+			return shares;
 		}
 
 		return Shares();

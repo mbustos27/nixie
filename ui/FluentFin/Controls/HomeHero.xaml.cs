@@ -31,6 +31,9 @@ public sealed partial class HomeHero : UserControl
 	[GeneratedDependencyProperty]
 	public partial IReadOnlyList<HeroSlide>? Slides { get; set; }
 
+	/// <summary>1.25.1: Play was pressed on this slide: Home keeps it where it is while its title is under way (<see cref="HomeViewModel.PlayedFromHero"/>).</summary>
+	public event Action<HeroSlide>? Played;
+
 	public HomeHero()
 	{
 		InitializeComponent();
@@ -106,7 +109,14 @@ public sealed partial class HomeHero : UserControl
 
 	partial void OnSlidesChanged(IReadOnlyList<HeroSlide>? newValue)
 	{
-		var previousKey = _index >= 0 && _index < _slides.Count ? _slides[_index].Dto.Id : null;
+		if (_index >= 0 && _index < _slides.Count && newValue is not null && HeroSlides.SameButPlaces(_slides, newValue))
+		{
+			_slides = newValue;
+			ShowPlay(_slides[_index]); // 1.25.1: only where a title was stopped changed: the slide stays as it is, and the keyboard
+			return;
+		}
+
+		var previousKey = _index >= 0 && _index < _slides.Count ? _slides[_index].Key : (Guid?)null; // 1.25.1: by its show: its next episode is the same slide
 		_slides = newValue ?? [];
 		Visibility = _slides.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 		BuildDots();
@@ -118,7 +128,7 @@ public sealed partial class HomeHero : UserControl
 		}
 
 		// keep the slide the viewer is on when a refresh still has it
-		var keep = previousKey is null ? -1 : _slides.ToList().FindIndex(s => s.Dto.Id == previousKey);
+		var keep = previousKey is null ? -1 : _slides.ToList().FindIndex(s => s.Key == previousKey);
 		Show(keep >= 0 ? keep : 0, animate: _index >= 0);
 		UpdateTimer();
 	}
@@ -233,9 +243,7 @@ public sealed partial class HomeHero : UserControl
 		MetaText.Visibility = string.IsNullOrEmpty(slide.Meta) ? Visibility.Collapsed : Visibility.Visible;
 		OverviewText.Text = slide.Overview;
 		OverviewText.Visibility = string.IsNullOrEmpty(slide.Overview) ? Visibility.Collapsed : Visibility.Visible;
-		// 1.2.0 (Nixie button review, I16): the item pages' words, "Resume at 12:34" or "Play"; named as a card's Play is
-		PlayText.Text = ItemLabels.PlayLabel(slide.Dto);
-		AutomationProperties.SetName(PlayButton, ItemLabels.PlayAction(slide.Dto) is { Length: > 4 } name ? name : $"Play {slide.Title}");
+		ShowPlay(slide);
 		AutomationProperties.SetName(MoreInfoButton, $"More info about {slide.Title}");
 
 		if (slide.LogoUri(baseUrl, 600) is { } logo)
@@ -256,6 +264,13 @@ public sealed partial class HomeHero : UserControl
 		{
 			Fade(Words, 0, 1, fade, null);
 		}
+	}
+
+	private void ShowPlay(HeroSlide slide)
+	{
+		// 1.2.0 (Nixie button review, I16): the item pages' words, "Resume at 12:34" or "Play"; named as a card's Play is
+		PlayText.Text = ItemLabels.PlayLabel(slide.Dto);
+		AutomationProperties.SetName(PlayButton, ItemLabels.PlayAction(slide.Dto) is { Length: > 4 } name ? name : $"Play {slide.Title}");
 	}
 
 	private static void Fade(UIElement target, double from, double to, TimeSpan duration, Action? done)
@@ -285,6 +300,7 @@ public sealed partial class HomeHero : UserControl
 	{
 		if (_index >= 0)
 		{
+			Played?.Invoke(_slides[_index]);
 			_ = App.Commands.PlayDto(_slides[_index].Dto);
 		}
 	}

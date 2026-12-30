@@ -64,6 +64,30 @@ public sealed class TurnOnFriendsTests : IDisposable
 		}
 	}
 
+	/// <summary>1.25.1: another window has the inbox: that was said in place of what starts to be shared again. Both are said.</summary>
+	[Fact]
+	public async Task What_counts_again_is_said_beside_the_inboxs_problem()
+	{
+		var (sam, _) = await _w.Friends();
+		Assert.Null(await sam.Status.ShareAsync(sam.Inbox.Recipients().Single(), ShareLevel.Online));
+		var settings = new FriendInboxAppTests.Memory();
+		var second = _w.Make("Sam", sam.Folder, settings);
+		var both = new FriendsSwitch(second.Inbox, second.Status);
+		var (session, flow, screen) = Open(second, both);
+		using (session)
+		using (flow)
+		using (screen)
+		{
+			await screen.TurnOnInboxCommand.ExecuteAsync(null);
+			Assert.Equal($"{Social.Inbox.FriendInbox.OtherWindowText} {FriendsSwitch.SharedAgainText}", screen.Notice);
+		}
+	}
+
+	/// <summary>1.25.1: a new key starts the lists and the choices over too (FriendPresence.Build), and its note says so.</summary>
+	[Fact]
+	public void The_note_by_Make_a_new_key_names_all_that_goes() =>
+		Assert.Contains("Your lists with friends and your choices of what each friend sees go too.", Social.Inbox.FriendInboxSettingsViewModel.NewKeyText, StringComparison.Ordinal);
+
 	/// <summary>The switch in Settings said nothing, and its details that nobody sees a status until it is chosen.</summary>
 	[Fact]
 	public async Task Settings_says_what_was_chosen_before_counts_again()

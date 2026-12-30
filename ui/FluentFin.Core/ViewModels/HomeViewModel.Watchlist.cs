@@ -168,7 +168,7 @@ public partial class HomeViewModel
 			await UpdateWatchlistRow();
 			if (_watchlistVersion != before)
 			{
-				await SaveShown(); // the saved page has the row too (Back, and the next Home over it, show it at once)
+				await SaveShown(byHand: true); // the saved page has the row too (Back, and the next Home over it, show it at once)
 			}
 		}
 		finally

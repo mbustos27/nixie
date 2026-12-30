@@ -461,11 +461,13 @@ elseif ($psCase -eq 'card') {
         $psUp = Ps-Focused
         $psP = Ps-Play $psBtn
         $psL = Ps-Leave $psP.At
-        $psOnPlay = Wait-Until { if ((Ps-Focused) -eq $psPlayHas) { $true } } -Seconds 6 -PollMs 250
+        # (1.25.1: the same title's button: "Play X" before, "Resume X" once it has been played for a while)
+        $psTitle = { param([string]$Said) $Said -replace "^'(?:Play|Resume) ", "'" }
+        $psOnPlay = Wait-Until { if ((& $psTitle (Ps-Focused)) -eq (& $psTitle $psPlayHas)) { $true } } -Seconds 6 -PollMs 250
         Start-Sleep -Milliseconds 1500
         $psNow = Ps-Focused
         S111-Check $psCase "a row's card used with the keyboard, Up to Play, Enter, Back from the player: the keyboard is on Play and stays" `
-            ($psCardHas -ne $psPlayHas -and $psUp -eq $psPlayHas -and [bool]$psP.Start -and $psL.Home -and [bool]$psOnPlay -and $psNow -eq $psPlayHas) `
+            ($psCardHas -ne $psPlayHas -and $psUp -eq $psPlayHas -and [bool]$psP.Start -and $psL.Home -and [bool]$psOnPlay -and (& $psTitle $psNow) -eq (& $psTitle $psPlayHas)) `
             ("Play is {0}; Down put the keyboard on {1}, Up on {2}; played {3}; after Back it is on {4}" -f $psPlayHas, $psCardHas, $psUp, [bool]$psP.Start, $psNow)
     }
 }

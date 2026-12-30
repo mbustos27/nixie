@@ -388,11 +388,11 @@ public sealed class UpdateTests : IDisposable
 
 		var until = new DateTimeOffset(2026, 11, 20, 14, 5, 0, TimeSpan.Zero);
 		var limited = UpdateCheckMessage.For(new UpdateCheckResult(UpdateCheckStatus.RateLimited, RetryAfter: until), "1.3.1", TimeZoneInfo.Utc, until.AddHours(-2));
-		Assert.Equal("Couldn't check: GitHub asked Nixie to wait until 14:05", limited.Text);
+		Assert.Equal("Couldn't check: GitHub asked Nixie to wait until 2:05 PM", limited.Text);
 		// Nixie 1.4.0 (bug hunt m7): a wait that is not today says which day
-		Assert.Equal("Couldn't check: GitHub asked Nixie to wait until tomorrow at 14:05",
+		Assert.Equal("Couldn't check: GitHub asked Nixie to wait until tomorrow at 2:05 PM",
 			UpdateCheckMessage.For(new UpdateCheckResult(UpdateCheckStatus.RateLimited, RetryAfter: until), "1.3.1", TimeZoneInfo.Utc, until.AddHours(-16)).Text);
-		Assert.Equal("Couldn't check: GitHub asked Nixie to wait until Fri Nov 27 at 14:05",
+		Assert.Equal("Couldn't check: GitHub asked Nixie to wait until Fri Nov 27 at 2:05 PM",
 			UpdateCheckMessage.For(new UpdateCheckResult(UpdateCheckStatus.RateLimited, RetryAfter: until.AddDays(7)), "1.3.1", TimeZoneInfo.Utc, until.AddHours(-2)).Text);
 		Assert.True(limited.CanRetry);
 		Assert.Equal("Couldn't check: no answer from GitHub", UpdateCheckMessage.For(new UpdateCheckResult(UpdateCheckStatus.Failed), "1.3.1").Text);

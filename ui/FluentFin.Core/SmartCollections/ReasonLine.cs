@@ -8,7 +8,7 @@ namespace FluentFin.Core.SmartCollections;
 
 /// <summary>
 /// Nixie 1.8 (P1-4): a Nixie tile's reason line: one or two facts, then the count, then the end date when it has one:
-/// "TMDb's “The Mummy Collection” · 4 films, 2 unwatched", "Director · 8 films, none watched · until Sun 30 Nov". It
+/// "TMDb's “The Mummy Collection” · 4 films, 2 unwatched", "Director · 8 films, none watched · until Sun Nov 30". It
 /// describes the titles, never the viewer (the report's "Labels that tied personal traits to a topic made participants
 /// uneasy"); the server is "this server", never "your" (rule 11). Kept in Home's saved page (System.Text.Json).
 /// </summary>
@@ -29,13 +29,13 @@ public sealed record ReasonLine
 	/// <summary>"TMDb keyword “heist”" (the facts alone: the Collection page's why line, under its own count).</summary>
 	public string FactsText => string.Join(Separator, Facts.Where(x => !string.IsNullOrWhiteSpace(x)));
 
-	/// <summary>"until Sun 30 Nov" ("" with no end): absolute, so a saved page shown a week later is never wrong.</summary>
+	/// <summary>"until Sun Nov 30" ("" with no end): absolute, so a saved page shown a week later is never wrong.</summary>
 	public string UntilText => Until is { } day ? $"until {UntilDay(day)}" : "";
 
 	/// <summary>The line as the tile shows it: the facts, the count, the end date, each once, joined by " · ".</summary>
 	public string Text => string.Join(Separator, new[] { FactsText, CountText }.Where(x => x.Length > 0));
 
-	/// <summary>"8 films, none watched · until Sun 29 Nov": the count and the end date (a narrow tile's own line, never cut off).</summary>
+	/// <summary>"8 films, none watched · until Sun Nov 29": the count and the end date (a narrow tile's own line, never cut off).</summary>
 	public string CountText => string.Join(Separator, new[] { Count.Text, UntilText }.Where(x => x.Length > 0));
 
 	/// <summary>The line as Narrator hears it: its parts joined by commas.</summary>
@@ -47,13 +47,8 @@ public sealed record ReasonLine
 	/// <summary>Two facts and the count.</summary>
 	public static ReasonLine Of(string fact, string second, ReasonCount count) => new() { Facts = [fact, second], Count = count };
 
-	/// <summary>"Sun 30 Nov" in en-GB, "Sun Nov 30" in en-US: the culture's day and month-day, the month short.</summary>
-	public static string UntilDay(DateOnly day)
-	{
-		var culture = CultureInfo.CurrentCulture;
-		var monthDay = culture.DateTimeFormat.MonthDayPattern.Replace("MMMM", "MMM", StringComparison.Ordinal);
-		return $"{day.ToString("ddd", culture)} {day.ToString(monthDay, culture)}";
-	}
+	/// <summary>"Sun Nov 30", month first on every PC, as the update lines write a day (it followed Windows' region: "Sun 30 Nov").</summary>
+	public static string UntilDay(DateOnly day) => day.ToString("ddd MMM d", CultureInfo.InvariantCulture);
 }
 
 /// <summary>How a <see cref="ReasonCount"/> is said.</summary>
@@ -326,7 +321,7 @@ public static class NixieTileWords
 
 	/// <summary>
 	/// The tile's count lines, each part on a line of its own: the count, how many are watched, the end date ("1,204
-	/// titles", "1,150 unwatched", "until Sun 29 Nov": a 168 px tile fits about 26 characters a line at 100 % text, 17 at
+	/// titles", "1,150 unwatched", "until Sun Nov 29": a 168 px tile fits about 26 characters a line at 100 % text, 17 at
 	/// 150 %, and no part may be the one cut off); the count alone before 1.8; "" on a server's. A saved filter's: "" (its
 	/// titles are counted when it opens; 1.7 said "0 titles" for every one).
 	/// </summary>

@@ -217,6 +217,15 @@ public sealed class RecentPlays : IDisposable
 		}
 	}
 
+	/// <summary>1.25.1: a play of this server and user the player showed is not reported yet: it still plays, or its stop is on its way.</summary>
+	public bool IsPlaying(string? serverUrl, Guid userId)
+	{
+		lock (_lock)
+		{
+			return _sessions.Values.Any(x => userId == x.UserId && MpvPlaybackService.SameServer(x.ServerUrl, serverUrl));
+		}
+	}
+
 	public void Dispose()
 	{
 		SignInState.Changed -= OnSignInChanged;
@@ -661,6 +670,10 @@ public sealed class RecentPlays : IDisposable
 
 		public Guid ItemId { get; } = itemId;
 
+		public string? ServerUrl { get; } = serverUrl;
+
+		public Guid UserId { get; } = userId;
+
 		public long Order { get; } = Interlocked.Increment(ref s_orders);
 
 		public long? PositionTicks { get; set; }
@@ -681,7 +694,7 @@ public sealed class RecentPlays : IDisposable
 		public Task<ResumeRules>? Rules { get; init; }
 
 		public RecentPlay Play(string? outcome, DateTimeOffset at) =>
-			new(ItemId, PlaySessionId, PositionTicks, RuntimeTicks, EndedReason, outcome, serverUrl, userId, at,
+			new(ItemId, PlaySessionId, PositionTicks, RuntimeTicks, EndedReason, outcome, ServerUrl, UserId, at,
 				Rules: Rules is { IsCompletedSuccessfully: true } rules ? rules.Result : null);
 	}
 }

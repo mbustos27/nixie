@@ -75,18 +75,18 @@ public sealed class NixieTileWords180Tests
 	{
 		var line = ReasonLine.Of("Director", ReasonCount.Titles(8, IndexKind.Movie, 8)) with { Until = new DateOnly(2026, 11, 29) };
 
-		Assert.Equal("Director · 8 films, none watched · until Sun 29 Nov", line.Text);
-		Assert.Equal("Director, 8 films, none watched, until Sun 29 Nov", line.Spoken);
+		Assert.Equal("Director · 8 films, none watched · until Sun Nov 29", line.Text);
+		Assert.Equal("Director, 8 films, none watched, until Sun Nov 29", line.Spoken);
 		Assert.Equal("Director", line.FactsText);
-		Assert.Equal("8 films, none watched · until Sun 29 Nov", line.CountText);
+		Assert.Equal("8 films, none watched · until Sun Nov 29", line.CountText);
 		Assert.Equal("Next: Heat (1995) · Michael Mann · 2 of 7 films watched",
 			ReasonLine.Of(ReasonFacts.Next("Heat", 1995), "Michael Mann", ReasonCount.Watched(2, 7, IndexKind.Movie)).Text);
 		return 0;
 	});
 
 	[Fact]
-	public void The_end_date_says_the_day_in_the_users_culture_and_never_goes_stale() =>
-		Assert.Equal("until Sun Nov 29", InCulture("en-US", () => (ReasonLine.Of("x", ReasonCount.Titles(1, null)) with { Until = new DateOnly(2026, 11, 29) }).UntilText));
+	public void The_end_date_says_the_month_first_in_any_region_and_never_goes_stale() =>
+		Assert.Equal("until Sun Nov 29", InCulture("fr-FR", () => (ReasonLine.Of("x", ReasonCount.Titles(1, null)) with { Until = new DateOnly(2026, 11, 29) }).UntilText));
 
 	[Fact]
 	public void An_empty_fact_leaves_no_double_separator() =>

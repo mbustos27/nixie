@@ -57,6 +57,7 @@ function Bk-Focus {
     $el = @([OffscreenUi]::Where($script:hwnd, $script:ui.Id, $cond)) | Where-Object { $_.Cached.ControlType -ne [System.Windows.Automation.ControlType]::Window } | Select-Object -First 1
     if (-not $el) { return $null }
     [pscustomobject]@{ Name = $el.Cached.Name; Class = $el.Cached.ClassName; Type = ($el.Cached.ControlType.ProgrammaticName -replace '^ControlType\.', '')
+        Top = $(try { [double]$el.Current.BoundingRectangle.Y } catch { $null }) # 1.25.1
         Pos = [int]$el.GetCurrentPropertyValue($bkIds::PositionInSetProperty); Size = [int]$el.GetCurrentPropertyValue($bkIds::SizeOfSetProperty); Element = $el }
 }
 # the first answer of $Read that isn't empty, looked at up to $Times times $Ms apart ($null when none)
@@ -176,12 +177,13 @@ function Bk-FocusCard([int]$Pos, [string[]]$Classes = @('BaseItemDtoCard', 'Edit
 # opens what has the keyboard (Enter), then an Editorial poster's "Full details" (its details open in place first, under its
 # row: the page as the user leaves it is the page with them open, $script:bkLeave)
 function Bk-OpenFocused([int]$Vk = 0x0D) {
-    $script:bkLeave = $null
+    $script:bkLeave = $null; $script:bkFull = $null
     Key $Vk
     $full = Wait-Until { Find-Ui -Name 'Full details' -Type 'Button' -Contains } -Seconds 2 -PollMs 150
     if ($full) {
         Start-Sleep -Milliseconds 600
         $script:bkLeave = @((Bk-V), (Bk-Px))
+        $script:bkFull = [string]$full.Current.Name # 1.25.1
         [void](Invoke-Element $full)
     }
 }
@@ -274,6 +276,12 @@ function Bk-Measure([string]$Page, $Left, [double]$V0, [scriptblock]$Extra, [dou
     # kept: within 3 % or 48 px (a nudge that brings the card's ring into view; a page's pictures can move the percent)
     $scrollKept = if ($V0 -lt 0 -and $v -lt 0) { $true } elseif ($V0 -lt 0 -or $v -lt 0) { $false } else { [Math]::Abs($v - $V0) -lt 3 -or ($Px0 -ge 0 -and $px -ge 0 -and [Math]::Abs($px - $Px0) -le 48) }
     $focusKept = [bool]($focus -and $focus.Name -eq $Left.Name)
+    # 1.25.1: Home gives the keyboard back to the control it was left from (Services\ReturnFocus.cs, as home-card-back asks): in Editorial
+    # that is the Full details of the poster's open details, not the poster
+    if ($Page -eq 'home' -and $script:bkFull) { $focusKept = [bool]($focus -and $focus.Name -eq $script:bkFull) }
+    # 1.25.1: a page that came back taller above the card (a line of Drive-in's board that came late) shows the same as it did when the
+    # card is at the same height on screen, whatever the offset
+    if (-not $scrollKept -and $focusKept -and $null -ne $Left.Top -and $null -ne $focus.Top) { $scrollKept = [Math]::Abs($focus.Top - $Left.Top) -le 48 }
     # 1.8.1: the app's own times beside the check's, for triage only. They never pass a cell: the app's number runs from Back's
     # handler to the card taking the keyboard, without the wait for the key nor a freeze before the window draws (the review)
     $app = Bk-AppSaid $logMark
@@ -284,7 +292,7 @@ function Bk-Measure([string]$Page, $Left, [double]$V0, [scriptblock]$Extra, [dou
         ok = ($fast -and -not $loading -and $scrollKept -and $focusKept)
         detail = ("{0}; loading state {1}; scroll {2:0.0} -> {3:0.0} % ({8} -> {9} px); focus: left {4}, back on {5}; {6} requests after Back{7}; the app: {10}" -f
             $(if ($ms -ne $null) { "back in $ms ms (limit $bkLimit)" } else { 'not back within 15 s' }), $(if ($loading) { 'SHOWN' } else { 'none' }), $V0, $v,
-            (Bk-Describe $Left), (Bk-Describe $focus), $asked.Count, $(if ($asked.Count) { " ($($asked.Paths -join ' '))" } else { '' }), $Px0, $px,
+            "$(Bk-Describe $Left) at $($Left.Top)", "$(Bk-Describe $focus) at $($focus.Top)", $asked.Count, $(if ($asked.Count) { " ($($asked.Paths -join ' '))" } else { '' }), $Px0, $px,
             $(if ($app) { $app.Said } else { 'no [perf] back line' })) }
     if ($Extra) { & $Extra $row $hit }
     Bk-Record $Page $row

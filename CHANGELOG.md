@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.25.1 - 2026-12-30
+
+Fixes for Friends and Home.
+
+- **Friends**
+  - A title a friend added to Our list while you had Friends off shows up within seconds of turning it on, not up to an
+    hour later.
+  - Lists come back sooner when their file is damaged or in use by another program, and the page says so when they can't
+    be read.
+  - When the age-limit check for suggestions gets no answer, Nixie asks again by itself.
+  - "Make a new key" says that your lists and what you share go too.
+- **Home**
+  - After you play a title from the top of Home and go back, Play still names that title, and Resume shows where you
+    stopped.
+  - A Home page that couldn't be refreshed no longer replaces a newer saved one.
+- **Show pages**
+  - Back to a show's page puts its episodes at the same height as before.
+- **Dates and times**
+  - Dates are month first, and update times are 12-hour.
+
+Not checked: two homes through the real friend server.
+
 ## 1.25.0 - 2026-12-30
 
 Friends, redone as one page, with a list you and a friend share.

@@ -43,10 +43,11 @@ public sealed class FileStatusStore(string path) : IStatusStore
 
 			if (file is { Saved: { } some })
 			{
-				// a list in it is damaged: the whole file is kept as it was, and goes on without that list
+				// a list in it is damaged: the whole file is kept as it was, and goes on with the copy's, or without that list
 				File.Copy(path, Aside(path));
-				Save(some);
-				return file;
+				var whole = Open(_copy) is { Saved: { } other, SetAside: false } && IsSameSave(some, path, other, _copy) ? other : some;
+				Save(whole);
+				return new StatusLoad(whole, SetAside: true);
 			}
 
 			var copy = Open(_copy);
@@ -78,6 +79,29 @@ public sealed class FileStatusStore(string path) : IStatusStore
 		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
 		{
 			return new StatusLoad(null, Busy: true);
+		}
+	}
+
+	/// <summary>
+	/// The copy is of the very save that is damaged: the same choices, and as many lists, lists left and questions, with every one that can still be
+	/// read the same. Only then may it stand in. A copy of another save could hold a list the person left since, or a choice they took back.
+	/// </summary>
+	private static bool IsSameSave(StatusSaved damaged, string file, StatusSaved copy, string copyFile)
+	{
+		return Text(damaged with { Lists = null, Left = null, Asked = null }) == Text(copy with { Lists = null, Left = null, Asked = null })
+			&& Counts(file).SequenceEqual(Counts(copyFile))
+			&& Has(copy.Lists, damaged.Lists) && Has(copy.Left, damaged.Left) && Has(copy.Asked, damaged.Asked);
+
+		static string Text<T>(T value) => JsonSerializer.Serialize(value);
+
+		static bool Has<T>(IReadOnlyList<T>? all, IReadOnlyList<T>? some) => (some ?? []).Select(Text).All((all ?? []).Select(Text).ToHashSet().Contains);
+
+		static List<int> Counts(string file)
+		{
+			using var json = JsonDocument.Parse(File.ReadAllText(file));
+			var root = json.RootElement;
+			return [.. new[] { nameof(StatusSaved.Lists), nameof(StatusSaved.Left), nameof(StatusSaved.Asked) }
+				.Select(name => !root.TryGetProperty(name, out var array) || array.ValueKind == JsonValueKind.Null ? 0 : array.ValueKind == JsonValueKind.Array ? array.GetArrayLength() : -1)];
 		}
 	}
 

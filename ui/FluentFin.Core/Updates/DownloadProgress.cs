@@ -102,7 +102,7 @@ public static class UpdateText
 	}
 
 	/// <summary>
-	/// "just now", "5 min ago", "3 h ago", "yesterday at 14:05", "Fri 27 Nov at 14:05": when the last check was, in the user's time
+	/// "just now", "5 min ago", "3 h ago", "yesterday at 2:05 PM", "Fri Nov 27 at 2:05 PM": when the last check was, in the user's time
 	/// zone. A time in the future (the clock went back) is "just now".
 	/// </summary>
 	public static string Ago(DateTimeOffset at, DateTimeOffset now, TimeZoneInfo zone)
@@ -125,7 +125,7 @@ public static class UpdateText
 			return $"{(int)age.TotalHours} h ago";
 		}
 
-		var time = local.ToString("HH:mm", CultureInfo.InvariantCulture);
+		var time = local.ToString("h:mm tt", CultureInfo.InvariantCulture);
 		return local.Date == today.AddDays(-1) ? $"yesterday at {time}" : $"{local.ToString("ddd MMM d", CultureInfo.InvariantCulture)} at {time}";
 	}
 }

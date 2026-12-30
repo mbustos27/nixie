@@ -70,7 +70,7 @@
             -->
             <lc:LoadStateView Margin="{x:Bind local:HomePage.StateMargin(ViewModel.State.HasProblem, ViewModel.State.HasMessage), Mode=OneWay}" State="{x:Bind ViewModel.State}" />
             <!--  Seaglass: the hero; absent until the rows have something with a backdrop to show, so the first paint is the rows' placeholders  -->
-            <lc:HomeHero Margin="0" Slides="{x:Bind ViewModel.Hero, Mode=OneWay}" />
+            <lc:HomeHero Margin="0" Played="{x:Bind ViewModel.PlayedFromHero}" Slides="{x:Bind ViewModel.Hero, Mode=OneWay}" />
             <StackPanel
                 x:Name="RowsPanel"
                 Margin="{x:Bind local:HomePage.RowsMargin(ViewModel.Hero), Mode=OneWay}"

@@ -38,7 +38,7 @@
                     HorizontalAlignment="Center"
                     Style="{ThemeResource BodyStrongTextBlockStyle}"
                     Text="Start time" />
-                <dw:Clock SelectedTime="{x:Bind ViewModel.StartTime, Mode=TwoWay}" TimeFormat="HH:mm" />
+                <dw:Clock SelectedTime="{x:Bind ViewModel.StartTime, Mode=TwoWay}" TimeFormat="h:mm tt" />
             </StackPanel>
 
             <StackPanel Grid.Column="1">
@@ -46,7 +46,7 @@
                     HorizontalAlignment="Center"
                     Style="{ThemeResource BodyStrongTextBlockStyle}"
                     Text="End time" />
-                <dw:Clock SelectedTime="{x:Bind ViewModel.EndTime, Mode=TwoWay}" TimeFormat="HH:mm" />
+                <dw:Clock SelectedTime="{x:Bind ViewModel.EndTime, Mode=TwoWay}" TimeFormat="h:mm tt" />
             </StackPanel>
         </Grid>
     </StackPanel>

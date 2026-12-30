@@ -46,7 +46,7 @@ public sealed partial class FriendInboxSettingsViewModel(FriendInbox inbox) : Ob
 	/// <summary>1.21.1: the key's file is damaged: the button that starts over shows, with what it costs.</summary>
 	public bool NeedsNewKey => inbox.NeedsNewKey;
 
-	public const string NewKeyText = "A new key makes a new link. Friends must add you again, and you must add them. The old file is kept in Nixie's data folder.";
+	public const string NewKeyText = "A new key makes a new link. Friends must add you again, and you must add them. Your lists with friends and your choices of what each friend sees go too. The old file is kept in Nixie's data folder.";
 
 	public string NewKeyNote => NewKeyText;
 

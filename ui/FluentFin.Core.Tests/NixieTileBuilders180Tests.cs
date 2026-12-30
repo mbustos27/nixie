@@ -156,8 +156,8 @@ public sealed class NixieTileBuilders180Tests : IDisposable
 	[Fact]
 	public void A_season_says_its_last_day()
 	{
-		Assert.Equal("Halloween and horror · 11 films, none watched · until Sat 31 Oct", One(new SeasonalBuilder(), "seasonal:halloween").ReasonText);
-		Assert.Equal("Christmas films and shows · 3 films, none watched · until Thu 31 Dec", One(new SeasonalBuilder(), "seasonal:christmas", December).ReasonText);
+		Assert.Equal("Halloween and horror · 11 films, none watched · until Sat Oct 31", One(new SeasonalBuilder(), "seasonal:halloween").ReasonText);
+		Assert.Equal("Christmas films and shows · 3 films, none watched · until Thu Dec 31", One(new SeasonalBuilder(), "seasonal:christmas", December).ReasonText);
 	}
 
 	[Fact]

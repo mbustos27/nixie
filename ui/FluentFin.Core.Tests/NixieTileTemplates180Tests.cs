@@ -51,7 +51,7 @@ public sealed class NixieTileTemplates180Tests : IDisposable
 		Assert.Equal("Marvel, collection, 6 films, 3 left", NixieTileWords.TileName("Marvel, collection, 6 films, 3 left", null));
 
 		var spotlight = Heists() with { Reason = ReasonLine.Of("Director", ReasonCount.Titles(8, IndexKind.Movie, 8)) with { Until = new DateOnly(2026, 11, 29) } };
-		Assert.Equal("8 films\nnone watched\nuntil Sun 29 Nov", NixieTileWords.TileCount(spotlight)); // each part on its own line, never cut off
+		Assert.Equal("8 films\nnone watched\nuntil Sun Nov 29", NixieTileWords.TileCount(spotlight)); // each part on its own line, never cut off
 
 		var older = Older();
 		Assert.Equal("", NixieTileWords.TileFacts("2 films", older));

@@ -336,7 +336,10 @@ internal sealed class ItemPagePlace
 			fromKeyboard = state == FocusState.Keyboard;
 		}
 
-		PagePlaces.Save(_key, new PagePlace(_scroller.VerticalOffset, item, path, fromKeyboard, selectedSeasonId, name));
+		PagePlaces.Save(_key, new PagePlace(_scroller.VerticalOffset, item, path, fromKeyboard, selectedSeasonId, name)
+		{
+			FocusedTop = item is { } shown ? TopOf(Find(_page, shown)) : TopOf(focused as Control),
+		});
 		// Nixie 1.7.5: left from an Editorial poster's details under its row (its Full details): Back opens them again
 		lock (DetailsLeftOpen)
 		{
@@ -351,8 +354,19 @@ internal sealed class ItemPagePlace
 		}
 	}
 
+	/// <summary>1.25.1: how long what took the focus back is held at the height it was left at: its bring-into-view, and lines that come late above it, move it.</summary>
+	private static readonly TimeSpan Hold = TimeSpan.FromSeconds(1);
+
+	/// <summary>1.25.1: how far down the page's view it is; null when it isn't drawn.</summary>
+	private double? TopOf(Control? control) =>
+		control is { IsLoaded: true, ActualHeight: > 0 } && _scroller is { IsLoaded: true, ActualHeight: > 0 }
+			? control.TransformToVisual(_scroller).TransformPoint(default).Y : null;
+
 	private void Restore(PagePlace place)
 	{
+		Control? held = null; // 1.25.1: what took the focus back, held where it was
+		DateTime heldUntil = default;
+		long heldFrom = 0;
 		var deadline = DateTime.UtcNow + Patience;
 		DateTime? loadedAt = null;
 		var scrolled = false;
@@ -375,6 +389,21 @@ internal sealed class ItemPagePlace
 			}
 
 			var now = DateTime.UtcNow;
+			if (held is not null)
+			{
+				// (the user's first key, click or turn of the wheel ends it)
+				if (now >= heldUntil || Services.ArrivalFocus.UserActedAt > heldFrom || TopOf(held) is not { } top)
+				{
+					_timer?.Stop();
+				}
+				else if (PagePlaces.OffsetToKeep(_scroller.VerticalOffset, top, place.FocusedTop!.Value, _scroller.ScrollableHeight) is { } back)
+				{
+					_scroller.ChangeView(null, back, null, disableAnimation: true);
+				}
+
+				return;
+			}
+
 			if (_loaded() && loadedAt is null)
 			{
 				loadedAt = now;
@@ -447,12 +476,17 @@ internal sealed class ItemPagePlace
 						break;
 					case FocusStep.Restore when Target(place) is Control control && control.Focus(RestoreAs(place.FocusFromKeyboard)):
 						focused = true;
+						if (place.FocusedTop is not null)
+						{
+							(held, heldUntil, heldFrom) = (control, now + Hold, Environment.TickCount64);
+						}
+
 						Services.NavigationService.PlacePutBack(_page, "place"); // 1.8.1 (rule 10): Back's time to its card or row
 						break;
 				}
 			}
 
-			if ((scrolled && focused) || now >= deadline)
+			if (held is null && ((scrolled && focused) || now >= deadline))
 			{
 				_timer?.Stop();
 			}

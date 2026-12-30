@@ -79,6 +79,7 @@ public sealed class OurListTests : IDisposable
 		await Until(() => bob.Status.ListWith(sam.Me).Titles.Count == 2);
 
 		await bob.Inbox.Hold(FriendInbox.Sleep, true);
+		await bob.Status.SetEnabledAsync(true); // changes nothing, and waits its turn: his last word is out. A title added before that goes with it
 		var (was, problem) = await sam.Status.RemoveFromListAsync(bob.Me, Heat);
 		Assert.Equal((null, "Heat"), (problem, was!.Title.Name));
 		Assert.Null(await bob.Status.Adds(sam.Me, Severance)); // Bob's PC has no line; his change is kept and goes out later

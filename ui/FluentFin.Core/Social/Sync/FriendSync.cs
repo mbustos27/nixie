@@ -60,7 +60,7 @@ public sealed partial class FriendSync
 	/// <summary>
 	/// 1.23: after this many tries in a row the box is asked only every <see cref="RefusedLater"/>: a friend on an older Nixie, one with friend
 	/// status off, or one whose 16 places are taken would otherwise be asked every ten minutes for as long as Nixie is open. It starts over
-	/// when their own status first arrives here, and when the person chooses for them again (<see cref="TryAgain"/>).
+	/// when something of theirs arrives here (<see cref="ShowedUp"/>), and when the person chooses for them again (<see cref="TryAgain"/>).
 	/// </summary>
 	internal const int RefusedTries = 5;
 
@@ -79,6 +79,29 @@ public sealed partial class FriendSync
 				_refusals.Remove(key);
 				_refused.Remove(key);
 			}
+		}
+	}
+
+	/// <summary>
+	/// 1.25.1, under <see cref="_lock"/>: something of <paramref name="from"/>'s arrived, so their Nixie is there and lets friends in: what their
+	/// box turned away is due now, not when its wait is over (an hour, for someone who had Friends off for a while), and the waits start over.
+	/// A list is written when it changed or when Friends came on again; a status every few minutes, so of those only the first counts until a
+	/// write got in: a box that goes on turning writes away isn't asked at every one. A box that asked for time (429) keeps it.
+	/// </summary>
+	private void ShowedUp(InboxAddress from, bool isStatus)
+	{
+		var waiting = _refused.Keys.Where(k => k.Box == from.BoxHash && _refusals.ContainsKey(k)).ToList();
+		if (waiting.Count == 0 || (isStatus && !_heard.Add(from.BoxHash)))
+		{
+			return;
+		}
+
+		foreach (var key in waiting)
+		{
+			_refusals[key] = 0; // still not let in, as far as a page can say
+			_refused.Remove(key);
+			var due = WaitOf(key) ?? _now();
+			_nextDue = _nextDue < due ? _nextDue : due;
 		}
 	}
 
@@ -118,6 +141,7 @@ public sealed partial class FriendSync
 	private readonly Dictionary<(string Box, string Tag), SentSlot> _sent;
 	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _refused = [];
 	private readonly Dictionary<(string Box, string Tag), int> _refusals = [];
+	private readonly HashSet<string> _heard = []; // by box: their status ended a wait since the last write that got in; the next one doesn't
 	// 1.23: a box that answered "slow down" (429), until when. Apart from _refused: nothing on this PC shortens what the relay asked for, not
 	// the person choosing again (TryAgain), not the friend's status arriving
 	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _slowed = [];
@@ -365,8 +389,13 @@ public sealed partial class FriendSync
 			// what is no longer shared is taken back before anyone's key is shut out: a friend who was removed is told "offline" first, as one
 			// set to Nothing is, and only then loses their way into this box
 			var run = new Run();
+			// 1.25.1: friends are let in before anything is written to them: what they get tells their Nixie that this one is there, and its
+			// answer, a second later, was turned away. With somebody to shut out it is after that: the box may be full
+			var wanted = contacts.Select(c => c.Address.BoxHash).ToHashSet();
+			var someoneGoes = _granted.Except(wanted).Any();
 			// with nobody to read from (friend status off and the rest being taken back, or no friends) the box isn't asked: nobody is let in
-			if (await WriteAsync(contacts, run, ct) && await GrantAsync(contacts, run, ct) && contacts.Count > 0)
+			if ((someoneGoes || await LetInAsync(wanted, run, ct)) && await WriteAsync(contacts, run, ct) && await ShutOutAsync(contacts, wanted, run, ct)
+				&& (!someoneGoes || await LetInAsync(wanted, run, ct)) && contacts.Count > 0)
 			{
 				await ReadAsync(contacts, run, ct);
 			}
@@ -437,6 +466,7 @@ public sealed partial class FriendSync
 					_refused.Clear();
 					_slowed.Clear();
 					_refusals.Clear();
+					_heard.Clear();
 					_histories.Clear();
 					_presences.Clear();
 					// a friend's question about "our list" stays: it isn't answered, and their Nixie writes it again only after days
@@ -477,9 +507,8 @@ public sealed partial class FriendSync
 		}
 	}
 
-	private async Task<bool> GrantAsync(IReadOnlyList<SyncContact> contacts, Run run, CancellationToken ct)
+	private async Task<bool> ShutOutAsync(IReadOnlyList<SyncContact> contacts, HashSet<string> wanted, Run run, CancellationToken ct)
 	{
-		var wanted = contacts.Select(c => c.Address.BoxHash).ToHashSet();
 		foreach (var box in _granted.Except(wanted).ToList())
 		{
 			var call = await _client.RevokeAsync(box, ct);
@@ -497,6 +526,12 @@ public sealed partial class FriendSync
 			}
 		}
 
+		Forget(contacts, run);
+		return true;
+	}
+
+	private async Task<bool> LetInAsync(HashSet<string> wanted, Run run, CancellationToken ct)
+	{
 		foreach (var box in wanted.Except(_granted).ToList())
 		{
 			var call = await _client.GrantAsync(box, ct);
@@ -514,7 +549,6 @@ public sealed partial class FriendSync
 			}
 		}
 
-		Forget(contacts, run);
 		return true;
 	}
 
@@ -710,6 +744,7 @@ public sealed partial class FriendSync
 					_refused.Remove(key);
 					_slowed.Remove(key);
 					_refusals.Remove(key);
+					_heard.Remove(key.BoxHash);
 					run.Written++;
 				}
 				else
@@ -818,14 +853,9 @@ public sealed partial class FriendSync
 		{
 			case ValueKind.Presence when value.Read<Presence>() is { } read && Presence.Clean(read) is { } presence:
 				_seen[seen] = value.At;
-				if (!_presences.ContainsKey(from.Id))
+				if (presence.State != PresenceState.Offline)
 				{
-					// their Nixie has friend status on, as of now: a write their box turned away is worth trying again
-					foreach (var key in _refusals.Keys.Where(k => k.Box == from.BoxHash).ToList())
-					{
-						_refusals.Remove(key);
-						_refused.Remove(key);
-					}
+					ShowedUp(from, isStatus: true);
 				}
 
 				var fresh = PresenceLasts - TimeSpan.FromMilliseconds((double)_now().ToUnixTimeMilliseconds() - value.At); // the relay can't keep somebody online
@@ -838,6 +868,7 @@ public sealed partial class FriendSync
 				return true;
 
 			case ValueKind.List when value.Read<ListCopy>() is { } copy:
+				ShowedUp(from, isStatus: false);
 				if (copy.Left)
 				{
 					var noLonger = _invitations.Remove((from.Id, value.Id));

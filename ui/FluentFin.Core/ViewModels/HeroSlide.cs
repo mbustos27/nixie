@@ -58,6 +58,14 @@ public static class HeroSlides
 {
 	public const int MaxSlides = 5;
 
+	/// <summary>
+	/// 1.25.1: the same slides in the same order, whatever place each title was stopped at. The heroes then change the words of Play alone: no
+	/// slide comes in again, and the keyboard stays where it is.
+	/// </summary>
+	public static bool SameButPlaces(IReadOnlyList<HeroSlide> shown, IReadOnlyList<HeroSlide> fresh) =>
+		shown.Count == fresh.Count && shown.Zip(fresh).All(x => x.First.Dto.Id == x.Second.Dto.Id && x.First.IsResume == x.Second.IsResume && x.First.BackdropTag == x.Second.BackdropTag
+			&& x.First.LogoTag == x.Second.LogoTag && x.First.Reason == x.Second.Reason); // 1.13 (D1): the top pick's reason
+
 	// 1.13 (D1)
 	/// <summary>
 	/// 1.13 (D1): the top pick of a row's titles: the first that is new to the user (<see cref="IsNew"/>) and has a backdrop to show (a slide

@@ -381,13 +381,13 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 	/// <summary>There is an inbox to turn on (Settings).</summary>
 	public bool InboxIsOff => inbox is { Enabled: false };
 
-	/// <summary>How the connection is, unless the file with what is shared can't be read: that is said first.</summary>
-	public string InboxStatus => FileProblem is { Length: > 0 } unread ? unread : inbox?.StatusText ?? "";
+	/// <summary>How the connection is, unless the file with what is shared can't be read, or was lost: that is said first.</summary>
+	public string InboxStatus => FileNotice is { Length: > 0 } notice ? notice : inbox?.StatusText ?? "";
 
-	private string FileProblem => presence is { IsOn: true } ? presence.FileProblem : "";
+	private string FileNotice => presence is { IsOn: true } ? presence.FileNotice : "";
 
 	/// <summary>Only while something is to be said: connected is how it should be, and the page is about people.</summary>
-	public bool ShowsInboxStatus => inbox is { Enabled: true } && (inbox.State != InboxLiveState.Live || FileProblem.Length > 0);
+	public bool ShowsInboxStatus => inbox is { Enabled: true } && (inbox.State != InboxLiveState.Live || FileNotice.Length > 0);
 
 	public string MyLink => inbox?.Book is { } book ? FriendLink.ToPageLink(FriendLink.Site, book.Me.Me) : "";
 
@@ -762,10 +762,77 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		return null;
 	}
 
+	/// <summary>
+	/// 1.25.1: how long after a check of the names that told nothing it is made again, while the page is open: twice as long each time,
+	/// <see cref="LongestNamesRetry"/> at most. It waited for the library to be read again, and with the library read already the titles stayed
+	/// hidden until the page was left and opened again.
+	/// </summary>
+	internal TimeSpan NamesRetry { get; init; } = TimeSpan.FromSeconds(30);
+
+	private static readonly TimeSpan LongestNamesRetry = TimeSpan.FromMinutes(10);
+
+	private CancellationTokenSource? _namesAgain; // the wait before they are asked again; null: none is on
+	private int _namesTries; // how often in a row nothing was told
+	private bool _namesHere; // the page is open
+
+	private void AskNamesLater(NameCheck check)
+	{
+		if (!_namesHere || check.NeedsSilo || _namesAgain is not null)
+		{
+			return; // with no session to ask, only another sign-in changes the answer, and that asks by itself
+		}
+
+		var wait = NamesRetry * Math.Pow(2, Math.Min(_namesTries++, 10));
+		var again = _namesAgain = new CancellationTokenSource();
+		_ = LaterAsync();
+
+		async Task LaterAsync()
+		{
+			try
+			{
+				await Task.Delay(wait < LongestNamesRetry ? wait : LongestNamesRetry, _time, again.Token).ConfigureAwait(false);
+			}
+			catch (OperationCanceledException)
+			{
+				return;
+			}
+
+			_screen.Run(() =>
+			{
+				if (_namesAgain == again)
+				{
+					_namesAgain = null;
+					AskNamesAgain();
+				}
+			});
+		}
+	}
+
+	/// <summary>What couldn't be told is asked once more; what is hidden stays hidden until the answer.</summary>
+	private void AskNamesAgain()
+	{
+		var suggestions = _check is { Open: false, Names: null };
+		if (suggestions)
+		{
+			_checked = [];
+		}
+
+		if (suggestions || _statusNoAnswer.Count > 0)
+		{
+			AskUnansweredAgain();
+			Reload();
+		}
+	}
+
+	private void ForgetNamesRetry()
+	{
+		_namesAgain?.Cancel();
+		(_namesAgain, _namesTries) = (null, 0);
+	}
+
 	private void AskUnansweredAgain()
 	{
-		_statusAsked.ExceptWith(_statusNoAnswer);
-		_statusNoAnswer.Clear();
+		_statusAsked.ExceptWith(_statusNoAnswer); // they count as hidden until the answer is in
 	}
 
 	/// <summary>One question for all of <paramref name="asked"/>; the page follows the answer.</summary>
@@ -791,9 +858,15 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 						{
 							AskUnansweredAgain(); // the library came in meanwhile
 						}
+						else
+						{
+							AskNamesLater(check);
+						}
 					}
 					else
 					{
+						_namesTries = 0;
+						_statusNoAnswer.ExceptWith(asked);
 						foreach (var title in asked)
 						{
 							_statusNames[title] = check.Open ? title.Name : check.Names?.GetValueOrDefault(title);
@@ -808,6 +881,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	private void ForgetStatusNames()
 	{
+		ForgetNamesRetry();
 		_statusLimits++;
 		_statusNames.Clear();
 		_statusAsked.Clear();
@@ -923,6 +997,15 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 				if (_checking == checking && !checking.IsCancellationRequested)
 				{
 					(_check, _answered) = (check, titles);
+					if (check.NoAnswer)
+					{
+						AskNamesLater(check);
+					}
+					else
+					{
+						_namesTries = 0;
+					}
+
 					Reload();
 				}
 			});
@@ -934,17 +1017,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		_lookedUp.Clear(); // the library is in: what wasn't known can be now
 		LookUp();
 		_reads++;
-		var suggestions = _check is { Open: false, Names: null };
-		if (suggestions)
-		{
-			_checked = [];
-		}
-
-		if (suggestions || _statusNoAnswer.Count > 0)
-		{
-			AskUnansweredAgain();
-			Reload();
-		}
+		AskNamesAgain();
 	});
 
 	private void OnLimitsChanged() => _screen.Run(() =>
@@ -981,6 +1054,8 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 
 	private void StopNames()
 	{
+		_namesHere = false;
+		ForgetNamesRetry();
 		_checking?.Cancel();
 		_checking = null;
 		if (names is not null)
@@ -1056,6 +1131,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			(_check, _checked, _answered) = (null, [], []);
 			names.ProfileChanged += OnProfileChanged;
 			names.TitlesRead += OnTitlesRead;
+			_namesHere = true;
 			names.LimitsChanged += OnLimitsChanged;
 		}
 

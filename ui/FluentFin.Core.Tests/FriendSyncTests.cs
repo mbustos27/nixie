@@ -538,6 +538,139 @@ public sealed class FriendSyncTests
 		Assert.Equal(PresenceState.Online, alex.Sync.PresenceOf(sam.Me).State);
 	}
 
+	/// <summary>A list called "Films" both are on, with one title.</summary>
+	private static async Task<string> OneList(World w, Device sam, Device alex)
+	{
+		await w.Settle();
+		var id = sam.Sync.CreateList("Films", [alex.Me]);
+		sam.Sync.WithLists(l => l[id].Add(Film(1), w.Now));
+		await w.Everyone();
+		Assert.True(alex.Sync.Accept(Assert.Single(alex.Sync.Invitations)));
+		await w.Everyone();
+		await w.Everyone();
+		return id;
+	}
+
+	/// <summary>
+	/// 1.25.1: with Friends off at one of the two, the other's new title is turned away and waits, up to an hour. It came only when that wait
+	/// was over, however long the first was back: somebody who shares only a list sends no status, and nothing else ended it.
+	/// </summary>
+	[Theory]
+	[InlineData(true, 1)] // turned away once: a wait of 20 seconds
+	[InlineData(true, 7)] // off for over an hour: a wait of an hour
+	[InlineData(false, 1)]
+	[InlineData(false, 7)]
+	public async Task A_title_added_while_the_friend_had_Friends_off_goes_out_as_soon_as_they_are_back(bool samIsOff, int turnedAway)
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.None);
+		var id = await OneList(w, sam, alex);
+		var (off, on) = samIsOff ? (sam, alex) : (alex, sam);
+
+		Assert.Equal(InboxFailure.None, await off.Sync.TurnOffAsync());
+		off.Enabled = false;
+		off.Restart(); // as the app does: another engine, from what was saved
+		on.Sync.WithLists(l => l[id].Add(Film(2), w.Now));
+		var refused = w.Relay.Refused;
+		for (var i = 0; i < turnedAway; i++)
+		{
+			w.Now = i == 0 ? w.Now : on.Sync.NextDue!.Value;
+			await on.Sync.TickAsync();
+		}
+
+		Assert.Equal(refused + turnedAway, w.Relay.Refused);
+		Assert.True(on.Sync.NextDue > w.Now);
+		Assert.Single(off.Sync.WithLists(l => l[id].Titles));
+
+		// back: from here on the clock stands still
+		off.Enabled = true;
+		await off.Sync.TickAsync(); // lets the friend in, and writes the list
+		await on.Sync.TickAsync(); // reads it
+		Assert.Equal(w.Now, on.Sync.NextDue); // the app is told that a step is due now
+		await on.Sync.TickAsync();
+		await off.Sync.TickAsync();
+		Assert.Equal(2, off.Sync.WithLists(l => l[id].Titles.Count));
+		Assert.Equal(refused + turnedAway, w.Relay.Refused);
+	}
+
+	[Fact]
+	public async Task A_friends_list_arriving_does_not_shorten_what_the_relay_asked_for()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.None);
+		var id = await OneList(w, sam, alex);
+		await sam.Sync.TurnOffAsync();
+		alex.Sync.WithLists(l => l[id].Add(Film(2), w.Now));
+		await alex.Sync.TickAsync(); // turned away
+		w.Now = alex.Sync.NextDue!.Value;
+		w.Relay.Busy = TimeSpan.FromHours(2);
+		await alex.Sync.TickAsync(); // and now asked for time
+		w.Relay.Busy = null;
+		var until = w.Now + TimeSpan.FromHours(2);
+		await sam.Sync.TickAsync();
+		await alex.Sync.TickAsync();
+		var calls = w.Relay.Log.Count(c => c == (alex.Me.BoxHash, "PUT slot"));
+		Assert.Equal(until, alex.Sync.NextDue);
+		await alex.Sync.TickAsync();
+		Assert.Equal(calls, w.Relay.Log.Count(c => c == (alex.Me.BoxHash, "PUT slot")));
+		w.Now = until;
+		await alex.Sync.TickAsync();
+		await sam.Sync.TickAsync();
+		Assert.Equal(2, sam.Sync.WithLists(l => l[id].Titles.Count));
+	}
+
+	/// <summary>A status comes every few minutes. From someone whose box goes on turning this PC away (full), only the first ends a wait.</summary>
+	[Fact]
+	public async Task A_friends_status_ends_a_wait_once_and_not_at_every_renewal()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence);
+		alex.Contacts = [new(sam.Me, Share: SyncShare.Presence)];
+		await w.Settle();
+		Assert.Equal(PresenceState.Online, sam.Sync.PresenceOf(alex.Me).State);
+
+		// Alex's Friends off and on again, Sam turned away meanwhile: Sam had Alex's status before, and is back with Alex at once all the same
+		await alex.Sync.TurnOffAsync();
+		w.Now += TimeSpan.FromMinutes(10);
+		var refused = w.Relay.Refused;
+		await sam.Sync.TickAsync();
+		Assert.Equal(refused + 1, w.Relay.Refused);
+		await alex.Sync.TickAsync();
+		await sam.Sync.TickAsync();
+		await sam.Sync.TickAsync();
+		await alex.Sync.TickAsync();
+		Assert.Equal((refused + 1, PresenceState.Online), (w.Relay.Refused, alex.Sync.PresenceOf(sam.Me).State));
+
+		// and a box that never lets Sam in again, whose owner's status goes on coming
+		w.Relay.Grants.Remove((alex.Me.BoxHash, sam.Me.BoxHash));
+		async Task Hours(int hours)
+		{
+			for (var minutes = 0; minutes < hours * 60; minutes += 2)
+			{
+				w.Now += TimeSpan.FromMinutes(2);
+				await alex.Sync.TickAsync();
+				await sam.Sync.TickAsync();
+			}
+		}
+
+		await Hours(2);
+		refused = w.Relay.Refused;
+		await Hours(4);
+		Assert.Equal(PresenceState.Online, sam.Sync.PresenceOf(alex.Me).State);
+		Assert.InRange(w.Relay.Refused - refused, 3, 4); // once an hour
+	}
+
+	/// <summary>What a friend gets tells their Nixie that this one is there: by then it lets them in, so an answer a moment later isn't turned away.</summary>
+	[Fact]
+	public async Task A_friend_is_let_in_before_anything_is_written_to_them()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence);
+		await alex.Sync.TickAsync();
+		await sam.Sync.TickAsync();
+		Assert.Equal(["PUT grant", "PUT slot", "GET slot"], w.Relay.Log.Where(c => c.Who == sam.Me.BoxHash).Select(c => c.What));
+	}
+
 	[Fact]
 	public async Task A_relay_that_is_down_backs_off_and_what_happened_meanwhile_goes_out_after()
 	{
@@ -659,6 +792,12 @@ public sealed class FriendSyncTests
 		public int Refused { get; private set; }
 		public bool Down { get; set; }
 
+		/// <summary>Every value is answered "slow down" (429), for this long.</summary>
+		public TimeSpan? Busy { get; set; }
+
+		/// <summary>Who asked what, in order.</summary>
+		public List<(string Who, string What)> Log { get; } = [];
+
 		public int From(InboxAddress writer) => Slots.Count(s => s.Key.Writer == writer.BoxHash && s.Value.Expires > now());
 
 		public void Put(string box, string writer, string tag, string body, int seconds) => Slots[(box, writer, tag)] = new(++_id, body, now().AddSeconds(seconds));
@@ -677,6 +816,14 @@ public sealed class FriendSyncTests
 			var sent = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(request.Content is { } content ? await content.ReadAsByteArrayAsync(ct) : []));
 			Assert.True(InboxKeys.Verify(key, Encoding.UTF8.GetBytes($"nixie-inbox-v1\nrelay.example\n{request.Method}\n{request.RequestUri.PathAndQuery}\n{request.Headers.GetValues("X-Ts").Single()}\n{sent}"), Base64Url.TryDecode(request.Headers.GetValues("X-Sig").Single())!));
 			var part = path.Split('/');
+			Log.Add((who, $"{request.Method.Method} {part[1]}"));
+			if (Busy is { } wait && (request.Method.Method, part[1]) == ("PUT", "slot"))
+			{
+				var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
+				busy.Headers.RetryAfter = new(wait);
+				return busy;
+			}
+
 			switch (request.Method.Method, part[1])
 			{
 				case ("PUT", "grant") when part[2] == who:

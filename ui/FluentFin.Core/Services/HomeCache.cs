@@ -76,6 +76,9 @@ public sealed record CachedHome(HomeSnapshot? Snapshot, bool IsFresh, int Change
 
 	/// <summary>Nixie 1.14.5: the rows that had failed on their own when a fresh page was saved (none from disk: that page is refreshed whole).</summary>
 	public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
+
+	/// <summary>Nixie 1.25.1: the load its rows were read by (0: from disk, or not known). A Home whose own rows are of an earlier one isn't saved over it.</summary>
+	public long Load { get; init; }
 }
 
 /// <summary>
@@ -121,6 +124,8 @@ public sealed class HomeCache : IDisposable
 		public HomeParts UnreadParts { get; init; } // 1.23.12
 
 		public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
+
+		public long Load { get; init; } // 1.25.1
 	}
 
 	// Nixie 1.14.5 (the review of wip/1145-minors, Minor 5): a row's reads that failed in a row (the page's key and the row's id), and
@@ -399,7 +404,7 @@ public sealed class HomeCache : IDisposable
 			changes = _changes;
 			if (_memory is { } memory && memory.Key == key)
 			{
-				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows, UnreadWhy = memory.UnreadWhy, UnreadParts = memory.UnreadParts };
+				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows, UnreadWhy = memory.UnreadWhy, UnreadParts = memory.UnreadParts, Load = memory.Load };
 			}
 		}
 
@@ -445,10 +450,10 @@ public sealed class HomeCache : IDisposable
 	/// on their own (a snapshot keeps none), kept beside it in memory: a visit while it is fresh shows them in their places and asks
 	/// only them again (<see cref="MayAskRowAgain"/>). The file keeps none: a page read from disk is refreshed whole.
 	/// Nixie 1.23.11 (M1): <paramref name="unreadWhy"/>, a part of the page got no answer and why (<see cref="CachedHome.UnreadWhy"/>), in memory only too;
-	/// 1.23.12: <paramref name="unreadParts"/>, which.
+	/// 1.23.12: <paramref name="unreadParts"/>, which. 1.25.1: <paramref name="load"/>, the load (<see cref="LoadBegins"/>) the rows were read by (<see cref="CachedHome.Load"/>).
 	/// </summary>
 	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, IReadOnlyList<HomeFailedRow>? failedRows = null, string? unreadWhy = null,
-		HomeParts unreadParts = HomeParts.None)
+		HomeParts unreadParts = HomeParts.None, long load = 0)
 	{
 		var key = Key(serverUrl, userId);
 		string? login;
@@ -459,7 +464,7 @@ public sealed class HomeCache : IDisposable
 				return;
 			}
 
-			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [], UnreadWhy = unreadWhy, UnreadParts = unreadParts };
+			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [], UnreadWhy = unreadWhy, UnreadParts = unreadParts, Load = load };
 			_logins.TryGetValue(key, out login);
 		}
 

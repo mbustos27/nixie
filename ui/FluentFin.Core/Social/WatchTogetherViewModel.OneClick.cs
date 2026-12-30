@@ -209,7 +209,8 @@ public sealed partial class WatchTogetherViewModel
 			var says = _both.SaysWhenOn;
 			await _both.SetAsync(true);
 			Refresh();
-			Notice = _inbox.Problem is { Length: > 0 } problem ? problem : _wanted is not null && InviteTo is null ? $"{NotAddedYetText} {says}".Trim() : says;
+			var first = _inbox.Problem is { Length: > 0 } problem ? problem : _wanted is not null && InviteTo is null ? NotAddedYetText : "";
+			Notice = $"{first} {(_inbox.NeedsNewKey ? "" : says)}".Trim(); // sharing never starts again unsaid; a new key would share nothing
 		}
 	}
 

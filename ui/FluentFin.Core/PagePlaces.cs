@@ -10,7 +10,14 @@ namespace FluentFin.Core;
 /// <param name="FocusedName">Nixie 1.4.0 (the UX review's DI-M5): the focused element's x:Name when it has one (the page's Play,
 /// "PlayButton"), found again by name first: a path does not survive a part the page presents after it loads (Drive-in's
 /// stage), so Back from the player left the focus nowhere.</param>
-public sealed record PagePlace(double VerticalOffset, Guid? FocusedItemId, IReadOnlyList<int>? FocusedPath, bool FocusFromKeyboard = false, Guid? SelectedSeasonId = null, string? FocusedName = null);
+public sealed record PagePlace(double VerticalOffset, Guid? FocusedItemId, IReadOnlyList<int>? FocusedPath, bool FocusFromKeyboard = false, Guid? SelectedSeasonId = null, string? FocusedName = null)
+{
+	/// <summary>
+	/// 1.25.1: how far down the page's view what had the focus was, in pixels; null when it wasn't drawn. The page can come back taller above it (a
+	/// line of a board that came late), and giving it the focus nudges the page: it comes back at this height, not at the same offset.
+	/// </summary>
+	public double? FocusedTop { get; init; }
+}
 
 /// <summary>
 /// 1.2.0 (1.1.3 UX audit, interaction item 5): the item pages give their place back when the user returns to them
@@ -74,6 +81,19 @@ public static class PagePlaces
 			}
 		}
 	}
+
+	/// <summary>
+	/// 1.25.1: the offset that puts what has the focus back at the height it was left at (<see cref="PagePlace.FocusedTop"/>); null when it is there
+	/// already, to a card's own lift (<see cref="Lift"/>), or the page goes no further.
+	/// </summary>
+	public static double? OffsetToKeep(double offset, double top, double leftAt, double scrollableHeight)
+	{
+		var wanted = Math.Clamp(offset + top - leftAt, 0, Math.Max(0, scrollableHeight));
+		return Math.Abs(wanted - offset) > Lift ? wanted : null;
+	}
+
+	/// <summary>How far a card's edge moves by itself as it takes the keyboard.</summary>
+	private const double Lift = 8;
 
 	/// <summary>
 	/// The offset to scroll back to once the page is tall enough: the saved one, or as far as the page goes when it is shorter now

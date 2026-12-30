@@ -189,7 +189,7 @@ public sealed class SpotlightBuilder(IReadOnlyDictionary<string, string>? picks 
 
 	/// <summary>
 	/// The Collection page's line under its summary: what the titles are and their order, and the end date when it is the week's:
-	/// "Films directed by Jean-Pierre Melville, the best rated not watched yet first, until Sun 29 Nov".
+	/// "Films directed by Jean-Pierre Melville, the best rated not watched yet first, until Sun Nov 29".
 	/// </summary>
 	public static string Why(SpotlightSubject subject, string name, DateOnly? until)
 	{
@@ -203,7 +203,7 @@ public sealed class SpotlightBuilder(IReadOnlyDictionary<string, string>? picks 
 	}
 
 	// the collection of a candidate (stream t's model): "Spotlight: Jean-Pierre Melville", "Director · 8 films, 6 unwatched · until
-	// Sun 29 Nov", its titles in the Spotlight's order (kept: InListOrder)
+	// Sun Nov 29", its titles in the Spotlight's order (kept: InListOrder)
 	private static SmartCollection Collection(BuildContext context, SpotlightCandidate candidate, SpotlightWeek? week)
 	{
 		IReadOnlyList<IndexEntry> titles = [.. candidate.Titles.Take(Most)];

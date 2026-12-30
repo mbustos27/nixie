@@ -145,7 +145,7 @@
                             Text="{x:Bind sc:NixieTileWords.TileFacts(Detail, Nixie), Mode=OneWay}"
                             TextTrimming="CharacterEllipsis"
                             TextWrapping="WrapWholeWords" />
-                        <!--  1.8: a Nixie tile's count, how many are watched and its end date, each on a line of its own ("1,204 titles", "1,150 unwatched", "until Sun 29 Nov")  -->
+                        <!--  1.8: a Nixie tile's count, how many are watched and its end date, each on a line of its own ("1,204 titles", "1,150 unwatched", "until Sun Nov 29")  -->
                         <TextBlock
                             x:Name="TileCount"
                             Foreground="{ThemeResource GlassTextSecondaryBrush}"

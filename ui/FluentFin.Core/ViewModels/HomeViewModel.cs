@@ -82,28 +82,112 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	[ObservableProperty]
 	public partial IReadOnlyList<HeroSlide> Hero { get; set; } = [];
 
+	/// <summary>
+	/// 1.25.1: the hero's Play was pressed for <paramref name="slide"/>: it stays the hero's slide, in its place, while the title is under way. The
+	/// hero leaves out what Continue watching holds, so Back from the player showed another title where Play had been. A Retry (R) or a new Home
+	/// picks as before, and a title watched to its end goes.
+	/// </summary>
+	public void PlayedFromHero(HeroSlide slide)
+	{
+		var at = Hero.ToList().FindIndex(x => x.Key == slide.Key);
+		var now = _time.GetUtcNow();
+		_heroPlayed = at < 0 ? null : new HeroPlayed(slide, at, now) { Until = now + HeroPlayed.Wait };
+	}
+
+	private HeroPlayed? _heroPlayed;
+
+	/// <summary>1.25.1: the slide the hero's Play was pressed on, and what is known of the play it began.</summary>
+	private sealed class HeroPlayed(HeroSlide slide, int at, DateTimeOffset pressed)
+	{
+		/// <summary>How long a play nothing is heard of (it failed to start, or was closed at once) keeps its slide, from the first Back to Home.</summary>
+		public static readonly TimeSpan Wait = TimeSpan.FromMinutes(1);
+
+		public HeroSlide Slide => slide;
+
+		public int At => at;
+
+		public DateTimeOffset Pressed => pressed;
+
+		public DateTimeOffset Until { get; set; }
+
+		/// <summary>Home was shown again since.</summary>
+		public bool IsBack { get; set; }
+
+		/// <summary>A play that ended since was reported, or Continue watching had the title since: once it has it no more, it is over.</summary>
+		public bool IsKnown { get; set; }
+	}
+
+	private List<RecentPlay> PlaysKnown() => recentPlays?.Recent(JellyfinClient.BaseUrl, JellyfinClient.UserId).ToList() ?? [];
+
+	/// <summary>
+	/// 1.25.1: both rows were read, all of it after the last play was reported (<paramref name="before"/>: the plays as the reads began): a played
+	/// title that no row has is over, and its slide goes. Not told sooner: one row can lose the title before the other has it, and Back shows
+	/// Home before the player is left, so these reads can answer before anything says that the play ended.
+	/// </summary>
+	private void LetPlayedSlideGo(List<RecentPlay> before)
+	{
+		if (_heroPlayed is not { } played || !before.All(x => x.Reported) || !before.SequenceEqual(PlaysKnown())
+			|| recentPlays?.IsPlaying(JellyfinClient.BaseUrl, JellyfinClient.UserId) == true)
+		{
+			return;
+		}
+
+		if ((played.IsKnown || before.Any(x => x.At >= played.Pressed)) && RecordOfPlayed(played.Slide) is null)
+		{
+			_heroPlayed = null;
+			RefreshHero();
+		}
+	}
+
+	// its record in Continue watching (a show: the episode under way there)
+	private BaseItemDto? RecordOfPlayed(HeroSlide slide) =>
+		ContinueItems.Select(x => x.Dto).FirstOrDefault(x => x.Id == slide.Key || x.SeriesId == slide.Key || x.Id == slide.Dto.Id);
+
+	private void KeepPlayedSlide(List<HeroSlide> slides)
+	{
+		if (_heroPlayed is not { } played)
+		{
+			return;
+		}
+
+		var record = RecordOfPlayed(played.Slide);
+		played.IsKnown |= record is not null;
+		if (record is null && _shown && _time.GetUtcNow() >= played.Until)
+		{
+			_heroPlayed = null; // nothing was heard of its play
+			return;
+		}
+
+		if (slides.Any(x => x.Key == played.Slide.Key))
+		{
+			return;
+		}
+
+		var now = record is not null ? HeroSlides.Make(record) ?? played.Slide : played.Slide;
+		slides.Insert(Math.Min(played.At, slides.Count), now with { Reason = played.Slide.Reason });
+		if (slides.Count > HeroSlides.MaxSlides)
+		{
+			slides.RemoveAt(slides.Count - 1);
+		}
+	}
+
 	private void RefreshHero()
 	{
 		var slides = HeroSlides.Pick(ContinueItems.Select(x => x.Dto), RecentItems.Where(r => !r.IsLoading).Select(r => (IReadOnlyList<BaseItemDto>)[.. r.Items.Select(i => i.Dto)]),
 			NextUpItems.Select(x => x.Dto), TopPick()); // 1.13 (D1): Home's top pick first, with its reason
-		if (!Hero.SequenceEqual(slides, HeroSlideComparer.Instance))
+		KeepPlayedSlide(slides); // 1.25.1
+		// 1.25.1: and where each stopped ("Resume at 12:34"): noted as shown, since a card's record changes in place
+		var places = slides.Select(x => x.Dto.UserData?.PlaybackPositionTicks ?? 0).ToList();
+		if (!HeroSlides.SameButPlaces(Hero, slides) || !places.SequenceEqual(_heroPlaces))
 		{
+			_heroPlaces = places;
 			Hero = slides;
 		}
 
 		PlaceSiloRowsAgain(); // Nixie 1.15.1: Watch tonight leaves the shows the hero, Up next and Continue watching hold
 	}
 
-	private sealed class HeroSlideComparer : IEqualityComparer<HeroSlide>
-	{
-		public static readonly HeroSlideComparer Instance = new();
-
-		public bool Equals(HeroSlide? a, HeroSlide? b) =>
-			a is not null && b is not null && a.Dto.Id == b.Dto.Id && a.IsResume == b.IsResume && a.BackdropTag == b.BackdropTag && a.LogoTag == b.LogoTag
-			&& a.Reason == b.Reason; // 1.13 (D1): the top pick's reason
-
-		public int GetHashCode(HeroSlide slide) => HashCode.Combine(slide.Dto.Id, slide.BackdropTag);
-	}
+	private List<long> _heroPlaces = [];
 
 	/// <summary>fluentfin-mpv: Home failed, is empty, or only partly loaded: said on the page, with Retry.</summary>
 	public LoadState State { get; } = new("Home");
@@ -200,6 +284,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 
 		_shown = true;
+		if (_heroPlayed is { IsBack: false } played)
+		{
+			(played.IsBack, played.Until) = (true, _time.GetUtcNow() + HeroPlayed.Wait); // 1.25.1
+		}
+
 		_disposable = [];
 		ListenToUserDataChanges();
 		ListenToPlays();
@@ -242,6 +331,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private async Task<LoadOutcome> LoadSections(bool behind = false, Func<bool>? newest = null)
 	{
 		var retry = !behind && _loads++ > 0;
+		if (retry)
+		{
+			_heroPlayed = null; // 1.25.1: asked for afresh
+		}
+
 		// fluentfin-mpv: the session this load is for, read once: the page is saved under it, and only if it is still the
 		// signed-in one when the answers are in (a load that ends after a sign-out and someone else's sign-in is nobody's)
 		var serverUrl = JellyfinClient.BaseUrl;
@@ -254,6 +348,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			if (!retry && !behind && cached.Snapshot is { } snapshot)
 			{
 				Show(snapshot);
+				_rowsLoad = cached.Load; // 1.25.1: its rows are the saved page's
 				SayRowsIn(); // play start (124): the saved rows are Home's first
 			}
 
@@ -271,6 +366,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 					IsNextUpLoading |= NextUpItems.Count == 0;
 				}
 
+				var plays = PlaysKnown(); // 1.25.1
 				var continueLoaded = UpdateContinueItems(newest);
 				var nextUpLoaded = UpdateNextUpItems(newest);
 				var librariesRead = UpdateRecentItems(newest); // 1.23.11 (m4): false when the libraries couldn't be read
@@ -291,6 +387,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 					// why, while this load's answers are the ones known (only a stop's read failed: in its words)
 					_unreadWhy = !failed ? null : ownFailed ? LoadMessages.CheckServer() : _unreadWhy ?? LoadMessages.CheckServer();
 					_unreadParts = unread;
+					if (!failed)
+					{
+						_rowsLoad = Math.Max(_rowsLoad, load); // 1.25.1: its rows are this load's (or a stop's reads', begun later)
+						_takenOut.Clear();
+						LetPlayedSlideGo(plays);
+					}
 				}
 
 				if (keeps && failed)
@@ -311,12 +413,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				unreachable = !_continueReads.Read && !_nextUpReads.Read && !continueLoaded.Result && !nextUpLoaded.Result && AnswerTrace.Current is { SawNoAnswer: true, Withheld: null, SawAnswerRead: false };
 
 				// 1.23.12 (the review's H-2): behind Back this Home's rows can be older than a later Home's saved page. One it couldn't read again
-				// is not saved over that page while it is fresh (the next visit showed the older row again)
-				var olderRows = behind && failed && cached.IsFresh;
+				// is not saved over that page (the next visit showed the older row again); 1.25.1 (N-1): nor once that page is over five minutes old
+				var olderRows = failed && (await homeCache.Get(serverUrl, userId)).Load > _rowsLoad;
 				if (keeps && !olderRows && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
 					WatchlistSaved(); // 1.12 (B6)
-					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy, _unreadParts); // 1.14.5 (BH-1123-m1); 1.23.11 (M1)
+					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy, _unreadParts, _rowsLoad); // 1.14.5 (BH-1123-m1); 1.23.11 (M1)
 				}
 			}
 			else
@@ -1091,6 +1193,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 
 		ApplyUserData(item, userData);
+		if (_heroPlayed is not null)
+		{
+			RefreshHero(); // 1.25.1: its slide says where it stopped
+		}
+
 		return false;
 	}
 
@@ -1179,8 +1286,22 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			HomeReads.StartAfterNow(JellyfinClient);
 			var serverUrl = JellyfinClient.BaseUrl ?? "";
 			var userId = JellyfinClient.UserId;
+			if (_heroPlayed is { } played && play.At >= played.Pressed)
+			{
+				played.IsKnown = true; // 1.25.1
+			}
+
+			var plays = PlaysKnown(); // 1.25.1
+			var load = homeCache.LoadBegins(); // 1.25.1 (N-1)
+			var takenOut = _takenOut.ToList();
 			await Task.WhenAll(UpdateContinueItems(), UpdateNextUpItems());
 			var rows = Unread(_continueReads.Read, _nextUpReads.Read); // 1.23.12 (H-3): by each row's newest read
+			if (rows == HomeParts.None)
+			{
+				LetPlayedSlideGo(plays);
+				_takenOut.ExceptWith(takenOut);
+			}
+
 			if (rows != HomeParts.None)
 			{
 				// 1.23.11 (the release review, H4): a read after the stop failed, so the rows still show what was there before it. Saved as
@@ -1206,7 +1327,14 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				}
 			}
 
-			await SaveShown();
+			// 1.25.1 (N-1): both rows are of now: this Home is no older one any more, unless its libraries are still unread (then a later Home's page
+			// takes the two rows alone)
+			if (rows == HomeParts.None && _unreadParts == HomeParts.None)
+			{
+				_rowsLoad = Math.Max(_rowsLoad, load);
+			}
+
+			await SaveShown(byHand: true, rowsRead: rows == HomeParts.None);
 		}
 		catch (Exception)
 		{
@@ -1260,6 +1388,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		var removal = new ContinueRemoval(item, item.Dto, index, position, JellyfinClient.UserId, JellyfinClient.BaseUrl ?? "");
 		_continueChanges++; // an answer asked for before this still has the item
 		_plays.Remove(id); // sg-cw: a play just ended does not bring it back
+		_takenOut.Add(id);
+		if (_heroPlayed is { } played && (played.Slide.Key == id || played.Slide.Key == dto.SeriesId))
+		{
+			_heroPlayed = null; // 1.25.1: taken out by hand: the hero picks as before
+		}
+
 		ContinueItems.Remove(item);
 		_continueAnswer = [.. _continueAnswer.Where(x => x.Id != id)];
 		ShowNextUp();
@@ -1327,6 +1461,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		if (!ok)
 		{
 			_ownResumePoints.Remove(id);
+			_takenOut.Add(id);
 			ContinueItems.Remove(removal.Item);
 			_continueAnswer = [.. _continueAnswer.Where(x => x.Id != id)];
 			ShowNextUp();
@@ -1371,6 +1506,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 	private void PutBack(ContinueRemoval removal)
 	{
+		_takenOut.Remove(removal.Dto.Id ?? Guid.Empty);
 		_continueChanges++;
 		if (!ContinueItems.Contains(removal.Item))
 		{
@@ -1390,9 +1526,27 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ShowNextUp();
 	}
 
+	// 1.25.1 (N-1): the load this Home's rows were read by (HomeCache.LoadBegins); a saved page read by a later one is a later Home's
+	private long _rowsLoad;
+
+	// 1.25.1 (N-1): what was taken out of Continue watching (a title) or of both rows (a show) here since the rows were read
+	private readonly HashSet<Guid> _takenOut = [];
+
+	private HomeSnapshot WithoutTakenOut(HomeSnapshot page)
+	{
+		bool Stays(BaseItemDto x) => x.SeriesId is not { } series || !_takenOut.Contains(series);
+		return page with
+		{
+			ContinueItems = [.. page.ContinueItems.Where(x => Stays(x) && !(x.Id is { } id && _takenOut.Contains(id)))],
+			NextUpItems = [.. page.NextUpItems.Where(Stays)],
+		};
+	}
+
 	// what the page shows now is the saved page (Back to Home shows it at once; without this the removed card came back
 	// until the refresh)
-	private async Task SaveShown()
+	/// <param name="byHand">1.25.1: something was changed here (a removal, a hide, an Undo, a play): a page this Home may not be saved over is asked again by the next visit.</param>
+	/// <param name="rowsRead">1.25.1: Continue watching and Up next were just read here (a stop's reads): such a page takes both.</param>
+	private async Task SaveShown(bool byHand = false, bool rowsRead = false)
 	{
 		var serverUrl = JellyfinClient.BaseUrl;
 		var userId = JellyfinClient.UserId;
@@ -1403,8 +1557,31 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			var cached = await homeCache.Get(serverUrl, userId);
 			if (JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 			{
+				// 1.25.1 (N-1): the saved page is a later Home's, and this one couldn't read its rows since: it stays as it is, without what was
+				// taken out here (the card would come back with the next visit)
+				if (cached.Load > _rowsLoad)
+				{
+					if (byHand)
+					{
+						if (rowsRead && cached.Snapshot is { } page)
+						{
+							var parts = cached.UnreadParts & HomeParts.Libraries;
+							await homeCache.Save(serverUrl, userId, page with { ContinueItems = shown.ContinueItems, NextUpItems = shown.NextUpItems }, cached.ChangesSeen, cached.FailedRows,
+								parts == HomeParts.None ? null : cached.UnreadWhy, parts, cached.Load);
+						}
+						else if (_takenOut.Count > 0 && cached.Snapshot is { } later)
+						{
+							await homeCache.Save(serverUrl, userId, WithoutTakenOut(later), cached.ChangesSeen, cached.FailedRows, cached.UnreadWhy, cached.UnreadParts, cached.Load);
+						}
+
+						homeCache.MarkStale();
+					}
+
+					return;
+				}
+
 				WatchlistSaved(); // 1.12 (B6)
-				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy, _unreadParts); // 1.14.5 (BH-1123-m1); 1.23.11 (M1): as the last load left it
+				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy, _unreadParts, _rowsLoad); // 1.14.5 (BH-1123-m1); 1.23.11 (M1): as the last load left it
 			}
 		}
 	}

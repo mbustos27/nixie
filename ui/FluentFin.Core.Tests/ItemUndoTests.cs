@@ -161,16 +161,56 @@ public sealed class ItemUndoTests
 	{
 		var vm = new SeasonViewModel(_client.Object);
 		await vm.OnNavigatedTo(_season);
-		var (_, offers) = await Mark(_season, true);
-		await Task.Delay(200);
+		var answers = new Answers();
+		var offers = await answers.All(async () => (await Mark(_season, true)).Offers);
 		_client.Invocations.Clear();
 
-		await Assert.Single(offers).Undo();
-		await Task.Delay(300);
+		await answers.All(Assert.Single(offers).Undo);
 
 		// the season fetched again by the Undo itself (the server's state of it) and once by the page; its list once
 		Assert.True(_client.Invocations.Count(i => i.Method.Name == nameof(IJellyfinClient.GetItem)) <= 2);
 		Assert.Equal(1, _client.Invocations.Count(i => i.Method.Name == nameof(IJellyfinClient.GetItems)));
 		await vm.OnNavigatedFrom();
+	}
+
+	/// <summary>A page answers a mark in an "async void", which nothing can wait for but the context it began on: this one counts them.</summary>
+	private sealed class Answers : SynchronizationContext
+	{
+		private int _began;
+		private int _running;
+
+		public override void OperationStarted()
+		{
+			Interlocked.Increment(ref _began);
+			Interlocked.Increment(ref _running);
+		}
+
+		public override void OperationCompleted() => Interlocked.Decrement(ref _running);
+
+		public override SynchronizationContext CreateCopy() => this;
+
+		// the work after each await stays on this context, so a mark told later is counted too
+		public override void Post(SendOrPostCallback d, object? state) => ThreadPool.QueueUserWorkItem(_ =>
+		{
+			SetSynchronizationContext(this);
+			try { d(state); }
+			finally { SetSynchronizationContext(null); }
+		});
+
+		/// <summary>Runs <paramref name="what"/>, and waits until every page has answered what it told.</summary>
+		public async Task<T> All<T>(Func<Task<T>> what)
+		{
+			_began = 0;
+			var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+			Post(async _ =>
+			{
+				try { done.SetResult(await what()); }
+				catch (Exception ex) { done.SetException(ex); }
+			}, null);
+			var result = await done.Task.WaitAsync(TimeSpan.FromSeconds(30));
+			Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _running) == 0, TimeSpan.FromSeconds(30)));
+			Assert.True(_began > 1, "no page answered"); // the first is the one above
+			return result;
+		}
 	}
 }

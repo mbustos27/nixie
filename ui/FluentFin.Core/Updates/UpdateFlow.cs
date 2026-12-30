@@ -369,14 +369,14 @@ public sealed record UpdateCheckMessage(string Text, bool IsError, bool CanRetry
 	};
 
 	/// <summary>
-	/// Nixie 1.4.0 (bug hunt m7: "wait until 09:00" did not say which day): the time alone today, "tomorrow at" the time, else
+	/// Nixie 1.4.0 (bug hunt m7: "wait until 9:00 AM" did not say which day): the time alone today, "tomorrow at" the time, else
 	/// the day and date at the time, in the user's time zone.
 	/// </summary>
 	public static string When(DateTimeOffset until, DateTimeOffset now, TimeZoneInfo zone)
 	{
 		var at = TimeZoneInfo.ConvertTime(until, zone);
 		var today = TimeZoneInfo.ConvertTime(now, zone).Date;
-		var time = at.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+		var time = at.ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
 		return at.Date == today ? time
 			: at.Date == today.AddDays(1) ? $"tomorrow at {time}"
 			: $"{at.ToString("ddd MMM d", System.Globalization.CultureInfo.InvariantCulture)} at {time}";

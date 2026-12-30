@@ -342,6 +342,55 @@ public sealed class SuggestionNamesTests : IDisposable
 		screen.On(again.Leave);
 	}
 
+	/// <summary>
+	/// 1.25.1: with the library read already, nothing asked again after a check that told nothing: the titles stayed hidden until the page was left
+	/// and opened again. It is asked again after a while, longer each time; hidden meanwhile, and not once the page is left.
+	/// </summary>
+	[Fact]
+	public async Task A_check_that_told_nothing_is_made_again_while_the_page_is_open()
+	{
+		var names = await Names();
+		Got("", Fine);
+		using var world = new StatusWorld();
+		var (sam, bob) = await world.Friends();
+		Assert.Null(await sam.Status.Adds(bob.Me, Fine));
+		_answers = false;
+		using var screen = new TestScreen();
+		var page = screen.On(() =>
+		{
+			var made = new FriendsViewModel(_store, inbox: sam.Inbox, names: names, presence: sam.Status) { NamesRetry = TimeSpan.FromMilliseconds(100) };
+			made.Load();
+			return made;
+		});
+		await Until(() => screen.On(() => page.SomeHidden && page.Lists.Single().SomeHidden));
+		var asked = Volatile.Read(ref _asked);
+		await Until(() => Volatile.Read(ref _asked) >= asked + 2); // by itself
+		Assert.True(screen.On(() => page.Suggestions.Single().IsHidden && page.Lists.Single() is { SomeHidden: true, Shown.Count: 0 }));
+
+		_answers = true;
+		await Until(() => screen.On(() => page.Suggestions is [{ IsHidden: false }] && page.Lists.Single().Shown.Count == 1));
+		Assert.False(screen.On(() => page.SomeHidden || page.Lists.Single().SomeHidden));
+		await Task.Delay(200);
+		asked = Volatile.Read(ref _asked);
+		await Task.Delay(700);
+		Assert.Equal(asked, Volatile.Read(ref _asked)); // answered: not asked any more
+		screen.On(() => { page.Leave(); return true; });
+
+		_answers = false;
+		var left = screen.On(() =>
+		{
+			var made = new FriendsViewModel(_store, names: names) { NamesRetry = TimeSpan.FromMilliseconds(100) };
+			made.Load();
+			return made;
+		});
+		await Until(() => screen.On(() => left.SomeHidden));
+		screen.On(() => { left.Leave(); return true; });
+		asked = Volatile.Read(ref _asked);
+		await Task.Delay(700);
+		Assert.InRange(Volatile.Read(ref _asked) - asked, 0, 1); // one may have been on its way
+		Assert.Null(screen.Thrown);
+	}
+
 	/// <summary>A check that got no answer was kept as "may not be named" for the whole visit. It hides the titles, and is made again once the library is read.</summary>
 	[Fact]
 	public async Task A_lists_titles_that_couldnt_be_checked_are_hidden_and_asked_for_again_once_the_library_is_read()

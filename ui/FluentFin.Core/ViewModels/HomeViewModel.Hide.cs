@@ -120,7 +120,7 @@ public partial class HomeViewModel : IHomeHideRow
 	/// make them the new profile's Home.
 	/// </summary>
 	private Task SaveShownAs(string server, Guid user) =>
-		(JellyfinClient.BaseUrl ?? "") == server && JellyfinClient.UserId == user ? SaveShown() : Task.CompletedTask;
+		(JellyfinClient.BaseUrl ?? "") == server && JellyfinClient.UserId == user ? SaveShown(byHand: true) : Task.CompletedTask;
 
 	/// <summary>
 	/// The review's Minor 3: a hide or removal that failed says so; when the notice is another one's, still waiting on its Undo (hide A, hide
@@ -154,6 +154,9 @@ public partial class HomeViewModel : IHomeHideRow
 	private void TakeOut(ShowHide hide)
 	{
 		bool Of(BaseItemDto? x) => x?.SeriesId == hide.Series;
+
+		_takenOut.Add(hide.Series); // 1.25.1 (N-1)
+		_heroPlayed = _heroPlayed is { } played && played.Slide.Key == hide.Series ? null : _heroPlayed;
 
 		foreach (var play in _plays.Keys.Where(x => Of(RecordOf(x))).ToList())
 		{
@@ -197,6 +200,7 @@ public partial class HomeViewModel : IHomeHideRow
 	// the show's cards and records back where each was (in order, so each lands at its place); one that's back already stays where it is
 	private void PutBack(ShowHide hide)
 	{
+		_takenOut.Remove(hide.Series);
 		_continueChanges++;
 		_nextUpChanges++;
 		foreach (var (index, item) in hide.ContinueCards)

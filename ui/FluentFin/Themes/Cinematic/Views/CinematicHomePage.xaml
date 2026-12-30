@@ -71,7 +71,7 @@
             <StackPanel>
                 <!--  the first screen is dusk in every theme (the art, the island over it, Up next on its foot); below it, the theme  -->
                 <Grid x:Name="FirstScreen" RequestedTheme="Dark">
-                    <cc:CinematicHero x:Name="Hero" Slides="{x:Bind ViewModel.Hero, Mode=OneWay}" />
+                    <cc:CinematicHero x:Name="Hero" Played="{x:Bind ViewModel.PlayedFromHero}" Slides="{x:Bind ViewModel.Hero, Mode=OneWay}" />
 
                     <StackPanel
                         x:Name="UpNextBlock"

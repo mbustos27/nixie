@@ -45,6 +45,17 @@ public sealed class PagePlacesTests
 		Assert.Null(PagePlaces.ForReturn(first, true));
 	}
 
+	/// <summary>1.25.1: Drive-in's show page came back 70 px off: its board was a line taller, and the focus nudged the page.</summary>
+	[Theory]
+	[InlineData(505, 548, 548, null)]   // where it was
+	[InlineData(434, 600, 548, 486.0)]  // 52 px taller above it: down by as much
+	[InlineData(505, 528, 548, 485.0)]  // nudged by the focus: back
+	[InlineData(434, 553, 548, null)]   // a card's own lift
+	[InlineData(0, 100, 300, null)]     // it can't go above the top
+	[InlineData(990, 700, 500, 1000.0)] // nor past the end
+	public void WhatHasTheFocus_ComesBackAtTheHeightItWasLeftAt(double offset, double top, double leftAt, double? expected) =>
+		Assert.Equal(expected, PagePlaces.OffsetToKeep(offset, top, leftAt, scrollableHeight: 1000));
+
 	[Theory]
 	[InlineData(0, 0, false, 0.0)]          // the top: nothing to wait for
 	[InlineData(800, 2000, false, 800.0)]   // tall enough already
