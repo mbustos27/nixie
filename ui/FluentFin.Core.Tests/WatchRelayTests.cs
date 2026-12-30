@@ -247,7 +247,7 @@ public sealed class WatchRelayTests
 		Assert.Equal(1, room.Opened); // and doesn't open it again
 	}
 
-	private static (WatchTogetherSession Host, WatchTogetherSession Guest, FakeInternet Net) Party(NatMode nat, WatchRelay? hostRelay, WatchRelay? guestRelay, TimeSpan standBy)
+	internal static (WatchTogetherSession Host, WatchTogetherSession Guest, FakeInternet Net) Party(NatMode nat, WatchRelay? hostRelay, WatchRelay? guestRelay, TimeSpan standBy)
 	{
 		var net = new FakeInternet();
 		net.Stun("198.51.100.1");
@@ -266,7 +266,7 @@ public sealed class WatchRelayTests
 	}
 
 	/// <param name="oneClick">1.23: the invite is one made with the friend's name. Only such an invite says its maker comes to the room (the review's Minor 8).</param>
-	private static async Task ExchangeAsync(WatchTogetherSession host, WatchTogetherSession guest, bool oneClick = true)
+	internal static async Task ExchangeAsync(WatchTogetherSession host, WatchTogetherSession guest, bool oneClick = true)
 	{
 		Assert.Null(await host.HostPunchAsync("Sam", with: oneClick ? "Alex" : null));
 		Assert.Null(await guest.JoinAsync(host.InviteCode!, "Alex", knownHost: oneClick ? "Sam" : null));
@@ -353,6 +353,9 @@ public sealed class WatchRelayTests
 		public int Opened { get; private set; }
 		public ConcurrentQueue<string> Seen { get; } = [];
 
+		/// <summary>What is sent now reaches nobody.</summary>
+		public bool Loses { get; set; }
+
 		public int Live
 		{
 			get
@@ -407,6 +410,11 @@ public sealed class WatchRelayTests
 			lock (_lock)
 			{
 				Seen.Enqueue(text);
+				if (Loses)
+				{
+					return;
+				}
+
 				_sides.Values.FirstOrDefault(s => s != from)?.Give(text);
 			}
 		}

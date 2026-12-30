@@ -205,6 +205,36 @@ public sealed class UndoNotices
 		}
 	}
 
+	// ---- Nixie 1.23.12 (Watch together): the party's bar, in a row of its own under the pages
+
+	private Func<bool>? _dockFocus;
+
+	/// <summary>How tall the bar docked under the pages is (0: none).</summary>
+	public double Dock { get; private set; }
+
+	/// <summary>
+	/// The watch party's bar is drawn under the pages, <paramref name="height"/> tall (0: it went). A page is that much shorter, so its own notice
+	/// stands right as it is; a notice placed from the window's edge uses <see cref="WindowBottomOf"/>. <paramref name="focus"/> puts the keyboard
+	/// on it: where D-pad Down goes when no notice takes it (<see cref="Enter"/>).
+	/// </summary>
+	public void SetDock(double height, Func<bool>? focus)
+	{
+		bool moved;
+		lock (_lock)
+		{
+			moved = Math.Abs(Dock - height) > 0.5;
+			(Dock, _dockFocus) = (moved ? height : Dock, focus);
+		}
+
+		if (moved)
+		{
+			Changed?.Invoke();
+		}
+	}
+
+	/// <summary><see cref="BottomOf"/> for a notice placed from the window's bottom edge: above the docked bar too.</summary>
+	public double WindowBottomOf(object owner) => BottomOf(owner) + Dock;
+
 	/// <summary>
 	/// Undo of the newest notice that has one (Ctrl+Z, X); true when there was one. Its owner closes it (it goes from the stack), so a second
 	/// press is the next one's.
@@ -230,7 +260,7 @@ public sealed class UndoNotices
 		lock (_lock)
 		{
 			// 1.14.1 (BH-1141-m1): the newest one drawn (one that isn't has no Undo button to go to)
-			focus = _shown.LastOrDefault(x => (x.Undo is not null || x.Reachable) && x.Drawn)?.Focus;
+			focus = _shown.LastOrDefault(x => (x.Undo is not null || x.Reachable) && x.Drawn)?.Focus ?? _dockFocus;
 		}
 
 		if (focus is null)

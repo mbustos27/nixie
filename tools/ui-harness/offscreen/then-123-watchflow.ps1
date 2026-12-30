@@ -144,6 +144,11 @@ Check "watch123 [$wfTag]: Invite: 'Waiting for Sam to join', with Leave and noth
 Start-Sleep -Milliseconds 400
 Shot 'watch-waiting'
 $wfDid = Wf-Sam 'join'
+# 1.23.12: the screen closed itself once the invite went out, and the party's bar has the rest; the screen opened again says how it travels
+$wfIn = Wf-Has 'Waiting for Sam to start something.' 40
+Shot 'watch-bar'
+Check "watch123 [$wfTag]: the bar on the page says Sam is in" $wfIn ''
+Wf-Screen
 Check "watch123 [$wfTag]: Sam pressed Join: 'Watching with Sam.' with nothing pasted or pressed here" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40)) "Sam's join: $wfDid; Sam's state: $(Wf-SamState)"
 Check "watch123 [$wfTag]: one line says how it travels, with no address or port" (Wf-Has "Connected through Nixie's relay. It can't read or change what is sent." 5) ''
 Start-Sleep -Milliseconds 400
@@ -205,6 +210,7 @@ Open-Nav 'Friends'
 [void](Wf-Press 'Invite Sam to watch together' 10)
 [void](Wf-Has 'Waiting for Sam to join' 15)
 $wfDid = Wf-Sam 'join'
+[void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen
 Check "watch123 [$wfTag]: a second party with Sam" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40)) "Sam's join: $wfDid"
 Wf-Close
 $script:page = 'friends'
@@ -265,6 +271,7 @@ if ($env:NIXIE_WATCH_DIRECT -eq '1') {
     [void](Wf-Press 'Invite Sam to watch together' 10)
     Check "watch123 [$wfTag] direct: Invite: 'Waiting for Sam to join' (the address lookup first)" (Wf-Has 'Waiting for Sam to join' 30) "Sam's Direct link: $wfOn"
     $wfDid = Wf-Sam 'join'
+    [void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen
     Check "watch123 [$wfTag] direct: Sam pressed Join: 'Watching with Sam.', directly between the two" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40) -and (Wf-Has 'Connected directly between your two PCs.' 5)) "Sam's join: $wfDid; Sam's state: $(Wf-SamState)"
     Check "watch123 [$wfTag] direct: and Sam's side is connected, not through the relay" ([bool](Wait-Until { (Wf-SamState) -like 'True|True|False|*' } -Seconds 10 -PollMs 300)) "Sam's state: $(Wf-SamState)"
     Start-Sleep -Milliseconds 400
@@ -276,6 +283,7 @@ if ($env:NIXIE_WATCH_DIRECT -eq '1') {
     [void](Wf-Press 'Invite Sam to watch together' 10)
     [void](Wf-Has 'Waiting for Sam to join' 30)
     $wfDid = Wf-Sam 'join'
+    [void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen
     Check "watch123 [$wfTag] direct: Sam's Direct link is off: this Nixie follows into the room, with nothing pressed here" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40) -and (Wf-Has "Connected through Nixie's relay. It can't read or change what is sent." 5)) "Sam's join: $wfDid; Sam's Direct link: $wfOff; Sam's state: $(Wf-SamState)"
     Start-Sleep -Milliseconds 400
     Shot 'watch-direct-then-room'

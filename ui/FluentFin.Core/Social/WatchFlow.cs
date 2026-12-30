@@ -838,9 +838,10 @@ public sealed class WatchFlow : IDisposable
 		{
 			// the lookup may still run (Join was quick), or be a new one (the user changed with the card up): waited for, not long
 			var found = await lookup.Task.WaitAsync(TitleWait).ConfigureAwait(false);
-			if (found is not null && Who() == lookup.As && IsIn(shown)) // not after Leave, or for a party that ended while the server answered
+			if (found is not null)
 			{
-				await titles.OpenAsync(found).ConfigureAwait(false);
+				// not after Leave, for a party that ended while the server answered, or over the player when the host's title is being started here
+				await titles.OpenAsync(found, () => Who() == lookup.As && IsIn(shown) && !(_session.Place is not null && _session.Follows)).ConfigureAwait(false);
 			}
 		}
 		catch (TimeoutException)

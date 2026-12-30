@@ -37,6 +37,11 @@ public static class PartyText
 
 	public static string WaitingInRoom(string who) => $"{Waiting(who)} {RoomNeeds}";
 
+	/// <summary>After 1.23.11: what a friend's older Nixie can't do, on the host's side and on the friend's.</summary>
+	public static string OlderFriend(string who) => $"{who}'s Nixie is older: {who} has to open the title there, and only you can pause and move the video.";
+
+	public static string OlderHost(string who) => $"{who}'s Nixie is older: only {who} can pause and move the video.";
+
 	public static string NotNow(string who) => $"{who} can't join right now.";
 
 	public static string TookBack(string who) => $"{who} took the invite back.";
@@ -67,4 +72,8 @@ public static class PartyText
 		RelayText.Lost or "The watch party ended: your friend's connection closed." or "The watch party ended: the host's connection closed." => Gone(with),
 		_ => why,
 	};
+
+	/// <summary>A friend with no name is "your friend" inside a line and "Your friend" at its start.</summary>
+	public static string Sentence(string text) => text.Length > 0 && (text.StartsWith("your friend", StringComparison.Ordinal) || text.StartsWith("the host", StringComparison.Ordinal))
+		? char.ToUpperInvariant(text[0]) + text[1..] : text;
 }

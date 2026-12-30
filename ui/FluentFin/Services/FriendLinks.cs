@@ -217,6 +217,9 @@ internal static class FriendLinks
 	}
 
 	/// <summary>The user whose pages the window shows; null on the sign-in screen and while signing out or switching.</summary>
+	/// <summary>Nixie 1.23.12: somebody is signed in and the pages are up. The window's thread only.</summary>
+	internal static bool SignedInNow => SignedIn() is not null;
+
 	private static string? SignedIn() =>
 		App.GetService<ITitleBarViewModel>() is TitleBarViewModel { IsSigningOut: false, User: { } user } title
 		&& App.GetKeyedService<INavigationService>(NavigationRegions.InitialSetup).Frame?.Content is Views.ShellPage

@@ -12,7 +12,7 @@ namespace FluentFin.Core.Services;
 /// where the Jellyfin one throws it for a 401 or 403, and <see cref="IndexBusyException"/> from a busy page (429, 503). The reads, the
 /// paging and the caps are <see cref="SiloIndexReads"/>'.
 /// </summary>
-public sealed partial class SiloClient : ISiloCardPictures
+public sealed partial class SiloClient : ISiloCardPictures, ISiloTitleCheck
 {
 	// ---- S3's seams: the session and the item mapper are S2's catalog session (BeginCatalog); tests give their own ----
 

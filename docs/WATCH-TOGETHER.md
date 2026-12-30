@@ -118,6 +118,82 @@ fake full-cone, port-restricted and symmetric routers (loopback and a made-up in
 the whole flow through `WatchTogetherSession`, the Settings card, "Test my connection" for each result, and an opt-in live check of the two default
 servers (`NIXIE_LIVE_STUN=1`).
 
+# Both sides (after 1.23.11)
+
+What the first real use showed: two people connected in seconds, and then nothing visible happened on the PC that joined. The party's line was only
+in the dialog and in the player, and when the host played, the friend had to find the same title and press play. From this version:
+
+- **Pressing play is enough.** Whoever starts a film or an episode first, while nothing plays, leads the party, whoever sent the invite. The other
+  side's Nixie looks the title up in its own library, under that profile's own limits, and starts it at the leader's position. The next episode
+  follows. Joining was the consent.
+- **Nothing is replaced without asking.** Somebody who is watching something else gets one button, "Watch it too". Somebody who leaves the title is not
+  pulled back: the button is there, also for the next title, until the leader stops.
+- **A title that isn't here** (not in the library, or not shown to this profile: which of the two is not said) is said without its name. The party goes on.
+  A library that isn't read yet, or a server that doesn't answer, is asked again every 10 seconds.
+- **Either side pauses, plays, seeks and skips an intro,** and the line says who did. The server's remote control counts as that side's own.
+- **A side that loads or runs out of stream holds the other,** 15 seconds at most, whichever of the two leads, and not again for the same load. The own play
+  of the one who waits ends the wait. After that the line says "Sam is still loading.", and once Sam's side has loaded the two are brought together.
+- **A video paused only for a wait plays on** when the other side stops, leaves or stays away longer than that; a pause somebody pressed stays. The speed is
+  the person's own again as soon as nobody is followed.
+- **A start can be called off** until the player opens: by Leave, the party's end, another title or another profile. Closing the player while the title still
+  opens is leaving the title.
+- **Both started something at once** and one of them backs out: the other's lead stands (it takes the next number, so the one who backed out hears it).
+- **A dropped connection** is said ("Reconnecting to Sam.") and comes back by itself in the relay's room, for 45 seconds. A direct link has no second way
+  in: it is said too, and a link that stays silent for 45 seconds ends the party.
+
+## How it works
+
+`WatchTogetherSession` (`WatchTogether.Both.cs`) has the party, `WatchParty` has the titles and the line every page shows (`IWatchParty`), and the app
+gives it a player to start titles in (`IWatchStarter`).
+
+- **One side leads.** Its player is the clock: its `state` goes out as before, and the other follows with `WatchSync`. A lead has a number, `e`, that
+  rises with each one. Both starting something at once make the same number: the host's stands, and the other side is asked. A leader who leaves the player says so
+  with a `state` with no title; then nobody leads, and what the other side still has open is not taken for something they started.
+- **The side that follows asks.** Its own pause, play or seek takes effect there at once and goes to the leader as a `do`, again each second until a
+  `state` says it is done (`k`), 8 seconds at most. The leader's player does it. So the party is in one place, and what the party did to a player is never
+  read as something a person did: `IWatchPlayer.Moved` is raised for the person's own presses only.
+- **The same title** (`WatchTitleRef.IsSame`): a film by one shared id; an episode by one id of its own, or by its show's ids with the season and
+  the number. Many episodes of a Silo server have no id of their own; before this, a party never knew two of them were the same. A film and an episode never
+  match, whatever their numbers.
+- **A look that can't be made** is made again every 10 seconds, and the bar says so. Through Silo's Jellyfin address the profile's age limit can't be read,
+  so with no session of Silo's own beside the sign-in nothing is looked for, and the bar says to sign in to Silo too (`TitleLookup.NeedsSilo`); once they have, the
+  title starts. The log names the step that gave no answer and the kind of error, never a title.
+- **All times are the host's clock,** whoever leads: only the guest measures the other's clock, so a guest that leads converts its own.
+
+## On the wire
+
+Three things more, each sealed or encrypted as every other message of the link is, and each ignored by Nixie 1.19 to 1.23.11:
+
+- `state` has, beside its five fields: `v` (2), `e` (the lead), `k` (the last `do` that is done), `ref` (the title as an invite's `t`, or `?` for one that
+  has no shared id) and `h` (1: the leader's player loads; 2: it waits for the other side). With `h`, `paused` is true, so an older Nixie stands still too.
+- `me`: `v`, `e`, `w` (`none`, `load`, `on`, `miss`, `ask`: where this side is with the leader's title) and `d` (how far from the leader, in ms). From both sides,
+  at each change and every 5 seconds.
+- `do`: `n` (a rising number), `e`, `at`, and `paused`, `pos` or both.
+
+Numbers are range-checked before anything is made of them (a counter is at most a billion, a drift ten minutes), a `ref` is read as a stranger's text, and a
+`do` for another lead or with an old number does nothing. The relay sees a few more small frames and nothing more in them; its limits (4 KB, 10 a second)
+are far off, and it needed no change.
+
+## With an older Nixie
+
+It connects and does what it did: the host leads and controls. A friend whose Nixie sends no `v` within 6 seconds counts as older, and the line says what
+that means. An older host sends ids with no word on film or episode, so only an IMDb id is looked for; with none, the line asks for the same title to be opened.
+
+## Not covered
+
+- **"Player controls: mpv"** (Settings): the party gets no player then, as in 1.23, so this side neither leads nor follows. Nothing is
+  started for the party there; the bar says why.
+- **A Silo server signed in to at its Jellyfin address only**: the profile's age limit can't be read there, so Nixie looks no title up and names none. The bar says that
+  "Sign in to Silo too" in Settings is needed; the same title opened by hand goes together with the friend's.
+- **A wait** is for the other side's loading only; a leader who pauses during one has pressed play first (the video stood still already).
+- **A direct link that dies** isn't moved to the relay's room.
+
+## The log
+
+At Information, in every log, "[watch party]": the role, how it connected and after how long, what the other side's Nixie speaks, who started something, whether the
+title was found or why not, whether it was started, each correction with its size, who paused, played or jumped, each wait and drop with its length, and why it
+ended. No name, title, id or address is in any of them.
+
 # One-click invites (1.23)
 
 For two people who have added each other with the friend inbox on. Nothing is copied, pasted or typed, and no address or port is shown.

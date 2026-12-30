@@ -154,7 +154,34 @@ public sealed record WatchInvite(string Host, int Port, byte[] Secret, DateTimeO
 }
 
 /// <summary>What one side tells the other: where the player is (position, paused, speed, title id) and the pings that measure the clock. Nothing else.</summary>
-public sealed record LinkState(long PositionTicks, bool Paused, double Speed, string? TitleId, long AtTicks);
+public sealed record LinkState(long PositionTicks, bool Paused, double Speed, string? TitleId, long AtTicks)
+{
+	// after 1.23.11 (docs/WATCH-TOGETHER.md, "Both sides"): left out when unset, and ignored by an older Nixie, which follows the five fields above
+
+	/// <summary>What the sender speaks (<see cref="LinkWords.Version"/>); 0: an older Nixie, which says nothing of it.</summary>
+	public int Version { get; init; }
+
+	/// <summary>Which lead this is: it rises each time somebody starts something while nothing plays. All times of a state are in the host's clock, whoever leads.</summary>
+	public long Epoch { get; init; }
+
+	/// <summary>The title as <see cref="WatchTitleRef"/>'s text: an episode by its show's ids too, which is all some servers have for it.</summary>
+	public string? Title { get; init; }
+
+	/// <summary>Something plays that no other server could know by an id.</summary>
+	public bool Unnamed { get; init; }
+
+	/// <summary>Why it stands still when nobody paused it.</summary>
+	public LinkHold Hold { get; init; }
+
+	/// <summary>The last <see cref="LinkDo"/> the leader has done.</summary>
+	public long Ack { get; init; }
+
+	/// <summary>The leader has left the player: nothing plays, and either side may start the next title.</summary>
+	public bool IsStop => TitleId is null && Title is null && !Unnamed && Hold == LinkHold.None;
+}
+
+/// <summary>Why a leader's video stands still when nobody paused it: its own player loads, or it waits for the other side's.</summary>
+public enum LinkHold { None, Loading, Waiting }
 
 /// <summary>
 /// The line protocol of the direct link: one JSON object per line, at most <see cref="MaxLine"/> bytes. Pure: no sockets here. Everything read
@@ -199,7 +226,28 @@ public static class LinkWire
 		});
 	}
 
-	public static string State(LinkState s) => Json(new { t = "state", pos = s.PositionTicks, paused = s.Paused, speed = s.Speed, title = s.TitleId, at = s.AtTicks });
+	/// <summary>A title that has no id another server could know (<see cref="LinkState.Unnamed"/>).</summary>
+	private const string NoTitle = "?";
+
+	public static string State(LinkState s)
+	{
+		var json = new System.Text.Json.Nodes.JsonObject { ["t"] = "state", ["pos"] = s.PositionTicks, ["paused"] = s.Paused, ["speed"] = s.Speed, ["title"] = s.TitleId, ["at"] = s.AtTicks };
+		if (s.Version > 0)
+		{
+			(json["v"], json["e"], json["k"]) = (s.Version, s.Epoch, s.Ack);
+			if (s.Hold != LinkHold.None)
+			{
+				json["h"] = (int)s.Hold;
+			}
+
+			if ((s.Unnamed ? NoTitle : s.Title) is { } title)
+			{
+				json["ref"] = title;
+			}
+		}
+
+		return json.ToJsonString();
+	}
 
 	public static string Ping(long atTicks) => Json(new { t = "ping", at = atTicks });
 
@@ -289,7 +337,22 @@ public static class LinkWire
 		}
 
 		var title = Str(body, "title") is { Length: > 0 and <= MaxTitle } t && t.All(c => char.IsAsciiLetterOrDigit(c) || c is ':' or ',' or '-' or '_') ? t : null;
-		return new LinkState(pos, paused.GetBoolean(), speed, title, at);
+		var state = new LinkState(pos, paused.GetBoolean(), speed, title, at);
+		if (!TryLong(body, "v", out var version) || version is < 1 or > 1000 || !TryLong(body, "e", out var epoch) || !LinkWords.IsCount(epoch))
+		{
+			return state; // an older Nixie's
+		}
+
+		var named = Str(body, "ref");
+		return state with
+		{
+			Version = (int)version,
+			Epoch = epoch,
+			Ack = TryLong(body, "k", out var ack) && LinkWords.IsCount(ack) ? ack : 0,
+			Hold = TryLong(body, "h", out var hold) && hold is 1 or 2 ? (LinkHold)hold : LinkHold.None,
+			Title = WatchTitleRef.TryParse(named)?.ToText(),
+			Unnamed = named == NoTitle,
+		};
 	}
 
 	/// <summary>A ping's sent time, or false.</summary>
@@ -537,6 +600,10 @@ public sealed class DirectLinkHost : Punch.IHostLink
 
 	public event Action<LinkState>? GuestState;
 
+	public event Action<string, JsonElement>? Heard;
+
+	public Task SendAsync(string json) => _channel is { } c ? c.SendAsync(json) : Task.CompletedTask;
+
 	/// <summary>The friend went (the link ended, went quiet or was cut off).</summary>
 	public event Action? Closed;
 
@@ -707,6 +774,8 @@ public sealed class DirectLinkHost : Punch.IHostLink
 				{
 					GuestState?.Invoke(state);
 				}
+
+				Heard?.Invoke(m.Type, m.Body);
 			}
 		}
 		catch (Exception)
@@ -749,6 +818,10 @@ public sealed class DirectLinkGuest : Punch.IGuestLink
 	string? Punch.IGuestLink.EndReason => null;
 
 	event Action? Punch.IGuestLink.Connected { add { } remove { } }
+
+	public event Action<string, JsonElement>? Heard;
+
+	public Task SendAsync(string json) => _channel is { } c ? c.SendAsync(json) : Task.CompletedTask;
 
 	public event Action<LinkState>? HostState;
 
@@ -833,6 +906,8 @@ public sealed class DirectLinkGuest : Punch.IGuestLink
 					var received = clock.GetUtcNow().UtcTicks;
 					Pinged?.Invoke(new PingSample(TimeSpan.FromTicks(sent), TimeSpan.FromTicks(received), TimeSpan.FromTicks(remote)));
 				}
+
+				Heard?.Invoke(m.Type, m.Body);
 			}
 		}
 		catch (Exception)

@@ -577,6 +577,29 @@ public sealed partial class SiloClient
 		}
 	}
 
+	/// <inheritdoc cref="ISiloTitleCheck.IsThereAsync"/>
+	public async Task<bool?> IsThereAsync(Guid id, CancellationToken cancellationToken = default)
+	{
+		if (_catalog is not { } session || session.Map.Ids.ToNative(id) is not { Kind: SiloIdKind.Item } native)
+		{
+			return null;
+		}
+
+		try
+		{
+			return await Detail(session, id, native.NativeId, cancellationToken).ConfigureAwait(false) is not null ? true : null;
+		}
+		catch (SiloException ex) when (ex.Status == 404)
+		{
+			return false;
+		}
+		catch (Exception ex) when (ex is SiloException or JsonException)
+		{
+			Failed("an item", ex);
+			return null;
+		}
+	}
+
 	// an item's page: catalog/items/{id} at the detail size, in the library it was read in; kept a moment for its trailers and ancestors
 	private async Task<BaseItemDto?> Detail(CatalogSession session, Guid id, string contentId, CancellationToken cancellationToken)
 	{
@@ -825,7 +848,7 @@ public sealed partial class SiloClient
 			}
 
 			SaveIds();
-			return new BaseItemDtoQueryResult { Items = all, TotalRecordCount = all.Count, StartIndex = 0 };
+			return new BaseItemDtoQueryResult { Items = all, TotalRecordCount = all.Count + missing, StartIndex = 0 }; // a count above the rows: not all of it came
 		}
 		catch (Exception ex) when (ex is SiloException or JsonException)
 		{

@@ -402,6 +402,9 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	// Nixie 1.19 (social, Watch together): what a watch party needs of the player (Social/MpvWatchPlayer)
 	public long PositionNowTicks => CurrentPosition(_now());
 
+	/// <summary>The backend's last reported position, not moved on since: a stream that has run dry stands still here.</summary>
+	public long BackendPositionTicks => _backendPosition;
+
 	/// <summary>An exact pause or play for the party (a no-op when it is already so).</summary>
 	public Task SetPausedForWatch(bool paused) => paused == IsPaused ? Task.CompletedTask : SetPaused(paused, PlayPauseSource.Remote);
 
@@ -416,6 +419,31 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	/// <inheritdoc cref="UserPaused"/>
 	public event Action<TimeSpan>? UserSought;
+
+	/// <summary>
+	/// A pause, play or move asked for by the server's remote control: a person's own, though not pressed here. Called right before the command is sent
+	/// (a toggle is read from the state before it), so a party or a group goes along instead of undoing it.
+	/// </summary>
+	public void RemoteAsked(BridgeCommand command)
+	{
+		long? to = command.Name switch
+		{
+			Bridge.Commands.Seek => (long?)command.Args?["positionTicks"],
+			Bridge.Commands.SeekRelative when (double?)command.Args?["seconds"] is { } seconds => CurrentPosition(_now()) + TimeSpan.FromSeconds(seconds).Ticks,
+			_ => null,
+		};
+		if (to is { } ticks)
+		{
+			var target = Clamp(ticks);
+			HoldSeek(target);
+			OfferAgainIfBackIn(target);
+			UserSought?.Invoke(TimeSpan.FromTicks(target));
+		}
+		else if (PlayPauses.RemoteAsks(command.Name, IsPaused) is { } paused)
+		{
+			UserPaused?.Invoke(paused);
+		}
+	}
 
 	/// <summary>A nudge's speed: sent as it is (0.5 to 2), the speed menu's steps and its shown value untouched.</summary>
 	public Task SetSpeedForWatch(double speed) => _send(Bridge.Commands.SetSpeed, new System.Text.Json.Nodes.JsonObject { ["speed"] = Math.Round(Math.Clamp(speed, 0.5, 2.0), 3) });
@@ -1232,8 +1260,11 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 		_skipped = segment;
 		UpdateSkip();
-		HoldSeek(Clamp(segment.EndTicks));
-		return _send(Bridge.Commands.SkipSegment, null);
+		var end = Clamp(segment.EndTicks);
+		HoldSeek(end);
+		var sent = _send(Bridge.Commands.SkipSegment, null);
+		UserSought?.Invoke(TimeSpan.FromTicks(end)); // a move like any other: a party or a SyncPlay group would undo it otherwise
+		return sent;
 	}
 
 	/// <summary>

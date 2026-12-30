@@ -210,6 +210,7 @@ public sealed partial class VideoPlayerPage
 
 		// on from the first change: a step that throws is undone by LeaveMini (presenter, minimum size, title bar, the keeper)
 		_miniOn = true;
+		PartyQuestion.IsMini = true; // 1.23.12: no room for the party's question; it is asked once the window is back
 		_miniGapMeasured = false;
 
 		// the window's place is not followed while it is the mini player; WinUIEx's minimum size (500 x 400) would clamp it
@@ -742,6 +743,7 @@ public sealed partial class VideoPlayerPage
 		}
 
 		_miniOn = false;
+		PartyQuestion.IsMini = false;
 		_miniMoving = false;
 		_composition.TraceSuspended = false;
 		_miniWriter?.Flush();

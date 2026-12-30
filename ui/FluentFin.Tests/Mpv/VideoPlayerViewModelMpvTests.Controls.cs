@@ -214,6 +214,29 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.Contains("play", _backend.Commands);
 	}
 
+	/// <summary>1.24 (Watch together): the server's remote control is a person's own pause, for a party too. Undone by the next step otherwise.</summary>
+	[Fact]
+	public async Task ARemotesPause_IsAPersonsOwn_AskedBeforeItIsSent()
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModelWithControls(use: true);
+		await vm.OnNavigatedTo(movie);
+		await PushState(vm, "playing", movie.Id!.Value);
+		var (asked, sent) = (new List<bool>(), 0);
+		vm.MpvControls!.UserPaused += paused =>
+		{
+			asked.Add(paused);
+			sent = _backend.Commands.Count(x => x == "pause");
+		};
+
+		await vm.OnMpvRemoteControl(vm.MpvGeneration, new PlaystateMessage { Data = new PlaystateRequest { Command = PlaystateRequest_Command.Pause } });
+
+		Assert.Equal([true], asked);
+		Assert.Equal(0, sent); // a toggle is read from the state it flips: told first
+		Assert.Contains("pause", _backend.Commands);
+	}
+
 	[Fact]
 	public async Task FluentFinControls_FollowThisPagesPlayback_AndSendThroughIt()
 	{

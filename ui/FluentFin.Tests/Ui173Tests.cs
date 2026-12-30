@@ -51,6 +51,9 @@ public sealed class Ui173Tests
 	[InlineData("Controls/MpvPlayerControls.Bars.cs", "\t\tif (App.IsClosing || !IsLoaded)\n\t\t{\n\t\t\treturn;\n\t\t}\n\n\t\t_barsChangedAt = Environment.TickCount64;")]
 	// 1.23 (the player page leak): through UiDispatch.WeakTimer, whose tick does nothing once closing and holds the controls weakly
 	[InlineData("Controls/MpvPlayerControls.Bars.cs", "_barsSettle = UiDispatch.WeakTimer(DispatcherQueue, this, \"the player's bars' settle\", static (controls, _) => controls.OnBarsSettle());")]
+	// the watch party's bar: its line comes from a socket's thread and its height from the queue, both after the window may have gone
+	[InlineData("Controls/PartyBar.xaml.cs", "private void Show()\n\t{\n\t\tif (App.IsClosing")]
+	[InlineData("Controls/PartyBar.xaml.cs", "if (!App.IsClosing)\n\t\t\t\t{\n\t\t\t\t\tTakeRoom(")]
 	public void TheClose_NothingOfThePlayerPageReadsXamlInTheWindowsTeardown(string file, string guard)
 	{
 		var code = Code([.. file.Split('/')]).Replace("\r\n", "\n", StringComparison.Ordinal);

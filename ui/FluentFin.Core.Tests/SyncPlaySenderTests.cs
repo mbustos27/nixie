@@ -38,6 +38,15 @@ public sealed class SyncPlaySenderTests : IDisposable
 		Assert.Equal([paused ? "play" : "pause", "seek 600", paused ? "pause" : "play", "seek 630"], _group);
 	}
 
+	/// <summary>After 1.23.11: a skip is a move too. The group didn't know of it, and the one who skipped was out of step.</summary>
+	[Fact]
+	public async Task ASkippedIntro_IsAMoveForTheGroup()
+	{
+		_controls.OnSegments(new BridgeSegments(null, [new BridgeSegment("Intro", 0, Ticks(90), Bridge.SegmentActions.Ask)], 0));
+		await _controls.SkipSegment();
+		Assert.Equal(["seek 90"], _group);
+	}
+
 	[Fact]
 	public async Task WhatTheGroupAskedFor_IsNotSentBack()
 	{

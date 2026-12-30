@@ -162,7 +162,7 @@ internal static class WatchInviteCard
 			}
 
 			popup.HorizontalOffset = Math.Max(0, (root.ActualWidth - card.ActualWidth) / 2);
-			popup.VerticalOffset = Math.Max(0, root.ActualHeight - card.ActualHeight - UndoNotices.Shared.BottomOf(s_owner));
+			popup.VerticalOffset = Math.Max(0, root.ActualHeight - card.ActualHeight - UndoNotices.Shared.WindowBottomOf(s_owner));
 		}
 
 		card.SizeChanged += (_, _) =>

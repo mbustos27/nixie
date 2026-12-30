@@ -152,6 +152,17 @@ public partial class DialogCommands(IContentDialogService dialogService)
 			// made here, not taken from the app's container: the container keeps every disposable it makes until Nixie closes, so each
 			// opening's view model stayed (and through it, what it held)
 			var vm = App.Make<Core.Social.WatchTogetherViewModel>();
+			// 1.24: a friend's title opened the player by itself: this screen isn't left over the film
+			var chrome = App.GetService<Services.PlayerChrome>();
+			void OnChrome(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+			{
+				if (e.PropertyName == nameof(Services.PlayerChrome.IsPlayerOpen) && chrome.IsPlayerOpen)
+				{
+					vm.Close?.Invoke();
+				}
+			}
+
+			chrome.PropertyChanged += OnChrome;
 			try
 			{
 				vm.Prepare(friendId, TitleOf(title));
@@ -160,6 +171,7 @@ public partial class DialogCommands(IContentDialogService dialogService)
 			finally
 			{
 				vm.Dispose(); // also when the screen could not open (another window is open: WinUI shows one at a time)
+				chrome.PropertyChanged -= OnChrome; // the app's own object: it would hold this opening's model
 			}
 		}
 		finally

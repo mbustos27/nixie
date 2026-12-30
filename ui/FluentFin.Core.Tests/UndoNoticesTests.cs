@@ -263,4 +263,27 @@ public sealed class UndoNoticesTests
 		Assert.DoesNotContain("\"Control+Z\"", whole, StringComparison.Ordinal);
 		Assert.DoesNotContain("Undo with Control+Z", whole, StringComparison.Ordinal);
 	}
+
+	/// <summary>1.23.12: the watch party's bar docked under the pages: only what is placed from the window's edge stands higher, and D-pad Down goes to it when no notice takes it.</summary>
+	[Fact]
+	public void TheDockedBar_LiftsTheWindowsNotices_AndTakesDownLast()
+	{
+		var notices = new UndoNotices();
+		object toast = new(), card = new();
+		var (moves, went) = (0, "");
+		notices.Changed += () => moves++;
+		Assert.False(notices.Enter(card));
+		notices.SetDock(72, () => { went = "bar"; return true; });
+		notices.SetDock(72, () => { went = "bar"; return true; });
+		Assert.Equal(1, moves); // the same height again moves nothing
+		Assert.Equal((UndoNotices.Base, UndoNotices.Base + 72), (notices.BottomOf(toast), notices.WindowBottomOf(toast)));
+		Assert.True(notices.Enter(card));
+		Assert.Equal(("bar", card), (went, notices.CameFrom));
+		notices.Show(toast, new object(), () => Task.CompletedTask, () => { went = "undo"; return true; });
+		notices.Enter(card);
+		Assert.Equal("undo", went);
+		notices.Gone(toast);
+		notices.SetDock(0, null);
+		Assert.Equal((0, false), (notices.Dock, notices.Enter(card)));
+	}
 }

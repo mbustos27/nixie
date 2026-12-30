@@ -148,6 +148,7 @@
 	</PropertyGroup>
 	<ItemGroup Condition="'$(FluentFinMpvRelease)' == 'true'">
 		<Compile Remove="Services\HarnessMonitor.cs" />
+		<Compile Remove="Services\HarnessParty.cs" />
 	</ItemGroup>
 
 	<!-- 1.7 trending: the Trakt Client ID, in a release build only. tools\release\build-release.ps1 sets the environment

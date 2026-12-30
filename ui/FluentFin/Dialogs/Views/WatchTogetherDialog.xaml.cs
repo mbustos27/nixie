@@ -31,15 +31,32 @@ public sealed partial class WatchTogetherDialog : IViewFor<WatchTogetherViewMode
 				FluentFin.Services.LiveCount.Note(value);
 				value.Post = act => _queue.TryEnqueue(() => act());
 				value.Close = Hide; // 1.23: Join on a friend's invite closes the screen (the title opens behind it)
+				value.PropertyChanged += OnModelChanged;
 			}
 		}
 	}
 
+	/// <summary>
+	/// 1.23.12: an invite that went out closes the screen: the bar on every page (the chip in the player) says who is waited for and has Leave, and the
+	/// person can go and pick something. One that didn't stays here with its reason. Opened again, the screen has the whole of it.
+	/// </summary>
+	internal static bool ClosesAfter(string? changed, bool inviting, bool active, string notice) =>
+		changed == nameof(WatchTogetherViewModel.IsInviting) && !inviting && active && notice.Length == 0;
+
+	private void OnModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+	{
+		if (sender is WatchTogetherViewModel model && ClosesAfter(e.PropertyName, model.IsInviting, model.IsActive, model.Notice))
+		{
+			_queue.TryEnqueue(Hide);
+		}
+	}
+
 	/// <summary>The model holds nothing of this screen any more, and hears nothing.</summary>
-	private static void LetGo(WatchTogetherViewModel? model)
+	private void LetGo(WatchTogetherViewModel? model)
 	{
 		if (model is not null)
 		{
+			model.PropertyChanged -= OnModelChanged;
 			model.Post = null;
 			model.Close = null;
 			model.Dispose();

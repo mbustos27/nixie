@@ -97,6 +97,7 @@ public sealed partial class VideoPlayerPage : Page
 	private void OnLoaded(object sender, RoutedEventArgs e)
 	{
 		_chrome.Loaded();
+		PartyQuestion.Follow(App.GetService<FluentFin.Core.Social.IWatchParty>(), App.GetService<PlayerChrome>()); // 1.23.12: "Watch it too", asked over this film's top
 		if (ViewModel.IsMpv)
 		{
 			AttachVideo();
@@ -132,6 +133,7 @@ public sealed partial class VideoPlayerPage : Page
 			return;
 		}
 
+		PartyQuestion.Unfollow();
 		LeaveMiniNow("the page was removed"); // Nixie 1.18: a sign-out or a server switch takes the page out without navigating from it
 
 		// the video first: a request that waited for the running switch then goes at once, with nothing to wait for

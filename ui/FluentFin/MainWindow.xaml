@@ -28,10 +28,11 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!--  Seaglass: the ambient backdrop under the title bar and every page, first-run pages included  -->
-        <fc:AmbientBackdropView Grid.RowSpan="2" />
+        <fc:AmbientBackdropView Grid.RowSpan="3" />
 
         <!--
             1.2.0 (the top bar): the pages run under the bar, which is drawn over them (after them here): the shell starts its
@@ -67,11 +68,14 @@
                 Text="{x:Bind ViewModel.StartupStatus, Mode=OneWay}" />
         </StackPanel>
 
+        <!--  Nixie 1.23.12 (Watch together): the party's bar, in a row of its own under every page: nothing is covered; no party, no row  -->
+        <fc:PartyBar x:Name="PartyBar" Grid.Row="2" />
+
         <!--
             Nixie 1.3.1: the theatre window, over the pages and the top bar: a YouTube trailer plays here (TrailerTheater),
             collapsed the rest of the time
         -->
-        <fc:TrailerTheater Grid.RowSpan="2" />
+        <fc:TrailerTheater Grid.RowSpan="3" />
 
         <!--
             Nixie 1.3.0: a layout theme switch's crossfade (ThemeSwitcher): the window as it was, over everything, fading out
@@ -79,7 +83,7 @@
         -->
         <Image
             x:Name="ThemeFade"
-            Grid.RowSpan="2"
+            Grid.RowSpan="3"
             AutomationProperties.AccessibilityView="Raw"
             IsHitTestVisible="False"
             Stretch="Fill"

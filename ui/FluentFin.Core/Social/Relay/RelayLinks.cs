@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentFin.Core.Social.Punch;
 
 namespace FluentFin.Core.Social.Relay;
@@ -42,6 +43,7 @@ internal sealed class RelayPeer : IDisposable
 {
 	public const int MaxFrame = 4096;
 	private const string PeerIsHere = "{\"r\":\"peer\"}";
+	private const string PeerIsGone = "{\"r\":\"gone\"}";
 	private const string Ready = "{\"t\":\"ready\"}";
 
 	private readonly Func<CancellationToken, Task<IRelaySocket>> _open;
@@ -75,6 +77,14 @@ internal sealed class RelayPeer : IDisposable
 
 	public event Action<PingSample>? Pinged;
 
+	public event Action<string, JsonElement>? Heard;
+
+	/// <summary>
+	/// The party is on, and this socket or (by the relay's word, which ends nothing) the friend's has dropped: both are opened again by themselves
+	/// until <see cref="RelayTiming.Idle"/> has passed. The friend's next good frame ends it.
+	/// </summary>
+	public bool IsAway { get; private set; }
+
 	/// <summary>Opens the room. Nothing once disposed.</summary>
 	public void Start()
 	{
@@ -83,6 +93,8 @@ internal sealed class RelayPeer : IDisposable
 			_ = Task.Run(RunAsync);
 		}
 	}
+
+	internal TimeSpan Repeat => _timing.Repeat;
 
 	/// <summary>How long leaving may take to say so.</summary>
 	internal static readonly TimeSpan ByeWait = TimeSpan.FromMilliseconds(400);
@@ -120,6 +132,7 @@ internal sealed class RelayPeer : IDisposable
 				finally
 				{
 					_socket = null;
+					IsAway = FriendName is not null;
 				}
 
 				await Task.Delay(retry < Left ? retry : Left, _stop.Token).ConfigureAwait(false);
@@ -192,9 +205,11 @@ internal sealed class RelayPeer : IDisposable
 
 		if (_cipher.Open(frame) is not { } json || LinkWire.Read(json) is not { } m)
 		{
+			IsAway |= frame == PeerIsGone && FriendName is not null;
 			return false; // the relay's "gone", or junk
 		}
 
+		IsAway = false;
 		Extend(_timing.Idle);
 		if (FriendName is null)
 		{
@@ -218,6 +233,7 @@ internal sealed class RelayPeer : IDisposable
 				break;
 		}
 
+		Heard?.Invoke(m.Type, m.Body);
 		return true;
 	}
 
@@ -301,9 +317,16 @@ public sealed class RelayHostLink : IHostLink
 	private readonly TaskCompletionSource<bool> _in = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	private LinkState? _last;
 
+	public event Action<string, JsonElement>? Heard;
+
+	public bool IsAway => _peer.IsAway;
+
+	public Task SendAsync(string json) => _peer.SendAsync(json);
+
 	internal RelayHostLink(RelayPeer peer, RelayTiming timing)
 	{
 		(_peer, _timing) = (peer, timing);
+		peer.Heard += (type, body) => Heard?.Invoke(type, body);
 		peer.Connected += () => _in.TrySetResult(true);
 		peer.Closed += why =>
 		{
@@ -329,6 +352,12 @@ public sealed class RelayHostLink : IHostLink
 	/// <summary>Sends where the host is; the relay carries every message, so one that says only "still playing on from there" goes out every <see cref="RelayTiming.Repeat"/>.</summary>
 	public Task SendStateAsync(LinkState state)
 	{
+		if (IsAway)
+		{
+			_last = null; // nobody hears this one: the first after the friend is back is sent, whatever it says
+			return _peer.SendAsync(LinkWire.State(state));
+		}
+
 		if (_last is { } last && IsExpected(last, state) && state.AtTicks - last.AtTicks < _timing.Repeat.Ticks)
 		{
 			return Task.CompletedTask;
@@ -342,6 +371,7 @@ public sealed class RelayHostLink : IHostLink
 	{
 		var moved = last.Paused ? 0 : (long)((now.AtTicks - last.AtTicks) * last.Speed);
 		return last.Paused == now.Paused && last.TitleId == now.TitleId && last.Speed.Equals(now.Speed) && now.AtTicks >= last.AtTicks
+			&& (last.Version, last.Epoch, last.Title, last.Unnamed, last.Hold, last.Ack) == (now.Version, now.Epoch, now.Title, now.Unnamed, now.Hold, now.Ack)
 			&& Math.Abs(now.PositionTicks - last.PositionTicks - moved) < TimeSpan.TicksPerMillisecond * 250;
 	}
 
@@ -357,10 +387,18 @@ public sealed class RelayGuestLink : IGuestLink
 {
 	private readonly RelayPeer _peer;
 	private readonly TimeProvider _time;
+	private LinkState? _last;
+
+	public event Action<string, JsonElement>? Heard;
+
+	public bool IsAway => _peer.IsAway;
+
+	public Task SendAsync(string json) => _peer.SendAsync(json);
 
 	internal RelayGuestLink(RelayPeer peer, TimeProvider time)
 	{
 		(_peer, _time) = (peer, time);
+		peer.Heard += (type, body) => Heard?.Invoke(type, body);
 		peer.Connected += () => Connected?.Invoke();
 		peer.State += s => HostState?.Invoke(s);
 		peer.Pinged += p => Pinged?.Invoke(p);
@@ -387,7 +425,19 @@ public sealed class RelayGuestLink : IGuestLink
 
 	public Task PingAsync(TimeProvider? time = null) => _peer.SendAsync(LinkWire.Ping((time ?? _time).GetUtcNow().UtcTicks));
 
-	public Task SendStateAsync(LinkState state) => _peer.SendAsync(LinkWire.State(state));
+	/// <summary>As <see cref="RelayHostLink.SendStateAsync"/>, when this side leads.</summary>
+	public Task SendStateAsync(LinkState state)
+	{
+		if (!IsAway && _last is { } last && RelayHostLink.IsExpected(last, state) && state.AtTicks - last.AtTicks < Repeat.Ticks)
+		{
+			return Task.CompletedTask;
+		}
+
+		_last = IsAway ? null : state;
+		return _peer.SendAsync(LinkWire.State(state));
+	}
+
+	private TimeSpan Repeat => _peer.Repeat;
 
 	public void Dispose() => _peer.Dispose();
 }

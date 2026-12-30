@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Nixie 1.23.12 (Watch together): the watch party's own bar, on every page while a party is on: who it is with, what is happening, and Leave,
+    with one more button when there is something to press ("Watch it too"). It stands in a row of its own at the bottom of the window, so it covers
+    nothing; dialogs dim it as they dim the page. The player has its own chip, so the bar goes while a film shows, except for a question it asks
+    (InPlayer). Words and buttons are IWatchParty's. A theme dresses it with PartyBarStyle (themes:ThemeStyle).
+-->
+<UserControl
+    x:Class="FluentFin.Controls.PartyBar"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:themes="using:FluentFin.Themes"
+    xmlns:uic="using:FluentFin.UI.Core"
+    Visibility="Collapsed">
+
+    <UserControl.Resources>
+        <!--  the bar's own look; a theme's PartyBarStyle goes over it in place (fill, edge, corners)  -->
+        <Style x:Key="PartyBarBaseStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource GlassPanelStrongBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource GlassStrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource GlassOverlayCornerRadius}" />
+        </Style>
+    </UserControl.Resources>
+
+    <Border
+        x:Name="Plate"
+        MinHeight="56"
+        Margin="16,4,16,12"
+        Padding="16,8,10,8"
+        themes:ThemeStyle.Key="PartyBarStyle"
+        AutomationProperties.LandmarkType="Custom"
+        AutomationProperties.LocalizedLandmarkType="Watch party"
+        AutomationProperties.Name="Watch party"
+        KeyDown="OnKeyDown"
+        SizeChanged="OnSizeChanged"
+        Style="{StaticResource PartyBarBaseStyle}"
+        TabFocusNavigation="Local"
+        XYFocusKeyboardNavigation="Enabled">
+        <Grid ColumnSpacing="12" RowSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <FontIcon
+                VerticalAlignment="Center"
+                AutomationProperties.AccessibilityView="Raw"
+                FontSize="18"
+                Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                Glyph="&#xE716;" />
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock
+                    x:Name="PartyBarLine"
+                    uic:Live.Says="True"
+                    AutomationProperties.LiveSetting="Polite"
+                    FontSize="15"
+                    FontWeight="SemiBold"
+                    Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                    TextWrapping="Wrap" />
+                <!--  how far apart the two are changes every few seconds: read when it is asked for, never said by itself  -->
+                <TextBlock
+                    x:Name="PartyBarDetail"
+                    FontSize="13"
+                    Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
+            </StackPanel>
+
+            <!--  beside the words, or under them in a narrow window (OnSizeChanged)  -->
+            <StackPanel
+                x:Name="Buttons"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
+                <Button
+                    x:Name="PartyBarAction"
+                    MinHeight="40"
+                    Click="OnAction"
+                    Style="{StaticResource NixiePrimaryCompactButtonStyle}"
+                    Visibility="Collapsed" />
+                <Button
+                    x:Name="PartyBarLeave"
+                    MinHeight="40"
+                    AutomationProperties.Name="Leave the watch party"
+                    Click="OnLeave"
+                    Content="Leave"
+                    Style="{StaticResource NixieCompactButtonStyle}"
+                    ToolTipService.ToolTip="Leave the watch party" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

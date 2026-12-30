@@ -163,9 +163,11 @@ the person who signed the copy it is in. At most 100 titles. A list from a frien
 - **End to end:** a hello each way (sealed with a key from the secret, carrying a fresh nonce and the name), then a key per direction from the secret
   and both nonces, AES-GCM with a rising counter. The direct link only signs its lines; here they are encrypted, because a third party carries them.
 - **The relay adds two words of its own:** `peer` (the other side is there) and `gone`. They are not trusted for anything but starting the hello and
-  a 45-second wait for a friend to come back.
+  a 45-second wait for a friend to come back, and (after 1.23.11) for the line "Reconnecting to Sam." meanwhile: `gone` still ends nothing.
 - **Limits:** 4 KB a frame, a burst of 40 and then 10 frames a second, 12 hours a room. Then the object deletes its storage.
 - An unchanged position goes out every 5 seconds instead of every second; a pause, a jump or a new title goes at once.
+- After 1.23.11 either side may lead, so either side sends the position, and both send a short "this is me" every 5 seconds and the pauses and jumps they ask
+  for (WATCH-TOGETHER.md, "On the wire"). All of it is sealed as before; the Worker is unchanged.
 
 ## Tests
 `npm test` (slots on Node's SQLite), `npm run test:runtime` (slots and rooms in Cloudflare's runtime on this PC), `FriendSyncTests` and `WatchRelayTests` in Core. Two

@@ -643,6 +643,12 @@
         <Setter Property="Margin" Value="48,96,48,176" />
         <Setter Property="Background" Value="#F2160610" />
     </Style>
+    <!--  Nixie 1.23.12: the watch party's bar as the page's own panel: its fill, hairline edge and corners  -->
+    <Style x:Key="PartyBarStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource EditorialPanelBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource EditorialPanelStrokeBrush}" />
+        <Setter Property="CornerRadius" Value="{StaticResource EditorialCornerRadius}" />
+    </Style>
     <!--  Nixie 1.15 (bar): the seek bar's preview on the night of the bars' scrims, a hairline edge, radius 8  -->
     <Style x:Key="PlayerPreviewStyle" TargetType="Border">
         <Setter Property="Background" Value="#F2160610" />

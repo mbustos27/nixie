@@ -1167,6 +1167,7 @@ public partial class VideoPlayerViewModel
 			logger.LogInformation("[player] {What}", "play or pause asked by remote");
 		}
 
+		MpvControls?.RemoteAsked(command); // 1.24: a person's own, for a watch party or a group: it goes along instead of undoing it
 		await SendMpv(generation, command.Name, command.Args);
 	}
 

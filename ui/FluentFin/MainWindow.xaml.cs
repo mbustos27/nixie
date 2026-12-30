@@ -57,6 +57,9 @@ public sealed partial class MainWindow : WindowEx
 		MenuCharSilencer.Attach(this, "main");
 	}
 
+	/// <summary>Nixie 1.23.12 (Watch together): the bar under the pages follows <paramref name="party"/>.</summary>
+	internal void FollowParty(FluentFin.Core.Social.IWatchParty party, PlayerChrome chrome) => PartyBar.Follow(party, chrome);
+
 	/// <summary>
 	/// 1.2.0 (the top bar): a page before sign-in (servers, sign-in) starts below the bar, which is drawn over the frame; the
 	/// shell does that for its own pages (it lets a hero run under the bar).

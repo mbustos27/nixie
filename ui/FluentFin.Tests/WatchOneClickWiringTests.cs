@@ -31,6 +31,16 @@ public sealed class WatchOneClickWiringTests
 		Assert.Matches(@"ItemUserData\.Say\(error\);\s+join\.IsEnabled = notNow\.IsEnabled = true;", card);
 	}
 
+	/// <summary>1.23.12: an invite that went out closes the screen (the bar has the rest); one that didn't stays with its reason, and nothing else closes it.</summary>
+	[Theory]
+	[InlineData("IsInviting", false, true, "", true)]
+	[InlineData("IsInviting", true, true, "", false)]
+	[InlineData("IsInviting", false, false, "", false)]
+	[InlineData("IsInviting", false, true, "The relay can't be reached.", false)]
+	[InlineData("Status", false, true, "", false)]
+	public void AnInviteThatWentOut_ClosesTheScreen(string changed, bool inviting, bool active, string notice, bool closes) =>
+		Assert.Equal(closes, FluentFin.Dialogs.Views.WatchTogetherDialog.ClosesAfter(changed, inviting, active, notice));
+
 	/// <summary>The review's Minor 7: the relay's paragraph is the one for this PC's Direct link setting.</summary>
 	[Fact]
 	public void TheRelayParagraph_FollowsTheSetting()
@@ -162,7 +172,7 @@ public sealed class WatchOneClickWiringTests
 		var code = Read("FluentFin", "Dialogs", "Views", "WatchTogetherDialog.xaml.cs");
 		Assert.DoesNotContain("GetService<WatchTogetherViewModel>", code);
 		Assert.Contains("private WatchTogetherViewModel? _viewModel;", code);
-		var letGo = code[code.IndexOf("private static void LetGo(WatchTogetherViewModel? model)", StringComparison.Ordinal)..];
+		var letGo = code[code.IndexOf("private void LetGo(WatchTogetherViewModel? model)", StringComparison.Ordinal)..];
 		letGo = letGo[..letGo.IndexOf("\n\t}", StringComparison.Ordinal)];
 		Assert.Contains("model.Post = null;", letGo);
 		Assert.Contains("model.Close = null;", letGo);
@@ -173,7 +183,7 @@ public sealed class WatchOneClickWiringTests
 		Assert.Contains("var vm = App.Make<Core.Social.WatchTogetherViewModel>();", commands);
 		Assert.DoesNotContain("App.GetService<Core.Social.WatchTogetherViewModel>()", commands);
 		Assert.Contains("ActivatorUtilities.CreateInstance<T>(", App);
-		Assert.Matches(@"finally\s*\{\s*vm\.Dispose\(\);", commands);
+		Assert.Matches(@"finally\s*\{\s*vm\.Dispose\(\);[^\n]*\n\s*chrome\.PropertyChanged -= OnChrome;", commands);
 
 		// the service's two shows dispose in a finally (DialogShow), never only after a show that returned
 		var service = Read("FluentFin", "Services", "ContentDialogService.cs");

@@ -49,7 +49,7 @@ subtitle tracks, media segments, trickplay, progress reports). Standard library 
   in 40 films besides, and with FAKESERVER_COLLECTIONS a box set of 40 with a long name. Their names sort right after
   the showcase titles. The fixture's "real_shape" names them (null when off).
 - Segments: POST /__harness/segments {"outro_seconds": N}: the end credits (Outro) run the last N seconds (40).
-- Streams: POST /__harness/streams {"encode_subtitle": true} serves the last embedded subtitle as burnt in
+- Streams: POST /__harness/streams {"stall_after": bytes}: a media answer stops there, its connection open; {"encode_subtitle": true} serves the last embedded subtitle as burnt in
   ("Encode"), so picking it renegotiates the stream (a track change that can fail, with a PlaybackInfo rule).
 - Request log: <out>/requests.jsonl, one line per request (time, method, path, query with keys/tokens redacted,
   status, bytes, total ms, injected delay, client); <out>/summary.json on shutdown and on GET /__harness/summary.
@@ -498,6 +498,7 @@ class Server:
         self.jitter = jitter
         self.pictures_fail = False      # POST /__harness/pictures (1.22): every picture answers 503
         self.pictures_missing = None    # ... and these titles' always 404
+        self.stall_after = 0            # POST /__harness/streams {"stall_after": bytes}: a media answer stops there and stays open (0: never)
         self.encode_subtitle = False    # POST /__harness/streams: the last embedded subtitle burnt in (a restart to pick)
         # Nixie 1.3.1: the version GET /__harness/release/latest answers (the app's update check in a harness run)
         # 1.5 updater: the whole fake release (release.py): the installer, a rename, rate limits, failures
@@ -657,7 +658,8 @@ class Server:
                            # 1.21: FAKESERVER_SUBTITLE_SEARCH=1: the account may search for subtitles (its results: RemoteSearch below)
                            "EnableSubtitleManagement": os.environ.get("FAKESERVER_SUBTITLE_SEARCH") == "1",
                            "RemoteClientBitrateLimit": 0, "SyncPlayAccess": "CreateAndJoinGroups",
-                           "AuthenticationProviderId": "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
+                           # 1.24: a Silo server's Jellyfin address names its own (docs/SILO-NATIVE.md, userPolicyResponse)
+                           "AuthenticationProviderId": "silo-local" if self.silo else "Jellyfin.Server.Implementations.Users.DefaultAuthenticationProvider",
                            "PasswordResetProviderId": "Jellyfin.Server.Implementations.Users.DefaultPasswordResetProvider"}}
 
     def media_streams(self, item):
@@ -1619,7 +1621,11 @@ class Server:
                     body = self._body()
                     if "encode_subtitle" in body:
                         outer.encode_subtitle = bool(body["encode_subtitle"])
-                    return self._json(200, {"encode_subtitle": outer.encode_subtitle})
+                    # 1.24: {"stall_after": bytes}: each media answer sends that much, then nothing more, with its connection open: a stream that
+                    # stops coming (0: as it was; an answer that stands still goes on)
+                    if "stall_after" in body:
+                        outer.stall_after = int(body["stall_after"])
+                    return self._json(200, {"encode_subtitle": outer.encode_subtitle, "stall_after": outer.stall_after})
                 if low == "/__harness/segments" and method == "POST":
                     # {"outro_seconds": 120}: the end credits run that long, to the end (40 s by default): credits that
                     # start before 90 % of the item, where Jellyfin's own played mark does not reach
@@ -2055,6 +2061,8 @@ class Server:
                     f.seek(start)
                     left = length
                     while left > 0:
+                        while outer.stall_after and ctype.startswith("video") and length - left >= outer.stall_after:
+                            time.sleep(0.2)
                         chunk = f.read(min(262144, left))
                         if not chunk:
                             break

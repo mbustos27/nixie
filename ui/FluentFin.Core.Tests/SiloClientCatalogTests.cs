@@ -256,6 +256,16 @@ public sealed class SiloClientCatalogTests : IDisposable
 	}
 
 	[Fact]
+	public async Task WhetherSiloHasATitle_IsAskedOfSilo_AndNoAnswerIsNotANo()
+	{
+		Assert.True(await _client.IsThereAsync(Amelie));
+		Assert.False(await _client.IsThereAsync(SiloIds.Compat(SiloIdKind.Item, "movie-tmdb-999999")));
+		Assert.Equal(2, AskedFor("/api/v2/catalog/items/"));
+		_budget.HoldFor(TimeSpan.FromMinutes(2));
+		Assert.Null(await _client.IsThereAsync(Amelie));
+	}
+
+	[Fact]
 	public async Task AShow_ItsSeasons_ASeasonsEpisodes_AndEveryEpisodeInPlayOrder()
 	{
 		var seasons = await _client.GetItems(new BaseItemDto { Id = Zone, Type = BaseItemDto_Type.Series, Name = "The Twilight Zone" });
@@ -378,6 +388,7 @@ public sealed class SiloClientCatalogTests : IDisposable
 			// seasons are read (the list used to end at it: an episode of season 6 had "No next episode")
 			var read = Enumerable.Range(0, Seasons).Where(n => !(n == failing && failures >= 2));
 			Assert.Equal(read.SelectMany(n => new[] { $"S{n}E1", $"S{n}E2" }), all!.Items!.Select(x => $"S{x.ParentIndexNumber}E{x.IndexNumber}"));
+			Assert.Equal(failing >= 0 && failures >= 2, all.TotalRecordCount > all.Items!.Count); // and the count says that not all came (Watch together)
 			Assert.Equal(Seasons + (failing >= 0 ? 1 : 0), asked.Count); // a failing season asked once more, no other
 			Assert.Contains(asked, x => x.Contains("season-tvdb-73587-7/", StringComparison.Ordinal));
 		}

@@ -55,7 +55,10 @@ in Nixie's data folder (`%LOCALAPPDATA%\Nixie`), and on the server you use.
   inbox). It shows friends you pick that you are online, or what you're watching. Each friend gets **Nothing** until you
   choose otherwise for them. See "Friend status" below.
 - **Watch together** (1.19, beta), only when you start or join a party. While it runs, your friend's PC gets the name on
-  your Friends page, the position, whether the video is paused, the speed and the title's public id.
+  your Friends page, the position, whether the video is paused, the speed and the title's public ids (for an episode, also its
+  show's, with the season and episode number). It also gets what you do to the video (pause, play, move) and whether your side
+  is watching it, loading it, can't play it or is watching something else, never what else. When your friend starts a title,
+  Nixie looks for it in the library on the server you use and starts it there.
   - **With one click, through the friend inbox** (1.23). You pick a friend and press Invite; they press Join. The invite is
     a deliberate act: it carries the public ids of the title you picked (no name, no server) to that one friend, sealed so
     that only their Nixie can read it. The two PCs then connect directly if both have Direct link on and it works, and
@@ -180,7 +183,7 @@ has Direct link off, the two PCs meet in a room on the friend inbox's server. It
 
 - **What the relay sees:** the room's id (a fingerprint of the invite's secret, which only the two of you hold), the two
   key ids, when messages pass, how big each one is, and both IP addresses.
-- **What it can't read or change:** the title, the position, whether the video is paused, the speed and both names.
+- **What it can't read or change:** the title, the position, whether the video is paused, the speed, what each side is doing and both names.
   They are encrypted between the two PCs with AES-256-GCM, under keys made from the invite's secret, which the relay
   never gets.
 - **A typed-address invite never uses the room.** It connects the two PCs directly, as said under Watch together above,

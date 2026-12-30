@@ -1425,6 +1425,8 @@ class Library:
             d["People"] = item["people"]
             d["Studios"] = [{"Name": s, "Id": _id("studio", s)} for s in item["studios"]]
             d["ProviderIds"] = {"Tmdb": str(int(iid[:6], 16)), "Imdb": "tt%07d" % (int(iid[6:12], 16) % 10000000)}
+            if kind == "episode" and os.environ.get("FAKESERVER_NO_EPISODE_IDS") == "1":
+                d["ProviderIds"] = {}   # many episodes of a Silo server have no id of their own (a watch party knows them by their show)
             smartdata.detail(self, d, item)   # 1.6 collections: TmdbCollection, a box set's Tmdb, ProductionLocations
             d["ExternalUrls"] = []
             d["Taglines"] = [item["tagline"]] if item.get("tagline") else []

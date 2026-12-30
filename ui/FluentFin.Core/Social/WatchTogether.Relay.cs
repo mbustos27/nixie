@@ -64,6 +64,7 @@ public sealed partial class WatchTogetherSession
 			}
 
 			_host = link;
+			Listen(link);
 			_inviteExpires = _time.GetUtcNow() + (wait ?? WatchRelay.HostWait) + TimeSpan.FromSeconds(30); // the link's own wait ends first
 		}
 
@@ -87,7 +88,7 @@ public sealed partial class WatchTogetherSession
 			if (joined)
 			{
 				Say(_with is { } who ? PartyText.Watching(who) : $"{link.GuestName} is watching with you, through the relay.");
-				LogPunch("connected through the relay");
+				NoteConnected();
 				RaiseInviteSpent();
 			}
 			else
@@ -153,18 +154,12 @@ public sealed partial class WatchTogetherSession
 
 			other?.Dispose();
 			AnswerCode = null;
-			LogPunch("connected through the relay");
+			NoteConnected();
 			_lastPing = _time.GetUtcNow();
 			Say(JoinedLine());
 			_ = spare.PingAsync(_time);
 		};
-		spare.HostState += s =>
-		{
-			if (ReferenceEquals(_guest, spare))
-			{
-				_lastHost = s;
-			}
-		};
+		Listen(spare);
 		spare.Pinged += _clock.Add;
 		spare.Closed += () =>
 		{
@@ -212,6 +207,7 @@ public sealed partial class WatchTogetherSession
 		}
 
 		Leave(null);
+		Began();
 		var invite = WatchInvite.CreateRoom(myName, _time.GetUtcNow()) with { Title = title };
 		if (signer is not null)
 		{
@@ -219,6 +215,7 @@ public sealed partial class WatchTogetherSession
 		}
 
 		var link = relay.Host(invite.Secret, myName, WatchInvite.PunchLifetime + TimeSpan.FromSeconds(30)); // the invite's own end comes first, and says so
+		Listen(link);
 		lock (_lock)
 		{
 			_host = link;
@@ -250,6 +247,8 @@ public sealed partial class WatchTogetherSession
 		}
 
 		Leave(null);
+		Began();
+		_spent = _player;
 		var link = RelayGuest(relay, invite, myName);
 		lock (_lock)
 		{

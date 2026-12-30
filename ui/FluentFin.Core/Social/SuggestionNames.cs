@@ -8,7 +8,21 @@ namespace FluentFin.Core.Social;
 
 /// <param name="Open">The profile has no age limit: every title by the name its friend gave it.</param>
 /// <param name="Names">The server's names of the titles it shows the profile; null when that couldn't be told.</param>
-public sealed record NameCheck(bool Open, IReadOnlyDictionary<PackTitle, string>? Names = null);
+public sealed record NameCheck(bool Open, IReadOnlyDictionary<PackTitle, string>? Names = null)
+{
+	/// <summary>The limits or the titles couldn't be read just now: another check may name them. (False with no names: the limit itself can't be read here.)</summary>
+	public bool NoAnswer { get; init; }
+
+	/// <summary>With <see cref="NoAnswer"/>: Silo's Jellyfin address never says the limit, and there is no session of Silo's own beside the sign-in to ask. Only signing in to Silo too changes that.</summary>
+	public bool NeedsSilo { get; init; }
+
+	/// <summary>With <see cref="NoAnswer"/>, for the log: the step that gave none, and the kind of error if there was one. Never a title, a name or an address.</summary>
+	public string Step { get; init; } = "";
+
+	internal static NameCheck Unanswered(string step, Exception? error = null) => new(false) { NoAnswer = true, Step = error is null ? step : $"{step}, {KindOf(error)}" };
+
+	internal static string KindOf(Exception error) => error is SiloException silo ? $"{nameof(SiloException)} {silo.Failure}" : error.GetType().Name;
+}
 
 /// <summary>
 /// Which of friends' suggested titles the signed-in profile may read the names of. A pack comes from another server and carries no rating, so
@@ -49,13 +63,13 @@ public sealed class SuggestionNames
 		};
 	}
 
-	/// <summary>The limits Silo's own API gives for the user signed in through its Jellyfin address; null when there is no native session of that profile, or no answer.</summary>
+	/// <summary>The limits Silo's own API gives for the user signed in through its Jellyfin address; null when there is no native session of that profile. No answer throws.</summary>
 	public Func<string, string?, CancellationToken, Task<SiloProfileLimits?>> LayerLimits { get; init; } = (_, _, _) => Task.FromResult<SiloProfileLimits?>(null);
 
 	/// <summary><see cref="LayerLimits"/> of the kept native sessions.</summary>
 	public static Func<string, string?, CancellationToken, Task<SiloProfileLimits?>> LimitsOf(SiloSessions sessions) => async (key, user, cancellationToken) =>
 		sessions.ActsAs(key, user) == true && sessions.ProfileIdOf(key) is { } profile
-			? (await sessions.ProfilesAsync(key, cancellationToken).ConfigureAwait(false)).FirstOrDefault(p => p.Id == profile)?.Limits : null;
+			? (await sessions.ProfilesAsync(key, cancellationToken).ConfigureAwait(false)).FirstOrDefault(p => p.Id == profile)?.Limits ?? throw new SiloException(SiloFailure.Malformed) : null;
 
 	/// <summary>Another user or profile signs in: what was named is the last one's. The client isn't ready to be asked yet.</summary>
 	public event Action? ProfileChanged;
@@ -93,12 +107,12 @@ public sealed class SuggestionNames
 		var limitsWait = longest * 0.8 ?? _index.LimitsWait; // before the bound, for the last known answer to count
 		try
 		{
-			var check = _user() is { } user ? await LookAsync(user, titles, limitsWait, bound.Token).WaitAsync(bound.Token).ConfigureAwait(false) : new(false);
-			return who == Who && _user() is not null ? check : new(false);
+			var check = _user() is { } user ? await LookAsync(user, titles, limitsWait, bound.Token).WaitAsync(bound.Token).ConfigureAwait(false) : NameCheck.Unanswered("no user");
+			return who == Who && _user() is not null ? check : NameCheck.Unanswered("another user");
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
-			return new(false); // the server didn't answer, or not in time: asked again at the next visit
+			return NameCheck.Unanswered("age limit or titles", ex); // the server didn't answer, or not in time: asked again at the next visit
 		}
 	}
 
@@ -132,7 +146,7 @@ public sealed class SuggestionNames
 			}
 			else if (IsLayer(user))
 			{
-				none = await LayerNoneAsync(user, limitsWait, bound.Token).WaitAsync(bound.Token).ConfigureAwait(false);
+				(none, _) = await LayerNoneAsync(user, limitsWait, bound.Token).WaitAsync(bound.Token).ConfigureAwait(false);
 			}
 			else
 			{
@@ -154,7 +168,7 @@ public sealed class SuggestionNames
 		{
 			if (await _index.LimitsForNamesAsync(limitsWait, cancellationToken).ConfigureAwait(false) is not { } now)
 			{
-				return new(false);
+				return NameCheck.Unanswered("age limit");
 			}
 
 			if (!now.Limits.Any)
@@ -164,17 +178,20 @@ public sealed class SuggestionNames
 
 			if (!now.IndexKeepsThem)
 			{
-				return new(false);
+				return NameCheck.Unanswered("titles older than the age limit"); // the titles are read again under the limits as they are now
 			}
 		}
 		else if (IsLayer(user))
 		{
-			return new(await LayerHasNoneAsync(user, limitsWait, cancellationToken).ConfigureAwait(false));
+			var (none, error) = await LayerNoneAsync(user, limitsWait, cancellationToken).ConfigureAwait(false);
+			return none is { } open ? new(open)
+				: error is null or SiloException { Failure: SiloFailure.Refused } ? NameCheck.Unanswered("age limit, no Silo session", error) with { NeedsSilo = true }
+				: NameCheck.Unanswered("age limit", error);
 		}
 
 		if (await _index.SavedAsync().ConfigureAwait(false) is not { } snapshot)
 		{
-			return new(false);
+			return NameCheck.Unanswered("saved titles");
 		}
 
 		var matcher = new OutsideMatcher(snapshot);
@@ -187,36 +204,35 @@ public sealed class SuggestionNames
 		var items = await _client.GetItemsByIds([.. found.Values.Select(e => e.Id).Distinct()], cancellationToken).ConfigureAwait(false);
 		if (items is null)
 		{
-			return new(false);
+			return NameCheck.Unanswered("titles shown");
 		}
 
 		var shown = items.Where(i => i.Id is not null).Select(i => i.Id!.Value).ToHashSet();
 		return new(false, found.Where(x => shown.Contains(x.Value.Id)).ToDictionary(x => x.Key, x => x.Value.Name));
 	}
 
-	private async Task<bool> LayerHasNoneAsync(UserDto user, TimeSpan limitsWait, CancellationToken cancellationToken) =>
-		await LayerNoneAsync(user, limitsWait, cancellationToken).ConfigureAwait(false) == true;
 
-	/// <summary>True: no limit. False: a limit. Null: no answer, and none earlier in this run for this profile.</summary>
-	private async Task<bool?> LayerNoneAsync(UserDto user, TimeSpan limitsWait, CancellationToken cancellationToken)
+	/// <summary>True: no limit. False: a limit. Null: not known, nor earlier in this run for this profile; with no error, there is no session to ask.</summary>
+	private async Task<(bool? None, Exception? Error)> LayerNoneAsync(UserDto user, TimeSpan limitsWait, CancellationToken cancellationToken)
 	{
 		var who = Who;
 		SiloProfileLimits? limits;
+		Exception? error = null;
 		try
 		{
 			limits = await LayerLimits(HomeCache.FileKey(_client.BaseUrl, _client.UserId), user.Name, cancellationToken).WaitAsync(limitsWait, cancellationToken).ConfigureAwait(false);
 		}
 		catch (Exception ex) when (ex is SiloException or HttpRequestException or TimeoutException)
 		{
-			limits = null;
+			(limits, error) = (null, ex);
 		}
 
 		if (limits is null)
 		{
-			return _layer is { } last && last.Who == who ? last.None : null; // no answer: as last known in this run
+			return (_layer is { } last && last.Who == who ? last.None : null, error); // no answer: as last known in this run
 		}
 
 		_layer = (who, !limits.Any);
-		return !limits.Any;
+		return (!limits.Any, null);
 	}
 }

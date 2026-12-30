@@ -22,6 +22,7 @@ public partial class VideoPlayerViewModel
 	private MpvWatchPlayer? _watchPlayer;
 	private WatchTogetherSession? _watchSession;
 	private WatchPlayerLine? _watchLine;
+	private Services.PartyPlayerLines? _partyLines;
 	private WatchTitle? _watchTitle;
 	private CancellationTokenSource? _pingLoop;
 
@@ -60,6 +61,19 @@ public partial class VideoPlayerViewModel
 		}
 	};
 
+	/// <summary>The party's lines, or null where the app has none (a test host).</summary>
+	internal static Func<IWatchParty?> PartyOf { get; set; } = () =>
+	{
+		try
+		{
+			return Locator.GetService<IWatchParty>();
+		}
+		catch (ArgumentException)
+		{
+			return null;
+		}
+	};
+
 	/// <summary>The queue's playing item, as the page plays it. Null when the queue has none.</summary>
 	private async Task<BaseItemDto?> SyncPlayItem(PlayQueueUpdate queue)
 	{
@@ -90,8 +104,8 @@ public partial class VideoPlayerViewModel
 
 		_watchTitle?.Dispose();
 		var title = _watchTitle = new WatchTitle(controls, id => JellyfinClient.GetItem(id), // 1.20.1: follows the player's item, which comes after this
-			ex => logger.LogWarning("The watch party couldn't read the title's ids: {Message}", ex.Message));
-		_watchPlayer = new MpvWatchPlayer(controls, () => title.Key);
+			ex => logger.LogWarning("The watch party couldn't read the title's ids: {Kind}", ex.GetType().Name)); // the kind only: a message can hold the server's address
+		_watchPlayer = new MpvWatchPlayer(controls, title); // a new one per accepted play: how the party knows a play from the next episode
 		if (_syncQueue is not null && _syncRunner is null)
 		{
 			_syncRunner = new SyncPlayRunner(_watchPlayer, JellyfinClient.SyncTime, ready => SendSyncPlayReady(ready.IsPlaying, ready.Position));
@@ -107,7 +121,11 @@ public partial class VideoPlayerViewModel
 			session.Player = _watchPlayer;
 			_watchLine?.Dispose();
 			// the party's events come from a socket's thread: the controls change on the page's
-			_watchLine = new WatchPlayerLine(session, line => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(line, (_, text) => { MpvControls?.ShowWatchLine(text); return System.Reactive.Disposables.Disposable.Empty; }),
+			_partyLines?.Dispose();
+			_partyLines = PartyOf() is { } party // 1.23.12: who paused, who waits, why it ended; the raw status (with how far apart, each second) isn't said over the film
+				? new Services.PartyPlayerLines(party, line => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(line, (_, text) => { MpvControls?.ShowWatchLine(text); return System.Reactive.Disposables.Disposable.Empty; }))
+				: null;
+			_watchLine = new WatchPlayerLine(session, _ => { },
 				// 1.23: the top bar's chip ("Watching with Sam") and its Leave, which ends the party and lets the film go on
 				chip => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(chip, (_, text) =>
 				{
@@ -134,6 +152,8 @@ public partial class VideoPlayerViewModel
 	{
 		_watchLine?.Dispose();
 		_watchLine = null;
+		_partyLines?.Dispose();
+		_partyLines = null;
 		if (ReferenceEquals(WatchTogetherViewModel.Playing, _watchPlaying))
 		{
 			WatchTogetherViewModel.Playing = null; // (only its own: the player page that came after this one has set its own by now)

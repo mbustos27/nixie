@@ -23,7 +23,24 @@ public interface IWatchPlayer
 	Task SetPausedAsync(bool paused);
 
 	Task SetSpeedAsync(double speed);
+
+	// after 1.23.11 ("Both sides"), each with what a player that says nothing of it means
+
+	/// <summary>The title as both libraries can know it: <see cref="TitleKey"/>, and for an episode its show's ids with the season and episode.</summary>
+	WatchTitleRef? Title => TitleKey is { Length: > 0 } key ? new(false, key) : null;
+
+	/// <summary>The title's name in this library, for this PC's own screens; never sent.</summary>
+	string? Name => null;
+
+	/// <summary>Nothing can be seen yet: the title opens, its ids are being read, or its stream has run dry.</summary>
+	bool Loading => false;
+
+	/// <summary>The person at this PC paused, played or moved the video; never raised for what the party did. From any thread.</summary>
+	event Action<WatchMove>? Moved { add { } remove { } }
 }
+
+/// <summary>What the person did: paused or played (true: paused), or went to a position.</summary>
+public readonly record struct WatchMove(bool? Paused = null, TimeSpan? Position = null);
 
 public enum WatchRole { None, Host, Guest }
 
@@ -54,7 +71,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 	private IHostLink? _host;
 	private IGuestLink? _guest;
 	private CancellationTokenSource? _gather;
-	private System.Diagnostics.Stopwatch? _punchClock;
+
 	private Timer? _ticker;
 	private IWatchPlayer? _player;
 	private LinkState? _lastHost;
@@ -65,7 +82,6 @@ public sealed partial class WatchTogetherSession : IDisposable
 	private int _applying;
 	private DateTimeOffset _inviteExpires;
 	private WatchInvite? _invite; // the TCP invite that is out
-	private bool _hostPlayed;
 	private bool _nudged;
 	private double _speedBefore = 1.0;
 	private string? _hostLabel;
@@ -73,8 +89,10 @@ public sealed partial class WatchTogetherSession : IDisposable
 	private string? _myName;
 	private WatchInvite? _punchInvite; // 1.23: the direct invite that is out (host), for the room it can move to
 
-	public WatchTogetherSession(TimeProvider? time = null, bool timer = true)
+	/// <param name="log">After 1.23.11: what a party does, at Information: never a name, a title, an id or an address.</param>
+	public WatchTogetherSession(TimeProvider? time = null, bool timer = true, ILogger<WatchTogetherSession>? log = null)
 	{
+		_log = log;
 		_time = time ?? TimeProvider.System;
 		_timer = timer;
 	}
@@ -159,12 +177,39 @@ public sealed partial class WatchTogetherSession : IDisposable
 		get => _player;
 		set
 		{
+			var closed = false;
 			if (!ReferenceEquals(_player, value))
 			{
 				RestoreSpeed(_player); // the page that had it goes: its speed goes back to what the user chose
+				if (_player is { } old)
+				{
+					old.Moved -= OnMoved;
+				}
+
+				if (value is not null)
+				{
+					value.Moved += OnMoved;
+				}
+
+				lock (_talk)
+				{
+					(_held, _pending, _heldHere) = (false, null, false);
+					closed = value is null && ReferenceEquals(_player, _startPlayer) && _lead == Lead.Them && !InStep;
+					_startPlayer = PartyStarts ? value : null;
+					if (PartyStarts && _lead != Lead.Them)
+					{
+						_spent = value; // the leader stopped while the party was starting their title here: that is nobody's new start
+						PartyStarts &= value is null; // that was the party's; the next one is the person's own
+					}
+				}
 			}
 
 			_player = value;
+			if (closed)
+			{
+				StartClosed?.Invoke();
+			}
+
 			_lastSent = null;
 			_sync = new WatchSync();
 			if (IsActive)
@@ -182,6 +227,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 	public string Host(string address, int port, string myName, IPAddress? bind = null, SocialIdentity? signer = null)
 	{
 		Leave(null);
+		Began();
 		var invite = WatchInvite.Create(address, port, myName, _time.GetUtcNow());
 		var host = new DirectLinkHost(invite, myName, bind ?? BindFor(address), _time);
 		host.Start();
@@ -193,6 +239,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 
 		_host = host;
 		_inviteExpires = invite.ExpiresAt;
+		Listen(host);
 		host.Closed += () =>
 		{
 			if (ReferenceEquals(_host, host))
@@ -291,6 +338,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 
 		Leave(null);
+		Began();
 		var guest = new DirectLinkGuest();
 		var error = await guest.JoinAsync(invite, myName, _time, cancel, hostOverride).ConfigureAwait(false);
 		if (error is not null)
@@ -303,6 +351,8 @@ public sealed partial class WatchTogetherSession : IDisposable
 		// who made the invite: a friend I added whose key signed it, else nobody I know (the name inside an invite is only what its maker typed)
 		_hostLabel = knownHost ?? (invite.TrustedBy(myFriends ?? []) is { } known ? known.Name : null);
 		_with = knownHost;
+		_spent = _player;
+		Listen(guest);
 		guest.Closed += () =>
 		{
 			if (ReferenceEquals(_guest, guest))
@@ -311,7 +361,6 @@ public sealed partial class WatchTogetherSession : IDisposable
 			}
 		};
 		guest.Pinged += _clock.Add;
-		guest.HostState += TakeHostState;
 		Role = WatchRole.Guest;
 		_startedAs = Identity?.Invoke();
 		Say(JoinedLine());
@@ -365,6 +414,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		_inviteExpires = invite.ExpiresAt;
 		invite = invite with { Title = title, OneClick = with is not null }; // not in the signed bytes: an older Nixie still checks the signature (DirectLink.cs)
 		(_punchInvite, _myName) = (invite, myName);
+		Listen(link);
 		link.Closed += () =>
 		{
 			if (ReferenceEquals(_host, link) && !HostThroughRelay(link, invite, myName)) // 1.23: a one-click invite whose address moved waits in the room instead
@@ -384,7 +434,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 					if (ReferenceEquals(_host, link))
 					{
 						Say(_with is { } who ? PartyText.Watching(who) : $"{(string.IsNullOrEmpty(link.GuestName) ? "A friend" : link.GuestName)} is watching with you.");
-						LogPunch("connected");
+						NoteConnected();
 						RaiseInviteSpent();
 					}
 				}
@@ -416,7 +466,6 @@ public sealed partial class WatchTogetherSession : IDisposable
 		var error = link.TakeAnswer(code);
 		if (error is null)
 		{
-			_punchClock = System.Diagnostics.Stopwatch.StartNew();
 			Say(_with is { } who ? PartyText.Connecting(who) : PunchText.Connecting);
 		}
 
@@ -426,6 +475,8 @@ public sealed partial class WatchTogetherSession : IDisposable
 	private CancellationTokenSource BeginPunch(WatchRole role, string? with = null)
 	{
 		var gather = new CancellationTokenSource();
+		Began();
+		_spent = role == WatchRole.Guest ? _player : null;
 		lock (_lock)
 		{
 			_gather = gather;
@@ -485,7 +536,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 			}
 		};
 		link.Pinged += _clock.Add;
-		link.HostState += TakeHostState;
+		Listen(link);
 		link.Connected += () =>
 		{
 			if (!ReferenceEquals(_guest, link))
@@ -495,22 +546,19 @@ public sealed partial class WatchTogetherSession : IDisposable
 
 			DropSpare();
 			AnswerCode = null;
-			LogPunch("connected");
+			NoteConnected();
 			_lastPing = _time.GetUtcNow();
 			Say(JoinedLine());
 			_ = link.PingAsync(_time);
 		};
 		AnswerCode = answer;
 		Warning = notice;
-		_punchClock = System.Diagnostics.Stopwatch.StartNew();
 		Say(knownHost is null ? "Send your answer to your friend. Connecting directly…" : PartyText.Connecting(knownHost));
 		StandByOnRelay(link, invite, myName);
 		StartTimer();
 		return null;
 	}
 
-	/// <summary>1.20: how long the people waited (a detailed log): from the answer being taken, or made, to the path. Never an address.</summary>
-	private void LogPunch(string what) => Punch?.Log?.LogDebug("[direct link] {What} after {Ms} ms", what, (long)(_punchClock?.Elapsed.TotalMilliseconds ?? 0));
 
 	/// <summary>1.20: Settings' Direct link switch was turned off: a direct link that is still being made (the address lookup, the wait for an answer, the punch) stops. One already connected is left alone.</summary>
 	public void DirectLinkTurnedOff()
@@ -591,6 +639,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 	public void Leave(string? why)
 	{
 		IWatchPlayer? toRestore = null;
+		IWatchPlayer? waits = null;
 		lock (_lock)
 		{
 			// 1.23.11: over first, with its line, then taken apart. What reads the party with no lock (the player's chip, on the tick's
@@ -598,6 +647,8 @@ public sealed partial class WatchTogetherSession : IDisposable
 			var was = Role;
 			if (was != WatchRole.None)
 			{
+				_log?.LogInformation("[watch party] over ({Role}, {Connected}): {Why}", was, _connectedAt is null ? "never connected" : "was connected", Nameless(why is "" ? "it could not begin" : why ?? "left here"));
+				waits = _held || _heldHere ? _player : null;
 				Role = WatchRole.None;
 				Status = PartyText.Ended(why ?? "You left the watch party.", _with);
 				_party++;
@@ -619,7 +670,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 			TakenApart?.Invoke();
 			_lastHost = null;
 			_lastSent = null;
-			_hostPlayed = false;
+			ForgetTalk();
 			_clock = new ClockOffset(); // 1.20.1: the next host has its own clock, and its own first pings
 			_pings = 0;
 			_invite = null;
@@ -632,6 +683,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 		}
 
 		RestoreSpeed(toRestore);
+		PlayOn(waits);
 
 		RaiseChanged();
 	}
@@ -657,6 +709,25 @@ public sealed partial class WatchTogetherSession : IDisposable
 				// the player is already gone
 			}
 		});
+	}
+
+	/// <summary>The party had paused this video for a side that loads: with the party over it plays on.</summary>
+	private static void PlayOn(IWatchPlayer? player)
+	{
+		if (player is not null)
+		{
+			_ = Task.Run(async () =>
+			{
+				try
+				{
+					await player.SetPausedAsync(false).ConfigureAwait(false);
+				}
+				catch (Exception)
+				{
+					// the player is already gone
+				}
+			});
+		}
 	}
 
 	/// <summary>A screen's or the app's handler that throws is theirs: the party goes on (a handler that touched the screen from a socket's thread ended a direct invite half made).</summary>
@@ -709,6 +780,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 	/// </summary>
 	private void SayInParty(int party, string text)
 	{
+		text = PartyText.Sentence(text);
 		lock (_lock)
 		{
 			if (party != _party || Role == WatchRole.None)
@@ -767,93 +839,10 @@ public sealed partial class WatchTogetherSession : IDisposable
 			return;
 		}
 
-		if (Role == WatchRole.Host && _host is { } host && host.GuestName is not null && (player is not null || _hostPlayed))
+		if (IsConnected)
 		{
-			// 1.20.1: a host who left the player says so (paused, no title): the friend was held to a video that no longer plays. And the speed is the host's own
-			_hostPlayed = true;
-			var state = player is null ? new LinkState(0, true, 1.0, null, now.UtcTicks)
-				: new LinkState(player.Position.Ticks, player.Paused, double.IsFinite(player.Speed) ? Math.Clamp(player.Speed, 0.25, 4) : 1.0, player.TitleKey, now.UtcTicks);
-			var expected = _lastSent is { Paused: false } last ? last.PositionTicks + (long)((now - _lastSentAt).Ticks * last.Speed) : _lastSent?.PositionTicks;
-			if (_lastSent is null || state.Paused != _lastSent.Paused || state.TitleId != _lastSent.TitleId || state.Speed != _lastSent.Speed
-				|| Math.Abs(state.PositionTicks - (expected ?? 0)) > TimeSpan.FromSeconds(1.5).Ticks || now - _lastSentAt >= SendEvery)
-			{
-				await host.SendStateAsync(state).ConfigureAwait(false);
-				_lastSent = state;
-				_lastSentAt = now;
-			}
+			await StepAsync(party, player, now).ConfigureAwait(false);
 		}
-		else if (Role == WatchRole.Guest && _guest is { IsConnected: true } guest)
-		{
-			if (now - _lastPing >= (_pings < 5 ? TimeSpan.FromSeconds(2) : TimeSpan.FromSeconds(10)))
-			{
-				_pings++;
-				_lastPing = now;
-				await guest.PingAsync(_time).ConfigureAwait(false);
-			}
-
-			if (_lastHost is { } hostState && player is not null)
-			{
-				await FollowAsync(hostState, player, now, party).ConfigureAwait(false);
-			}
-			else if (_lastHost is null)
-			{
-				SayInParty(party, JoinedLine());
-			}
-		}
-	}
-
-	private async Task FollowAsync(LinkState host, IWatchPlayer player, DateTimeOffset now, int party)
-	{
-		var who = _hostLabel is { Length: > 0 } n ? n : "The host";
-		if (!SameTitle(host.TitleId, player.TitleKey))
-		{
-			if (_nudged)
-			{
-				RestoreSpeed(player); // 1.20.1: nothing is followed now: the speed is the user's own again
-				_sync = new WatchSync();
-			}
-
-			SayInParty(party, host.TitleId is null ? $"{who} isn't playing anything yet." : $"{who} is watching something else. Open the same title and press play.");
-			return;
-		}
-
-		var hostState = new HostState(TimeSpan.FromTicks(host.PositionTicks), TimeSpan.FromTicks(host.AtTicks), host.Paused, host.Speed);
-		var localNow = TimeSpan.FromTicks(now.UtcTicks);
-		var action = _sync.Next(hostState, _clock, player.Position, player.Paused, localNow);
-		switch (action.Kind)
-		{
-			case SyncKind.Pause:
-				await player.SetPausedAsync(true).ConfigureAwait(false);
-				if (action.Position is { } at)
-				{
-					await player.SeekAsync(at).ConfigureAwait(false);
-				}
-
-				break;
-			case SyncKind.Resume:
-				if (action.Position is { } from)
-				{
-					await player.SeekAsync(from).ConfigureAwait(false);
-				}
-
-				await player.SetPausedAsync(false).ConfigureAwait(false);
-				break;
-			case SyncKind.Seek:
-				await player.SeekAsync(action.Position ?? player.Position).ConfigureAwait(false);
-				break;
-			case SyncKind.Nudge:
-				if (!_nudged)
-				{
-					_nudged = true;
-					_speedBefore = player.Speed;
-				}
-
-				await player.SetSpeedAsync(action.Speed).ConfigureAwait(false);
-				break;
-		}
-
-		var drift = player.Position - WatchSync.HostPositionAt(hostState, _clock.ToRemote(localNow));
-		SayInParty(party, DriftText(who, host.Paused, drift));
 	}
 
 	/// <summary>"Sam is paused. In sync." / "Playing with Sam. 0.6 s behind."</summary>

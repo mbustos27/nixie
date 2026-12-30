@@ -80,6 +80,9 @@
                     IsOpen="{x:Bind ViewModel.HasMpvNotice, Mode=OneWay}"
                     Message="{x:Bind ViewModel.MpvNotice, Mode=OneWay}"
                     Severity="Warning" />
+
+                <!--  Nixie 1.23.12: the watch party's question while another film plays ("Watch it too"): above the video, over nothing  -->
+                <controls:PartyBar x:Name="PartyQuestion" InPlayer="True" RequestedTheme="Dark" />
             </StackPanel>
 
             <Grid

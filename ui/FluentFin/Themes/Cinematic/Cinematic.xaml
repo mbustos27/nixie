@@ -196,6 +196,10 @@
         <Setter Property="Margin" Value="40,112,40,168" />
         <Setter Property="Background" Value="{ThemeResource CinematicPlayerPanelBrush}" />
     </Style>
+    <!--  Nixie 1.23.12: the watch party's bar with the glass island's 8 px corners  -->
+    <Style x:Key="PartyBarStyle" TargetType="Border">
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
     <!--  Nixie 1.15 (bar): the seek bar's preview on the tabs panel's dense fill (radius 8 from the shared style, no pill)  -->
     <Style x:Key="PlayerPreviewStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource CinematicPlayerPanelBrush}" />

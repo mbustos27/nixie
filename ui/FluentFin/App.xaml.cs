@@ -128,7 +128,7 @@ public partial class App : Application
 
 	/// <summary>
 	/// Nixie 1.23 (one-click invites): the relay is the friend inbox's (on only while the inbox is on), a friend's invite gets its card (never over a
-	/// film or the sign-in screen), and a party's lines are said in the window while neither the player nor the invite screen shows them.
+	/// film or the sign-in screen).
 	/// </summary>
 	private static void WireWatchFlow(DialogCommands commands, Core.Social.WatchTogetherSession party)
 	{
@@ -136,16 +136,7 @@ public partial class App : Application
 		var flow = GetService<Core.Social.WatchFlow>();
 		flow.CanShow = () => Services.FriendLinks.CanTell;
 		flow.Said += Core.ItemUserData.Say;
-		var oneClick = false;
-		_ = new Core.Social.WatchPlayerLine(party, line =>
-		{
-			var (was, now) = (oneClick, party.IsOneClick);
-			oneClick = now;
-			if ((was || now) && !commands.IsWatchOpen && !GetService<PlayerChrome>().IsPlayerOpen)
-			{
-				Core.ItemUserData.Say(line); // "Bob can't join right now.", "Watching with Bob.": the player and the screen say their own
-			}
-		});
+		_ = GetService<Core.Social.IWatchParty>(); // 1.23.12: listens from here on; the party's bar says each line on every page, so no notice does
 		// standby, in one handler so the order is one thing: the party ends and the word that its invite is off goes out, and only then is the
 		// inbox's connection let go (two handlers ran the inbox's first, and a friend's card stayed up while this PC slept); back, it connects again
 		// 1.23.2: through PowerEvents. Subscribed here, on the window's thread, the handler was never called on a real standby
@@ -505,17 +496,58 @@ public partial class App : Application
 			services.AddSingleton<Core.Social.WatchTogetherSession>(); // Nixie 1.19 (social): one watch party at a time
 			services.AddSingleton(sp => Core.Social.Punch.PunchService.FromSettings(sp.GetRequiredService<Core.Contracts.Services.ILocalSettingsService>())); // Nixie 1.20 (hole punching)
 			services.AddDialog<Core.Social.WatchTogetherViewModel, WatchTogetherDialog>();
-			// Nixie 1.23 (one-click invites): one flow for the app; a joined invite's title opens on its page, on the window's thread
-			services.AddSingleton(sp => new Core.Social.WatchFlow(sp.GetRequiredService<Core.Social.WatchTogetherSession>(), sp.GetRequiredService<Core.Social.SocialStore>(), sp.GetRequiredService<Core.Social.Inbox.FriendInbox>())
+			// Nixie 1.23.12: a joined invite's title opens on its page, on the window's thread; the party looks up what the friend starts
+			services.AddSingleton<Core.Social.IWatchTitles>(sp => new Core.Social.WatchTitles(sp.GetRequiredService<Core.Social.SuggestionNames>(), sp.GetRequiredService<Core.SmartCollections.LibraryIndex>(), sp.GetRequiredService<IJellyfinClient>(),
+				dto => MainWindow.DispatcherQueue.TryEnqueue(() =>
+				{
+					if (!IsClosing)
+					{
+						Commands.DisplayDto(dto);
+					}
+				})));
+			services.AddSingleton<Core.Social.IWatchParty>(sp =>
 			{
-				Titles = new Core.Social.WatchTitles(sp.GetRequiredService<Core.Social.SuggestionNames>(), sp.GetRequiredService<Core.SmartCollections.LibraryIndex>(), sp.GetRequiredService<IJellyfinClient>(),
-					dto => MainWindow.DispatcherQueue.TryEnqueue(() =>
+#if !NIXIE_RELEASE
+				if (Services.HarnessParty.FromEnvironment() is { } harness)
+				{
+					return harness; // the harness's look at every state of the bar
+				}
+
+#endif
+				return new Core.Social.WatchParty(sp.GetRequiredService<Core.Social.WatchTogetherSession>(), sp.GetRequiredService<Core.Social.IWatchTitles>(), sp.GetRequiredService<Core.Social.IWatchStarter>(),
+					sp.GetRequiredService<ILogger<Core.Social.WatchParty>>());
+			});
+			// Nixie 1.23.12: what a friend starts is started here by itself, by the app's own play path
+			services.AddSingleton<Core.Social.IWatchStarter>(sp =>
+			{
+				var chrome = sp.GetRequiredService<PlayerChrome>();
+				var party = sp.GetRequiredService<Core.Social.WatchTogetherSession>();
+				var starter = new Services.PartyStarter(sp.GetRequiredService<INavigationServiceCore>(), () => chrome.IsPlayerOpen,
+					() => Services.FriendLinks.SignedInNow, act => MainWindow.DispatcherQueue.TryEnqueue(() =>
 					{
 						if (!IsClosing)
 						{
-							Commands.DisplayDto(dto);
+							act();
 						}
-					})),
+					}), () => Core.Social.WatchTogetherViewModel.Playing?.Invoke(), () => party.Player,
+					() => Services.TaskbarFlash.Ask(WinRT.Interop.WindowNative.GetWindowHandle(MainWindow)), sp.GetRequiredService<ILoggerFactory>().CreateLogger("WatchParty"))
+				{
+					CanFollow = () => sp.GetRequiredService<Core.Settings.ISettings>() is { MediaPlayer: MediaPlayerType.Mpv, MpvPlayerControls: Core.Settings.MpvPlayerControls.FluentFin },
+					Say = Core.ItemUserData.Say,
+				};
+				chrome.PropertyChanged += (_, e) =>
+				{
+					if (e.PropertyName == nameof(PlayerChrome.IsPlayerOpen) && !chrome.IsPlayerOpen)
+					{
+						starter.PlayerClosed();
+					}
+				};
+				return starter;
+			});
+			// Nixie 1.23 (one-click invites): one flow for the app
+			services.AddSingleton(sp => new Core.Social.WatchFlow(sp.GetRequiredService<Core.Social.WatchTogetherSession>(), sp.GetRequiredService<Core.Social.SocialStore>(), sp.GetRequiredService<Core.Social.Inbox.FriendInbox>())
+			{
+				Titles = sp.GetRequiredService<Core.Social.IWatchTitles>(),
 			});
 			services.AddSingleton(sp => new Core.Social.SuggestionNames(sp.GetRequiredService<IJellyfinClient>(), sp.GetRequiredService<Core.SmartCollections.LibraryIndex>(),
 				sp.GetRequiredService<Core.Services.HomeCache>(), () => sp.GetRequiredService<ITitleBarViewModel>().User)
@@ -771,6 +803,7 @@ public partial class App : Application
 			MainWindow.Activated += (_, e) => Core.Social.Sync.FriendPresence.App?.Active(e.WindowActivationState != WindowActivationState.Deactivated);
 			var watchFlow = GetService<Core.Social.WatchFlow>();
 			Controls.WatchInviteCard.Listen(watchFlow, Dialogs); // 1.23: a friend's invite, with Join and Not now
+			((MainWindow)MainWindow).FollowParty(GetService<Core.Social.IWatchParty>(), GetService<PlayerChrome>()); // 1.23.12: the party's bar, on every page
 			Services.FriendLinks.Follow(() =>
 			{
 				inbox.SayWhoAsks(); // 1.21.1: what waited for the player to close, or for a sign-in

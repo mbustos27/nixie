@@ -68,8 +68,21 @@ public sealed record PunchAnswer(byte[] Nonce, IReadOnlyList<string> Candidates,
 	private sealed record Wire([property: JsonPropertyName("n")] string? N, [property: JsonPropertyName("c")] string[]? C, [property: JsonPropertyName("u")] string? U, [property: JsonPropertyName("m")] string? M);
 }
 
+/// <summary>What both ends of a link have, after 1.23.11: either side may lead, so either side sends and hears every message.</summary>
+public interface IPartyLink : IDisposable
+{
+	/// <summary>Sends one message as it is (<see cref="LinkWire"/>, <see cref="LinkWords"/>).</summary>
+	Task SendAsync(string json);
+
+	/// <summary>Every whole message that came, its type and its body: unchecked beyond that.</summary>
+	event Action<string, JsonElement>? Heard;
+
+	/// <summary>The link is down for now and is being opened again.</summary>
+	bool IsAway => false;
+}
+
 /// <summary>What the watch party needs from the host's end of a link, whichever way it was made (a TCP port, or a hole punched in two NATs).</summary>
-public interface IHostLink : IDisposable
+public interface IHostLink : IPartyLink
 {
 	/// <summary>The friend's name once they are in; null until then.</summary>
 	string? GuestName { get; }
@@ -86,7 +99,7 @@ public interface IHostLink : IDisposable
 }
 
 /// <summary>What the watch party needs from the friend's end of a link.</summary>
-public interface IGuestLink : IDisposable
+public interface IGuestLink : IPartyLink
 {
 	/// <summary>True once the host is reached (a TCP link is made before it is handed over; a punched one takes a few seconds).</summary>
 	bool IsConnected { get; }
@@ -125,6 +138,8 @@ internal sealed class PunchedPeer : IDisposable
 	public event Action<LinkState>? State;
 
 	public event Action<PingSample>? Pinged;
+
+	public event Action<string, JsonElement>? Heard;
 
 	public event Action<string>? Closed;
 
@@ -165,6 +180,8 @@ internal sealed class PunchedPeer : IDisposable
 			var received = _time.GetUtcNow().UtcTicks;
 			Pinged?.Invoke(new PingSample(TimeSpan.FromTicks(pingAt), TimeSpan.FromTicks(received), TimeSpan.FromTicks(remote)));
 		}
+
+		Heard?.Invoke(m.Type, m.Body);
 	}
 
 	public void Dispose() => _puncher.Dispose();
@@ -223,6 +240,18 @@ public sealed class PunchedHostLink : IHostLink
 
 	public event Action? Closed;
 
+	public event Action<string, JsonElement>? Heard;
+
+	public Task SendAsync(string json)
+	{
+		if (GuestName is not null)
+		{
+			_peer?.Send(json);
+		}
+
+		return Task.CompletedTask;
+	}
+
 	/// <summary>The friend's name once their answer is in (before the path is found): for a line that says who is being connected.</summary>
 	public string? AnsweredBy { get; private set; }
 
@@ -260,6 +289,7 @@ public sealed class PunchedHostLink : IHostLink
 			_done.TrySetResult(true);
 		};
 		peer.Closed += _ => End(null);
+		peer.Heard += (type, body) => Heard?.Invoke(type, body);
 		_ = Task.Run(async () =>
 		{
 			try
@@ -326,15 +356,7 @@ public sealed class PunchedHostLink : IHostLink
 		}
 	}
 
-	public Task SendStateAsync(LinkState state)
-	{
-		if (GuestName is not null)
-		{
-			_peer?.Send(LinkWire.State(state));
-		}
-
-		return Task.CompletedTask;
-	}
+	public Task SendStateAsync(LinkState state) => SendAsync(LinkWire.State(state));
 
 	public void Dispose()
 	{
@@ -371,9 +393,22 @@ public sealed class PunchedGuestLink : IGuestLink
 		_peer.Pinged += p => Pinged?.Invoke(p);
 		_peer.Connected += () => Connected?.Invoke();
 		_peer.Closed += _ => End(null);
+		_peer.Heard += (type, body) => Heard?.Invoke(type, body);
 	}
 
 	public bool IsConnected => _puncher.IsConnected;
+
+	public event Action<string, JsonElement>? Heard;
+
+	public Task SendAsync(string json)
+	{
+		if (IsConnected)
+		{
+			_peer.Send(json);
+		}
+
+		return Task.CompletedTask;
+	}
 
 	public string? EndReason { get; private set; }
 
@@ -423,15 +458,7 @@ public sealed class PunchedGuestLink : IGuestLink
 		return Task.CompletedTask;
 	}
 
-	public Task SendStateAsync(LinkState state)
-	{
-		if (IsConnected)
-		{
-			_peer.Send(LinkWire.State(state));
-		}
-
-		return Task.CompletedTask;
-	}
+	public Task SendStateAsync(LinkState state) => SendAsync(LinkWire.State(state));
 
 	public void Dispose()
 	{

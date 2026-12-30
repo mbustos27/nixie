@@ -48,6 +48,8 @@ public static class ThemeContract
 		("PlayerPreviewStyle", "Style"),
 		// Nixie 1.23.1: the player's prompt row (TargetType StackPanel; MpvPlayerControls' PillRow, themes:ThemeStyle): a theme's own Up next
 		("PlayerPromptRowStyle", "Style"),
+		// Nixie 1.23.12: the watch party's bar (TargetType Border; Controls\PartyBar, themes:ThemeStyle); without it, the shared glass
+		("PartyBarStyle", "Style"),
 		// Nixie 1.3.1: the theatre window's frame (a ControlTemplate for Controls.TrailerFrame); without it, the shared glass frame
 		(TrailerFrameKey, "ControlTemplate"),
 	];
