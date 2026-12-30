@@ -9,7 +9,7 @@ namespace FluentFin.Core.ViewModels;
 public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalCommands commands) : ObservableObject, INavigationAware, IKeptOnBack
 {
 	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(PlayLabel), nameof(HasResumePoint))]
+	[NotifyPropertyChangedFor(nameof(PlayLabel), nameof(HasResumePoint), nameof(PlayNote))]
 	public partial BaseItemDto Dto { get; set; }
 
 	/// <summary>fluentfin-mpv: the play button's text, "Resume at 12:34" when the episode has a resume point.</summary>
@@ -17,6 +17,21 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 
 	/// <summary>fluentfin-mpv: shows "Play from beginning" next to Resume.</summary>
 	public bool HasResumePoint => ItemLabels.ResumePosition(Dto) is not null;
+
+	/// <summary>Nixie 1.23.12: what is left of the episode, beside Editorial's Resume ("44 min left"); "" without a resume point.</summary>
+	public string PlayNote => HasResumePoint ? EditorialHome.TimeLeft(Dto) : "";
+
+	// Nixie 1.23.12: the page's own title marked or played, here or on another surface: Play's label follows (OwnUserData)
+	private OwnUserData? _own;
+
+	private OwnUserData Own => _own ??= new OwnUserData(() => Dto, TellPlay);
+
+	private void TellPlay()
+	{
+		OnPropertyChanged(nameof(PlayLabel));
+		OnPropertyChanged(nameof(HasResumePoint));
+		OnPropertyChanged(nameof(PlayNote));
+	}
 
 	[ObservableProperty]
 	public partial IList<MediaStream> AudioStreams { get; set; }
@@ -82,7 +97,11 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 	/// <summary>fluentfin-mpv: this episode could not be loaded: said on the page, with Retry (docs/research/ux-review.md §3.11).</summary>
 	public LoadState State { get; } = new("this episode");
 
-	public Task OnNavigatedFrom() => Task.CompletedTask;
+	public Task OnNavigatedFrom()
+	{
+		_own?.Stop();
+		return Task.CompletedTask;
+	}
 
 	// ---- Nixie 1.7.4: Back shows the episode's page as it was (IKeptOnBack) ---------------------------------------------------
 
@@ -94,7 +113,14 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 	/// </summary>
 	public async Task Returned(object parameter, bool stale)
 	{
-		if (!stale || Dto?.Id is not { } id)
+		if (Dto?.Id is not { } id)
+		{
+			return;
+		}
+
+		Own.Listen(id);
+		TellPlay(); // what was told while the page was away may be on its record already (its header's), with nobody to say so
+		if (!stale)
 		{
 			return;
 		}
@@ -103,7 +129,7 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 		// 1.8.1 (BH-175-q2, the review): written only while this refresh is the newest (an older one answering last overwrote it)
 		await State.RefreshBehindAsync(async newest =>
 		{
-			var fresh = await Services.AnswerTrace.Own(() => jellyfinClient.GetItem(id));
+			var fresh = await Services.AnswerTrace.Own(() => Own.Read(() => jellyfinClient.GetItem(id), newest));
 			if (fresh is null)
 			{
 				return LoadMessages.CouldNotLoad("this episode", mayBeGone: true); // 1.23.11: gone, not "refused"
@@ -111,8 +137,7 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 
 			if (newest() && KeptCards.RefreshItem(shown, fresh))
 			{
-				OnPropertyChanged(nameof(PlayLabel));
-				OnPropertyChanged(nameof(HasResumePoint));
+				TellPlay();
 			}
 
 			return LoadOutcome.Loaded;
@@ -128,12 +153,13 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 
 	partial void OnSelectedSubtitleChanged(MediaStream? value) => _streamsPicked |= _streamsPreselected && value is not null;
 
+	// Nixie 1.23.12: nothing while the title isn't in (it opened the player, which said "Nothing to play.")
 	[RelayCommand]
-	private Task Play() => commands.Play(Dto, PlaybackSelection.From(SelectedAudio, SelectedSubtitle), _streamsPicked);
+	private Task Play() => Dto is null ? Task.CompletedTask : commands.Play(Dto, PlaybackSelection.From(SelectedAudio, SelectedSubtitle), _streamsPicked);
 
 	// fluentfin-mpv: the secondary action next to Resume (docs/research/ux-review.md I2)
 	[RelayCommand]
-	private Task PlayFromBeginning() => commands.Play(Dto, PlaybackSelection.From(SelectedAudio, SelectedSubtitle), _streamsPicked, fromBeginning: true);
+	private Task PlayFromBeginning() => Dto is null ? Task.CompletedTask : commands.Play(Dto, PlaybackSelection.From(SelectedAudio, SelectedSubtitle), _streamsPicked, fromBeginning: true);
 
 	public async Task OnNavigatedTo(object parameter)
 	{
@@ -147,6 +173,7 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 			return;
 		}
 
+		Own.Listen(id);
 		await State.RunAsync(async () =>
 		{
 			// Nixie 1.4.1: the season's episodes ("Up next") asked with the episode itself, from what the page was opened with
@@ -179,7 +206,7 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 	private async Task UpdateEpisode(Guid id)
 	{
 		_streamsPreselected = _streamsPicked = false;
-		var episode = await Services.AnswerTrace.Own(() => jellyfinClient.GetItem(id)); // 1.23.11: "gone" is judged by this answer alone
+		var episode = await Services.AnswerTrace.Own(() => Own.Read(() => jellyfinClient.GetItem(id))); // 1.23.11: "gone" is judged by this answer alone
 		if (episode is null)
 		{
 			return;
@@ -208,16 +235,12 @@ public partial class EpisodeViewModel(IJellyfinClient jellyfinClient, GlobalComm
 			HasSubtitles = SubtitleStreams.Count > 1;
 		}
 
-		if (Dto.MediaSources is { Count: 1 } sources)
+		// Nixie 1.23.12: a title with two or more versions too (the page lists the first one's tracks; its picker was empty), and "Off"
+		// when the default isn't among the tracks
+		if (Dto.MediaSources is { Count: > 0 } sources)
 		{
-			if (sources[0].DefaultSubtitleStreamIndex > 0)
-			{
-				SelectedSubtitle = SubtitleStreams.FirstOrDefault(x => x.Index == sources[0].DefaultSubtitleStreamIndex);
-			}
-			else
-			{
-				SelectedSubtitle = SubtitleStreams.FirstOrDefault();
-			}
+			var chosen = sources[0].DefaultSubtitleStreamIndex is > 0 and var index ? SubtitleStreams.FirstOrDefault(x => x.Index == index) : null;
+			SelectedSubtitle = chosen ?? SubtitleStreams.FirstOrDefault();
 		}
 
 		_streamsPreselected = true;

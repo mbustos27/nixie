@@ -144,9 +144,9 @@ public sealed class SignInEndedWordsTests : IDisposable
 		await ItemUserData.SetFavoriteAsync(_client.Object, film, false);
 
 		Assert.Equal(2, _refused.Count);
-		Assert.StartsWith("Couldn't add Heat to your favourites: ", _refused[0], StringComparison.Ordinal);
+		Assert.StartsWith("Couldn't add Heat to your favorites: ", _refused[0], StringComparison.Ordinal);
 		Assert.EndsWith(" had a problem answering just now. Try again; if it keeps happening, its owner may need to know.", _refused[0], StringComparison.Ordinal);
-		Assert.StartsWith("Couldn't remove Heat from your favourites: Nixie couldn't reach ", _refused[1], StringComparison.Ordinal);
+		Assert.StartsWith("Couldn't remove Heat from your favorites: Nixie couldn't reach ", _refused[1], StringComparison.Ordinal);
 		Assert.EndsWith(" just now. Check this PC's connection, then try again.", _refused[1], StringComparison.Ordinal);
 
 		// taken: nothing to say

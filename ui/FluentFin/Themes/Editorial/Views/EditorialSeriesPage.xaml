@@ -9,6 +9,7 @@
     x:Class="FluentFin.Themes.Editorial.Views.EditorialSeriesPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:FluentFin.Converters"
     xmlns:controls="using:FluentFin.Controls"
     xmlns:ec="using:FluentFin.Themes.Editorial.Controls"
     xmlns:local="using:FluentFin.Themes.Editorial.Views"
@@ -17,7 +18,7 @@
     Background="{ThemeResource EditorialGroundBrush}">
 
     <Grid>
-        <ScrollViewer x:Name="PageContent">
+        <ScrollViewer x:Name="PageContent" Visibility="{x:Bind c:ItemRowConverters.ItemContent(ViewModel.State.Status), Mode=OneWay}">
             <StackPanel>
                 <ec:EditorialItemHeader
                     x:Name="Header"
@@ -93,6 +94,7 @@
                                 Text="{x:Bind ViewModel.EpisodesMessage, Mode=OneWay}"
                                 TextWrapping="Wrap" />
                             <Button
+                                x:Name="EpisodesRetryButton"
                                 Command="{x:Bind ViewModel.RetrySeasonCommand}"
                                 Content="{x:Bind ViewModel.EpisodesRetryText, Mode=OneWay}"
                                 Style="{StaticResource NixieCompactButtonStyle}"
@@ -102,6 +104,7 @@
                         <HyperlinkButton
                             Command="{x:Bind root:App.Commands.DisplayDtoCommand}"
                             CommandParameter="{x:Bind ViewModel.SelectedSeason, Mode=OneWay}"
+                            Visibility="{x:Bind ViewModel.HasSelectedSeason, Mode=OneWay}"
                             Content="{x:Bind ViewModel.SeasonDetailsText, Mode=OneWay}"
                             Style="{StaticResource NixieLinkButtonStyle}" />
                     </StackPanel>

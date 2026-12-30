@@ -2152,7 +2152,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 				IsLoading = true;
 				try
 				{
-					var dto = await JellyfinClient.GetItem(id);
+					var dto = await AnswerTrace.Own(() => JellyfinClient.GetItem(id)); // 1.23.12: "gone" is judged by the library's own answers alone
 					lookup.Token.ThrowIfCancellationRequested();
 					return dto is null ? LoadMessages.CouldNotLoad("this library", mayBeGone: true) : await Initialize(dto);
 				}
@@ -2234,7 +2234,9 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			{
 				reader.Waiting = left => ServerWaits(reader, left);
 			}
-			var first = playlist ? (await JellyfinClient.GetPlaylistItems(dto.Id!.Value))?.Items : fromIndex?.Select(x => x.Dto).ToList() ?? await reader!.ReadFirstAsync(cancellationToken);
+			// (1.23.12: AnswerTrace.Own: "gone" is judged by the answers to these alone, not by what the page asks for beside them)
+			var first = playlist ? (await AnswerTrace.Own(() => JellyfinClient.GetPlaylistItems(dto.Id!.Value)))?.Items
+				: fromIndex?.Select(x => x.Dto).ToList() ?? await AnswerTrace.Own(() => reader!.ReadFirstAsync(cancellationToken));
 			cancellationToken.ThrowIfCancellationRequested();
 
 			if (first is null)
@@ -2271,7 +2273,7 @@ public partial class LibraryViewModel : ObservableObject, INavigationAware, IKep
 			// Nixie 1.13 (D2): a genre page whose first page holds none of its genre's titles (the library's newest 100: a rare genre's
 			// are further on) reads on until one comes, or every page is in: "Nothing in Western here" only when it is so
 			// (1.23.10: the first screen waits on these pages, so not through a pause the server asks for: it fails, and the page says why)
-			while (_genre is not null && _all.Count == 0 && reader is { IsDone: false, HasFailed: false } && await reader.ReadNextAsync(cancellationToken, waitPauses: false) is { } more)
+			while (_genre is not null && _all.Count == 0 && reader is { IsDone: false, HasFailed: false } && await AnswerTrace.Own(() => reader.ReadNextAsync(cancellationToken, waitPauses: false)) is { } more)
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 				Add(more);

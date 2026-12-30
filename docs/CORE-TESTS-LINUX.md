@@ -22,7 +22,7 @@ test again alone. One that then passes is a flake to fix or report; one that fai
 
 ## Skipped off Windows
 
-50 test methods. A pass on Linux says nothing about these: run them on Windows before a release.
+54 test methods. A pass on Linux says nothing about these: run them on Windows before a release.
 
 | Test | Why |
 |---|---|
@@ -66,6 +66,8 @@ test again alone. One that then passes is a flake to fix or report; one that fai
 | `RunDevDataFolderTests.SharedData_StartsOnTheInstalledCopysFolder_OnlyWhenAskedFor` | needs Windows: runs a script in Windows PowerShell (powershell.exe) |
 | `RunDevDataFolderTests.TheSelfTest_IsOnTheSameOwnFolder` | needs Windows: runs a script in Windows PowerShell (powershell.exe) |
 | `RunDevDataFolderTests.TheVariable_IsLeftToNixie_AndNamedAsTheDataFolder` | needs Windows: runs a script in Windows PowerShell (powershell.exe) |
+| `TestWaitsTests.AProgramThatDoesNotEnd_FailsTheTestAtItsLimit` | needs Windows: runs a script in Windows PowerShell (powershell.exe) |
+| `TestWaitsTests.AProgramThatFillsItsErrorOutputFirst_IsReadToItsEnd` | needs Windows: runs a script in Windows PowerShell (powershell.exe) |
 | `TmdbTokenBuildTests.RequireAppTmdbToken_RefusesABuildWithoutIt` | needs Windows: runs a script in Windows PowerShell (powershell.exe) |
 | `TmdbTokenBuildTests.ThePublishVariable_IsSetForTheBlockAlone_AndTakenAwayAfter_EvenOnAFailure` | needs Windows: runs a script in Windows PowerShell (powershell.exe) |
 | `TmdbTokenBuildTests.ThePublishsGeneratedCopies_AreDeleted` | needs Windows: runs a script in Windows PowerShell (powershell.exe) |

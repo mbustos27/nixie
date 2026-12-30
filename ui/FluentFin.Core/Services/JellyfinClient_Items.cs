@@ -401,6 +401,7 @@ public partial class JellyfinClient
 			return;
 		}
 
+		var trace = AnswerTrace.Begin();
 		try
 		{
 			await _jellyfinApiClient.Items[id].DeleteAsync();
@@ -408,6 +409,7 @@ public partial class JellyfinClient
 		catch (Exception ex)
 		{
 			logger.LogError(ex, @"Unhandled exception");
+			ItemUserData.SayRefused(ItemUserData.RefusedText($"Couldn't delete {ItemLabels.ActionTarget(dto)}", trace)); // Nixie 1.23.12: it said nothing
 			return;
 		}
 	}

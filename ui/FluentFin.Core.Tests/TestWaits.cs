@@ -7,6 +7,9 @@ namespace FluentFin.Core.Tests;
 /// </summary>
 internal static class TestWaits
 {
+	/// <summary>How long <see cref="Run"/> waits for a program.</summary>
+	public const int DefaultSeconds = 180;
+
 	public static async Task Until(Func<bool> done, string what, int seconds = 30)
 	{
 		for (var waited = System.Diagnostics.Stopwatch.StartNew(); !done() && waited.Elapsed < TimeSpan.FromSeconds(seconds);)
@@ -15,6 +18,35 @@ internal static class TestWaits
 		}
 
 		Assert.True(done(), $"waited {seconds} s for {what}");
+	}
+
+	/// <summary>
+	/// Nixie 1.23.12: runs a program to its end and gives what it wrote. Both outputs are read at once and within the limit: read to
+	/// their end first, a program that hung was waited for without one (the limit was looked at only after), and one that filled the
+	/// output not being read hung for good. Past the limit it is ended, and the test fails. The limit is for a program that hangs: a git or
+	/// a PowerShell on a busy machine takes tens of seconds.
+	/// </summary>
+	public static (int ExitCode, string Output, string Error) Run(System.Diagnostics.ProcessStartInfo start, int seconds = DefaultSeconds)
+	{
+		using var process = System.Diagnostics.Process.Start(start)!;
+		var output = process.StandardOutput.ReadToEndAsync();
+		var error = process.StandardError.ReadToEndAsync();
+		var limit = TimeSpan.FromSeconds(seconds);
+		if (!Task.WaitAll([output, error], limit) || !process.WaitForExit(limit))
+		{
+			try
+			{
+				process.Kill();
+			}
+			catch (InvalidOperationException)
+			{
+				// it ended meanwhile
+			}
+
+			Assert.Fail($"{Path.GetFileName(start.FileName)} did not end in {seconds} s");
+		}
+
+		return (process.ExitCode, output.Result, error.Result);
 	}
 }
 

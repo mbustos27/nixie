@@ -290,6 +290,13 @@ public sealed class SeriesEpisodes : IDisposable
 	/// </summary>
 	private readonly Dictionary<Guid, (Task<IReadOnlyList<BaseItemDto>?> Answer, int Changes)> _asking = [];
 
+	/// <summary>
+	/// Nixie 1.23.12: the changes told (<see cref="Apply"/>) while each of these requests is on its way, in order: its answer may be from
+	/// before them (an episode marked while the show's episodes were still loading left Play on it), so they are applied to it as to
+	/// the kept ones.
+	/// </summary>
+	private readonly List<List<ItemUserDataChangedEventArgs>> _toldMeanwhile = [];
+
 	/// <summary>The series' episodes in play order; null when they could not be loaded.</summary>
 	public async Task<IReadOnlyList<BaseItemDto>?> Get(Guid seriesId)
 	{
@@ -321,6 +328,12 @@ public sealed class SeriesEpisodes : IDisposable
 		}
 
 		IReadOnlyList<BaseItemDto>? episodes = null;
+		List<ItemUserDataChangedEventArgs> told = [];
+		lock (_lock)
+		{
+			_toldMeanwhile.Add(told);
+		}
+
 		try
 		{
 			var readAt = _time.GetTimestamp();
@@ -331,6 +344,11 @@ public sealed class SeriesEpisodes : IDisposable
 				episodes = list;
 				lock (_lock)
 				{
+					foreach (var change in told)
+					{
+						Patch(list, seriesId, change.ItemId, change.UserData);
+					}
+
 					_entries[seriesId] = new Entry(list, readAt, changes);
 				}
 			}
@@ -343,6 +361,7 @@ public sealed class SeriesEpisodes : IDisposable
 			mine.TrySetResult(episodes);
 			lock (_lock)
 			{
+				_toldMeanwhile.Remove(told);
 				if (_asking.TryGetValue(seriesId, out var asking) && asking.Answer == mine.Task)
 				{
 					_asking.Remove(seriesId);
@@ -391,6 +410,10 @@ public sealed class SeriesEpisodes : IDisposable
 				Patch(entry.Episodes, seriesId, change.ItemId, change.UserData);
 			}
 
+			foreach (var told in _toldMeanwhile)
+			{
+				told.Add(change);
+			}
 		}
 	}
 

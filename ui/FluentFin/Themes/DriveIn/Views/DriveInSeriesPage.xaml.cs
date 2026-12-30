@@ -25,6 +25,8 @@ public sealed partial class DriveInSeriesPage : Page
 		// Nixie 1.4.1: the season tubes are made anew for each season shown: the current one gets the keyboard back (it fell
 		// to "Season N details")
 		FluentFin.Controls.SeasonPillFocus.Keep(this, ViewModel, SeasonTubes);
+		// Nixie 1.23.12: Try again goes once the seasons are in: the keyboard on it goes to the first episode (RetryFocus)
+		FluentFin.Controls.RetryFocus.Keep(this, ViewModel, EpisodesRetryButton, state => Showtimes.FocusEpisode(null, state), SeasonTubes);
 		// Nixie 1.23.6 (the overlap hunt's SEASON-1): the season shown is on screen in the tubes (a long show in a narrow window)
 		FluentFin.Controls.CurrentInView.Keep(this, ViewModel, SeasonTubesScroller, SeasonTubes, SeasonTubesHost);
 		// Nixie 1.5: the seasons either side get their stills asked ahead, as the showtimes ask them

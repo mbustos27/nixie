@@ -126,6 +126,6 @@ public static class UpdateText
 		}
 
 		var time = local.ToString("HH:mm", CultureInfo.InvariantCulture);
-		return local.Date == today.AddDays(-1) ? $"yesterday at {time}" : $"{local.ToString("ddd d MMM", CultureInfo.InvariantCulture)} at {time}";
+		return local.Date == today.AddDays(-1) ? $"yesterday at {time}" : $"{local.ToString("ddd MMM d", CultureInfo.InvariantCulture)} at {time}";
 	}
 }

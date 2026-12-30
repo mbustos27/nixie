@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.24.1 - 2026-12-30
+
+Fixes from a review of Home and of the film, show, season and episode pages.
+
+- **Film, show, season and episode pages**
+  - After you stop a film or episode part way, its page offers Resume and Play from start right away.
+  - Marking a film or episode watched, or resetting its progress, clears Resume on its page.
+  - A show whose seasons couldn't be loaded says so and offers Try again.
+  - A page that couldn't be loaded no longer shows a Play button, and the keyboard is on Try again.
+  - In narrow windows, episode menus (Classic), the Cast & crew link (Editorial) and the cast names (Drive-in) are no
+    longer cut off.
+  - A refused delete or progress reset now says so.
+- **"No longer on the server"**
+  - Nixie says this only when the server itself says it about that title, not when the server is busy, refuses the
+    request or is down.
+- **Home**
+  - Going Back to a Home that couldn't load everything tries again, and the message goes away once the rows load.
+  - Try again on New films and New shows works after you leave Home and come back.
+  - Going Back to Home no longer shows an older Continue watching row.
+  - Home no longer says there is nothing to watch when its New rows couldn't be loaded.
+  - Editorial: the keyboard stays on its Up next title when Home refreshes, and returns to it with Back and after Undo.
+  - Home reads less from the server after you mark or favorite something and go back.
+- **Dates**
+  - Episode and update dates are month first, as everywhere else: "Mar 28, 2022".
+
+Known: after Back from the player to Home in Classic and Cinematic, Play can name another title. In Editorial, Back to Home
+can put the keyboard on Full details. In Drive-in, Back to a show can land a little off from where you were. These were
+there before 1.24.1.
+
+Not checked: a real server, a real mouse or gamepad, 150% scaling, high contrast, a screen reader. The TV app does not have
+these fixes yet.
+
 ## 1.24.0 - 2026-12-30
 
 Watch together, reworked: pressing play is enough.

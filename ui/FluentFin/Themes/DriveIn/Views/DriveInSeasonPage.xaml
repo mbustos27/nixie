@@ -36,7 +36,7 @@
     </Page.Resources>
 
     <Grid>
-        <ScrollViewer x:Name="PageContent">
+        <ScrollViewer x:Name="PageContent" Visibility="{x:Bind c:ItemRowConverters.ItemContent(ViewModel.State.Status), Mode=OneWay}">
             <StackPanel>
                 <!--  the marquee board over the backdrop  -->
                 <dc:ItemStage

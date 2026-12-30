@@ -29,7 +29,20 @@ public sealed class G4FixTests
 	[InlineData("Themes", "Cinematic", "Views", "CinematicMoviePage.xaml")]
 	[InlineData("Themes", "DriveIn", "Views", "DriveInMoviePage.xaml")]
 	[InlineData("Themes", "Editorial", "Views", "EditorialMoviePage.xaml")]
-	public void EveryThemesFilmPage_HidesPlayAndItsOtherContent_BehindCouldntLoad(params string[] path)
+	// 1.23.12: every title page (a show's, a season's and an episode's kept Play, with the keyboard on it: "Nothing to play.")
+	[InlineData("Views", "SeriesPage.xaml")]
+	[InlineData("Themes", "Cinematic", "Views", "CinematicSeriesPage.xaml")]
+	[InlineData("Themes", "DriveIn", "Views", "DriveInSeriesPage.xaml")]
+	[InlineData("Themes", "Editorial", "Views", "EditorialSeriesPage.xaml")]
+	[InlineData("Views", "SeasonPage.xaml")]
+	[InlineData("Themes", "Cinematic", "Views", "CinematicSeasonPage.xaml")]
+	[InlineData("Themes", "DriveIn", "Views", "DriveInSeasonPage.xaml")]
+	[InlineData("Themes", "Editorial", "Views", "EditorialSeasonPage.xaml")]
+	[InlineData("Views", "EpisodePage.xaml")]
+	[InlineData("Themes", "Cinematic", "Views", "CinematicEpisodePage.xaml")]
+	[InlineData("Themes", "DriveIn", "Views", "DriveInEpisodePage.xaml")]
+	[InlineData("Themes", "Editorial", "Views", "EditorialEpisodePage.xaml")]
+	public void EveryThemesTitlePage_HidesPlayAndItsOtherContent_BehindCouldntLoad(params string[] path)
 	{
 		// Editorial's showed Play, Watched, Favourite and an empty Audio picker behind "Couldn't load this movie" (the gate's
 		// lifecycle check, offline)

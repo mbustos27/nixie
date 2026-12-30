@@ -55,9 +55,6 @@ public sealed partial class EditorialEpisodePage : Page
 	public static string Kicker(BaseItemDto? dto) =>
 		string.Join(" · ", new[] { dto?.SeriesName?.Trim(), FluentFin.Core.ItemLabels.EpisodeCode(dto) }.Where(x => !string.IsNullOrEmpty(x))).ToUpperInvariant();
 
-	/// <summary>Beside Resume: what is left of the episode.</summary>
-	public static string Left(BaseItemDto? dto) => dto?.UserData?.PlaybackPositionTicks is > 0 ? EditorialHome.TimeLeft(dto) : "";
-
 	public static Visibility Shown(int count) => count > 0 ? Visibility.Visible : Visibility.Collapsed;
 }
 

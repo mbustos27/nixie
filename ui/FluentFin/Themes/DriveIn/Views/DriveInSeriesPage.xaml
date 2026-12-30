@@ -37,7 +37,7 @@
     </Page.Resources>
 
     <Grid>
-        <ScrollViewer x:Name="PageContent">
+        <ScrollViewer x:Name="PageContent" Visibility="{x:Bind c:ItemRowConverters.ItemContent(ViewModel.State.Status), Mode=OneWay}">
             <StackPanel>
                 <!--  the marquee board over the backdrop  -->
                 <dc:ItemStage
@@ -177,6 +177,7 @@
                                 VerticalAlignment="Center"
                                 Command="{x:Bind root:App.Commands.DisplayDtoCommand}"
                                 CommandParameter="{x:Bind ViewModel.SelectedSeason, Mode=OneWay}"
+                                Visibility="{x:Bind ViewModel.HasSelectedSeason, Mode=OneWay}"
                                 Content="{x:Bind ViewModel.SeasonDetailsText, Mode=OneWay}"
                                 Style="{StaticResource NixieLinkButtonStyle}" />
                         </Grid>
@@ -215,6 +216,7 @@
                                         Text="{x:Bind ViewModel.EpisodesMessage, Mode=OneWay}"
                                         TextWrapping="Wrap" />
                                     <Button
+                                        x:Name="EpisodesRetryButton"
                                         Command="{x:Bind ViewModel.RetrySeasonCommand}"
                                         Content="{x:Bind ViewModel.EpisodesRetryText, Mode=OneWay}"
                                         Style="{StaticResource NixieButtonStyle}"

@@ -247,10 +247,8 @@ public sealed class TraktClientIdBuildTests
 				start.ArgumentList.Add(arg);
 			}
 
-			using var git = Process.Start(start)!;
-			var output = git.StandardOutput.ReadToEnd();
-			git.StandardError.ReadToEnd();
-			return git.WaitForExit(60_000) && git.ExitCode == 0 ? output : null;
+			var git = TestWaits.Run(start);
+			return git.ExitCode == 0 ? git.Output : null;
 		}
 		catch (System.ComponentModel.Win32Exception)
 		{
@@ -285,12 +283,9 @@ public sealed class TraktClientIdBuildTests
 				start.Environment[name] = value;
 			}
 
-			using var process = Process.Start(start)!;
-			var stdout = process.StandardOutput.ReadToEndAsync();
-			var stderr = process.StandardError.ReadToEnd();
-			Assert.True(process.WaitForExit(60_000), "powershell did not end");
-			var all = stdout.Result + stderr;
-			Assert.True(process.ExitCode == 0, "the helper failed: " + Redact(all, env));
+			var ran = TestWaits.Run(start);
+			var all = ran.Output + ran.Error;
+			Assert.True(ran.ExitCode == 0, "the helper failed: " + Redact(all, env));
 			return all;
 		}
 		finally

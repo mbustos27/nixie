@@ -48,7 +48,7 @@
         shared season pills do) and the season's episodes as stills (Enter or a click plays one). Below: the details and cast.
     -->
     <Grid>
-        <ScrollViewer x:Name="PageContent">
+        <ScrollViewer x:Name="PageContent" Visibility="{x:Bind c:ItemRowConverters.ItemContent(ViewModel.State.Status), Mode=OneWay}">
             <StackPanel>
                 <cc:CinematicItemStage x:Name="Stage" Dto="{x:Bind ViewModel.Dto, Mode=OneWay}">
                     <cc:CinematicItemStage.PrimaryActions>

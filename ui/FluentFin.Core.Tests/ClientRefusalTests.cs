@@ -38,6 +38,32 @@ public sealed class ClientRefusalTests : IAsyncLifetime
 		return Task.CompletedTask;
 	}
 
+	/// <summary>Nixie 1.23.12: a delete the server refused said nothing: the card stayed, with no word why. One it took says nothing.</summary>
+	[Theory]
+	[InlineData(403, true)]
+	[InlineData(500, true)]
+	[InlineData(204, false)]
+	public async Task ADeleteTheServerRefused_SaysSo(int status, bool words)
+	{
+		var id = Guid.NewGuid();
+		_server.Respond($"/Items/{id}", status, "");
+		var said = new List<string>();
+		void Hear(object? s, string text) => said.Add(text);
+		ItemUserData.Refused += Hear;
+		try
+		{
+			await _client.DeleteItem(new BaseItemDto { Id = id, Type = BaseItemDto_Type.Movie, Name = "Delete 12312", CanDelete = true });
+		}
+		finally
+		{
+			ItemUserData.Refused -= Hear;
+		}
+
+		var mine = said.Where(x => x.Contains("Delete 12312", StringComparison.Ordinal)).ToList();
+		Assert.Equal(words ? 1 : 0, mine.Count);
+		Assert.All(mine, x => Assert.StartsWith("Couldn't delete Delete 12312: ", x, StringComparison.Ordinal));
+	}
+
 	[Theory]
 	[InlineData(200, "true", "true", QuickConnectApproval.Approved)]
 	[InlineData(200, "false", "true", QuickConnectApproval.NoSuchCode)]

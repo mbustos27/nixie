@@ -8,6 +8,7 @@
     x:Class="FluentFin.Themes.Editorial.Views.EditorialEpisodePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:FluentFin.Converters"
     xmlns:controls="using:FluentFin.Controls"
     xmlns:core="using:FluentFin.Core"
     xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
@@ -17,14 +18,14 @@
     Background="{ThemeResource EditorialGroundBrush}">
 
     <Grid>
-        <ScrollViewer x:Name="PageContent">
+        <ScrollViewer x:Name="PageContent" Visibility="{x:Bind c:ItemRowConverters.ItemContent(ViewModel.State.Status), Mode=OneWay}">
             <StackPanel>
                 <ec:EditorialItemHeader
                     x:Name="Header"
                     CastRequested="Header_CastRequested"
                     Dto="{x:Bind ViewModel.Dto, Mode=OneWay}"
                     Kicker="{x:Bind local:EditorialEpisodePage.Kicker(ViewModel.Dto), Mode=OneWay}"
-                    PlayNote="{x:Bind local:EditorialEpisodePage.Left(ViewModel.Dto), Mode=OneWay}">
+                    PlayNote="{x:Bind ViewModel.PlayNote, Mode=OneWay}">
                     <ec:EditorialItemHeader.PrimaryActions>
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <!--  the view's one Primary: "Resume at 12:34" or "Play"  -->

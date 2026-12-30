@@ -387,7 +387,7 @@ public static class CinematicLabels
 		: episode.IndexNumberEnd is { } end && end > number ? string.Create(CultureInfo.InvariantCulture, $"E{number}–E{end}")
 		: string.Create(CultureInfo.InvariantCulture, $"E{number}");
 
-	/// <summary>"52 min · 44 min left · Aired 21 Mar 2022", "49 min · Watched": an episode still's second line.</summary>
+	/// <summary>"52 min · 44 min left · Aired Mar 21, 2022", "49 min · Watched": an episode still's second line.</summary>
 	public static string EpisodeMeta(BaseItemDto? episode)
 	{
 		if (episode is null)
@@ -414,7 +414,7 @@ public static class CinematicLabels
 
 		if (episode.PremiereDate is { } aired)
 		{
-			parts.Add("Aired " + aired.ToString("d MMM yyyy", CultureInfo.InvariantCulture));
+			parts.Add("Aired " + aired.ToString("MMM d, yyyy", CultureInfo.InvariantCulture));
 		}
 
 		return string.Join(" · ", parts);

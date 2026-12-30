@@ -463,7 +463,7 @@ public sealed class SiloIndexReadsTests
 		budget.Delay = (_, _) =>
 		{
 			Interlocked.Increment(ref waits);
-			return Task.Delay(Timeout.Infinite); // a wait would hang the test
+			return Task.FromException(new InvalidOperationException("a held read waited")); // counted above: a wait fails the test, never hangs the run
 		};
 		budget.HoldFor(TimeSpan.FromSeconds(600)); // Silo asked for ten minutes
 		var asked = silo.Asked.Count;

@@ -226,7 +226,7 @@ public static class EditorialItemTitle
 
 	/// <summary>
 	/// "2022 – 2025 · TV-14 · Mystery, Drama · ★ 8.4" (a series), "2015 · PG-13 · 2h 04m · Romance, Drama · ★ 7.1" (a film),
-	/// "28 Mar 2022 · TV-14 · 52m" (an episode).
+	/// "Mar 28, 2022 · TV-14 · 52m" (an episode).
 	/// </summary>
 	public static string Meta(BaseItemDto? dto)
 	{
@@ -244,7 +244,7 @@ public static class EditorialItemTitle
 					: dto.Status?.Equals("Continuing", StringComparison.OrdinalIgnoreCase) == true ? $"{start} – present" : start.ToString(CultureInfo.InvariantCulture));
 				break;
 			case BaseItemDto_Type.Episode when dto.PremiereDate is { } aired:
-				parts.Add(aired.ToString("d MMM yyyy", CultureInfo.InvariantCulture));
+				parts.Add(aired.ToString("MMM d, yyyy", CultureInfo.InvariantCulture));
 				break;
 			default:
 				if (dto.ProductionYear is > 0 and var year)

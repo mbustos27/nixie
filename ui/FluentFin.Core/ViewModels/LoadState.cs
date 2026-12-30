@@ -251,6 +251,18 @@ public sealed partial class LoadState : ObservableObject
 		return true;
 	}
 
+	/// <summary>
+	/// Nixie 1.23.12 (the 1.23.11 Home review, H4): what this said couldn't be loaded has been read since, by a read that is no load of
+	/// the page: <paramref name="outcome"/> is shown in place of the failure or the warning. Nothing changes when neither shows.
+	/// </summary>
+	public void ReadSince(LoadOutcome outcome)
+	{
+		if (HasProblem || IsFailed)
+		{
+			Set(outcome);
+		}
+	}
+
 	/// <summary>Forgets the shown state (the page was left): a load still running ends unseen.</summary>
 	public void Reset()
 	{
@@ -356,8 +368,9 @@ public static class LoadMessages
 		return Services.AnswerTrace.Current switch
 		{
 			{ Withheld: not null } => CheckServer(button),
-			{ Refused: true } => $"{server} refused the request. {(button ? "Select Try again" : "Try again")}; if it keeps happening, its owner may need to know.",
+			// 1.23.12 (the review's M-2): busy first: a load's reads can be answered both ways (one title gone, the rest told to wait), and waiting helps
 			{ Busy: true } => $"{server} is busy just now. {(button ? "Select Try again" : "Try again")} in a minute.",
+			{ Refused: true } => $"{server} refused the request. {(button ? "Select Try again" : "Try again")}; if it keeps happening, its owner may need to know.",
 			_ => CheckServer(button),
 		};
 	}
@@ -411,13 +424,13 @@ public static class LoadMessages
 
 	/// <summary>
 	/// Nixie 1.9 (the index's load): a film's or a show's page whose title the server no longer has (it answered that it hasn't
-	/// it, <see cref="Services.AnswerTrace.NotOnServer"/>): the library index reads every title at most once a day, so a row of
+	/// it, <see cref="Services.AnswerTrace.OwnGone"/>; 1.23.12: by the answer to the page's own request): the library index reads every title at most once a day, so a row of
 	/// Collections can still hold a title removed since. Says so, with no step on the server (rule 11); else
 	/// <see cref="CouldNotLoad"/>.
 	/// </summary>
 	public static LoadOutcome CouldNotLoadTitle(string what)
 	{
-		if (Services.AnswerTrace.Current is not { NotOnServer: true })
+		if (Services.AnswerTrace.Current is not { OwnGone: true })
 		{
 			return CouldNotLoad(what);
 		}

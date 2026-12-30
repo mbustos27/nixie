@@ -20,6 +20,11 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	/// <param name="fromBeginning">fluentfin-mpv: "Play from beginning": start at 0 rather than at the item's resume point.</param>
 	public async Task Play(BaseItemDto dto, PlaybackSelection? selection, bool streamsPicked = true, bool fromBeginning = false)
 	{
+		if (dto is null)
+		{
+			return; // Nixie 1.23.12: a page still loading (Try again on a title that couldn't be loaded): Play has no title yet
+		}
+
 		// fluentfin-mpv (startup-perf): the play timeline in the log counts from here (MpvPlayTimeline)
 		PerfLog.PlayPressed();
 		_plays++; // 1.21.1: a Shuffle still waiting for the server is not wanted any more

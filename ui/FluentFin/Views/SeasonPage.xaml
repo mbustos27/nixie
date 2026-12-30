@@ -28,7 +28,7 @@
     </Page.Resources>
 
     <Grid>
-        <ScrollViewer x:Name="PageContent">
+        <ScrollViewer x:Name="PageContent" Visibility="{x:Bind c:ItemRowConverters.ItemContent(ViewModel.State.Status), Mode=OneWay}">
             <StackPanel>
                 <controls:ItemHero
                     Dto="{x:Bind ViewModel.Dto, Mode=OneWay}"
@@ -101,7 +101,7 @@
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             Text="{x:Bind Progress}"
                                             Visibility="{x:Bind c:ItemRowConverters.Show(HasProgress)}" />
-                                        <Border Height="3" CornerRadius="2" Background="{ThemeResource NixieAccentBrush}" Visibility="{x:Bind c:ItemRowConverters.Show(IsCurrent)}" />
+                                        <Border Height="3" CornerRadius="2" Background="{ThemeResource NixieAccentBrush}" Opacity="{x:Bind c:ItemRowConverters.Drawn(IsCurrent)}" />
                                     </StackPanel>
                                 </Button>
                             </DataTemplate>

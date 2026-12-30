@@ -25,7 +25,7 @@
                     CastRequested="Header_CastRequested"
                     Dto="{x:Bind ViewModel.Dto, Mode=OneWay}"
                     Kicker="FILM"
-                    PlayNote="{x:Bind local:EditorialMoviePage.Left(ViewModel.Dto), Mode=OneWay}">
+                    PlayNote="{x:Bind ViewModel.PlayNote, Mode=OneWay}">
                     <ec:EditorialItemHeader.PrimaryActions>
                         <StackPanel Orientation="Horizontal" Spacing="10">
                             <!--  the view's one Primary: "Resume at 12:34" or "Play"  -->

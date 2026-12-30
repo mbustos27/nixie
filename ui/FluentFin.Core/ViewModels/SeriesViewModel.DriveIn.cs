@@ -78,7 +78,7 @@ public static class DriveInItems
 	/// </summary>
 	public static string Kicker(BaseItemDto? dto) => dto is null ? "FEATURE PRESENTATION" : "NOW SHOWING";
 
-	/// <summary>A showtime's facts line: "52 MIN · 28 MAR 2022".</summary>
+	/// <summary>A showtime's facts line: "52 MIN · MAR 28, 2022".</summary>
 	public static string ShowtimeFacts(BaseItemDto? episode) =>
 		string.Join(" · ", new[] { DriveInText.Runtime(episode?.RunTimeTicks), DriveInText.ShowDate(episode?.PremiereDate) }.Where(x => x.Length > 0));
 }

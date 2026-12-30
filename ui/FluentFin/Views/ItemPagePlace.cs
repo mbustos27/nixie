@@ -183,17 +183,41 @@ internal sealed class ItemPagePlace
 	private static void Log(string text) =>
 		Microsoft.Extensions.Logging.LoggerExtensions.LogInformation(App.GetService<Microsoft.Extensions.Logging.ILogger<ItemPagePlace>>(), "{Text}", text);
 
-	private void FocusPrimaryWhenDrawn()
+	/// <summary>Nixie 1.23.12: a load slower than <see cref="ArrivalPatience"/> that ends in a failure still gives Try again the keyboard, this much later.</summary>
+	private static readonly TimeSpan FailurePatience = TimeSpan.FromSeconds(45);
+
+	private Button? _retry;
+
+	/// <summary>
+	/// Nixie 1.23.12: the page's Try again while it says it couldn't be loaded (its LoadStateView), else null. Pressed, the page arrives
+	/// anew: the button goes while the page loads, and Play, or Try again once more, takes the keyboard that was on it.
+	/// </summary>
+	private Button? ProblemRetry()
+	{
+		var retry = (_page.Content as Panel)?.Children.OfType<LoadStateView>().FirstOrDefault()?.MessageButton;
+		if (retry is not null && _retry is null)
+		{
+			_retry = retry;
+			retry.Click += (_, _) => FocusPrimaryWhenDrawn(Environment.TickCount64);
+		}
+
+		return retry;
+	}
+
+	/// <param name="retriedAt">When Try again was pressed (Environment.TickCount64), null as the page is opened.</param>
+	private void FocusPrimaryWhenDrawn(long? retriedAt = null)
 	{
 		var deadline = DateTime.UtcNow + ArrivalPatience;
 		DateTime? placedAt = null;
 		long placedTick = 0;
 		var again = 0;
 		_timer?.Stop();
-		_timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
-		_timer.Tick += (_, _) =>
+		var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+		_timer = timer;
+		timer.Tick += (_, _) =>
 		{
-			if (App.IsClosing)
+			// (1.23.12: a tick on its way as Try again started a new watch stopped the new one: the keyboard stayed on Back)
+			if (App.IsClosing || !ReferenceEquals(_timer, timer))
 			{
 				return; // 1.7.3 fix round (the close crash's class): nothing in the window's teardown
 			}
@@ -202,13 +226,14 @@ internal sealed class ItemPagePlace
 			{
 				if (DateTime.UtcNow >= deadline)
 				{
-					_timer?.Stop();
+					timer.Stop();
 				}
 
 				return;
 			}
 
-			var primary = _primary?.Invoke();
+			var problem = ProblemRetry(); // Nixie 1.23.12: the page's one action while it couldn't be loaded
+			var primary = problem ?? _primary?.Invoke();
 			var ready = primary is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible } && primary.ActualWidth > 0;
 			var current = FocusManager.GetFocusedElement(root) as DependencyObject;
 			var inPage = current is not null && IsInPage(current) && !ReferenceEquals(current, _scroller);
@@ -221,13 +246,13 @@ internal sealed class ItemPagePlace
 				// the user's first key or click ends the watch
 				if (DateTime.UtcNow - at > Settled || Services.ArrivalFocus.UserActedAt > placedTick)
 				{
-					_timer?.Stop();
+					timer.Stop();
 				}
 				// (Nixie 1.4.0, bug hunt M1: never out of a text box, however the keyboard got there)
 				else if (ready && FocusAgain(inPage || Services.TextInput.IsTextInput(current), popups, Services.ArrivalFocus.UserActedAt > placedTick, again))
 				{
 					again++;
-					Log($"[focus] {_page.GetType().Name}: Play again (the focus had gone to {Describe(current)})");
+					Log($"[focus] {_page.GetType().Name}: {(problem is null ? "Play" : "Try again")} again (the focus had gone to {Describe(current)})");
 					primary!.Focus(FocusState.Programmatic);
 				}
 
@@ -238,28 +263,48 @@ internal sealed class ItemPagePlace
 			// switch brought the page (their restore puts the keyboard back): leave the focus where it is (Services.ArrivalFocus,
 			// every page's one arrival rule)
 			var why = Services.ArrivalFocus.WhyNot(_page);
+			if (retriedAt is { } pressed)
+			{
+				why = Services.ArrivalFocus.YieldReason(
+					Services.ArrivalFocus.MovedSince(Services.ArrivalKind.Opened, pressed, Services.ArrivalFocus.UserActedAt, movedSinceRefresh: false),
+					Services.TextInput.IsTextInput(current), popups, Services.ArrivalFocus.Shown(_page));
+				inPage &= why is not null; // (the button pressed is on its way out: where that left the focus is nobody's choice)
+			}
+
+			var late = DateTime.UtcNow >= deadline;
+			if (late && problem is null && !_loaded() && DateTime.UtcNow < deadline + FailurePatience && why is null)
+			{
+				return; // only a failure still takes the keyboard
+			}
+
+			if (late && problem is null)
+			{
+				Log($"[focus] {_page.GetType().Name}: arrival gave up (loaded {_loaded()}, Play ready {ready})");
+				timer.Stop();
+				return;
+			}
+
 			switch (ArrivalFocus(_loaded(), ready, inPage || why is not null, popups))
 			{
 				case ArrivalStep.Focus:
 					// Programmatic: the ring shows when the keyboard brought the user here, not after a click
-					Log($"[focus] {_page.GetType().Name}: Play takes the keyboard on arrival (it was on {Describe(current)})");
+					Log($"[focus] {_page.GetType().Name}: {(problem is null ? "Play" : "Try again")} takes the keyboard on arrival (it was on {Describe(current)})");
 					primary!.Focus(FocusState.Programmatic);
 					placedAt = DateTime.UtcNow;
 					placedTick = Environment.TickCount64;
 					return;
 				case ArrivalStep.Leave:
 					Log($"[focus] {_page.GetType().Name}: arrival leaves the keyboard on {Describe(current)} (in the page {inPage}, menus {popups}, {why ?? "nothing else"})");
-					_timer?.Stop();
+					timer.Stop();
 					return;
 			}
 
-			if (DateTime.UtcNow >= deadline)
+			if (DateTime.UtcNow >= deadline + FailurePatience)
 			{
-				Log($"[focus] {_page.GetType().Name}: arrival gave up (loaded {_loaded()}, Play ready {ready})");
-				_timer?.Stop();
+				timer.Stop(); // (Try again never came ready)
 			}
 		};
-		_timer.Start();
+		timer.Start();
 	}
 
 	/// <param name="selectedSeasonId">The series page's shown season, to show it again on Back.</param>

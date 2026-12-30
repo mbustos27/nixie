@@ -176,6 +176,9 @@ public sealed partial class LoadStateView : UserControl
 		});
 	}
 
+	/// <summary>Nixie 1.23.12: the message's button (Try again) while the message shows, for the page's arrival (ItemPagePlace); else null.</summary>
+	internal Button? MessageButton => State?.HasMessage == true ? RetryButton : null;
+
 	private static bool FocusIsLost(XamlRoot root) =>
 		FocusManager.GetFocusedElement(root) is not UIElement focused || focused is FrameworkElement { IsLoaded: false } || focused.Visibility != Visibility.Visible;
 

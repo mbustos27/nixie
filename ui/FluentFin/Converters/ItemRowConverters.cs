@@ -20,6 +20,9 @@ public static class ItemRowConverters
 
 	public static Visibility Show(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
 
+	/// <summary>1.23.12: drawn or not, its room kept either way (the chosen season's underline: it lifted that button's words above the others').</summary>
+	public static double Drawn(bool value) => value ? 1 : 0;
+
 	/// <summary>1.2.0 (Nixie button review, I5 and I25): the favourite toggle's heart, an outline when off, filled when on.</summary>
 	public static string FavoriteGlyph(bool? on) => on == true ? "" : "";
 

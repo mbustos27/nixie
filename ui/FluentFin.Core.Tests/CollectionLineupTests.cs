@@ -850,10 +850,20 @@ public sealed class CollectionLineupTests(ITestOutputHelper output)
 		// runtime, genres, MPAA rating), no tags, no critics' ratings, posters on the first 140 by title, about 8 % in one of
 		// 600 sets. A cold start: the index's titles collapsed, the collections made and the lineup assembled, from nothing kept
 		var random = new Random(124);
-		var library = Guid.NewGuid();
+		// 1.23.12: the ids are fixed too. The day's turn draws each title by its id, and both rows' best are much the same films here: with new
+		// ids every run, now and then more than half of one row's first posters were in the other's, which rightly leaves one row out
+		var draw = new Random(1240);
+		Guid NextId()
+		{
+			var bytes = new byte[16];
+			draw.NextBytes(bytes);
+			return new Guid(bytes);
+		}
+
+		var library = NextId();
 		var films = Enumerable.Range(0, 25_736).Select(i => new IndexEntry
 		{
-			Id = Guid.NewGuid(),
+			Id = NextId(),
 			Name = $"Throwaway {i:D5}",
 			Kind = IndexKind.Movie,
 			LibraryId = library,

@@ -40,48 +40,93 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 	// ---- Nixie 1.7.4: Back shows the series' page as it was (IKeptOnBack) ----------------------------------------------------
 
+	// Nixie 1.23.12: a watch state told while a refresh behind is on its way (a play's place, a moment after Back) was missed, or shown and
+	// then written over by the refresh's older answer: the page listened only once the refresh was done. Now the refresh is asked again
+	// (RefreshAgain); the refresh's own words are not a change to answer.
+	private int _refreshingBehind;
+	private bool _tellingOwn;
+	private bool _toldMeanwhile;
+	private bool _toldAgain;
+
+	private bool TellOwn(Func<bool> refresh)
+	{
+		_tellingOwn = true;
+		try
+		{
+			return refresh();
+		}
+		finally
+		{
+			_tellingOwn = false;
+		}
+	}
+
+	/// <summary>Runs <paramref name="refresh"/>, and again (at most twice more) when a watch state was told while it was on its way.</summary>
+	private async Task RefreshAgain(Guid id, Func<Task> refresh)
+	{
+		_refreshingBehind++;
+		_toldAgain = false;
+		var told = false;
+		for (var runs = 1; ; runs++)
+		{
+			_toldMeanwhile = false;
+			await refresh();
+			told |= _toldMeanwhile;
+			if (!_toldMeanwhile || _left || runs == 3)
+			{
+				break;
+			}
+		}
+
+		_refreshingBehind--;
+		if ((told || _toldAgain) && !_left)
+		{
+			await UpdatePlayTarget(id, reset: false); // from the kept episodes, as the words told left them
+		}
+	}
+
 	public bool CanKeep => State.IsLoaded && Dto is not null;
 
 	/// <summary>
 	/// Back or Forward shows the page as it was: the season it showed, its episodes, Play's label. When something may have changed
 	/// since (an episode watched or marked, a play), the series, its seasons and the shown season's episodes are asked again
 	/// behind it: the same seasons and episodes keep their cards and rows (a watch state shows on its row), Play's label follows.
-	/// It listens to watch states again once that is done (its own refresh is not a change to answer).
+	/// It listens to watch states from the start (1.23.12), its own refresh's aside.
 	/// </summary>
 	public async Task Returned(object parameter, bool stale)
 	{
 		_left = false;
+		ItemUserData.Changed -= OnUserDataChanged;
+		ItemUserData.Changed += OnUserDataChanged;
 		if (stale && Dto?.Id is { } id)
 		{
 			var shown = Dto;
 			// 1.8.1 (BH-175-q2): the seasons and episodes written only while this refresh is the newest (the series and Play's label
 			// have their own tickets): an older one whose answers came last overwrote a newer one's
-			await State.RefreshBehindAsync(async newest =>
+			await RefreshAgain(id, () => State.RefreshBehindAsync(async newest =>
 			{
 				var seasons = JellyfinClient.GetItems(shown);
 				var episodes = SelectedSeason is { } season ? _seriesEpisodes.GetList(season, fresh: true) : null;
 				var play = UpdatePlayTarget(id, reset: false);
 				await UpdateSeries(id);
-				if (await seasons is { Items: { } list } && newest() && !(Seasons is { } cards && KeptCards.Refresh([.. cards], list)))
+				if (await seasons is { Items: { } list } && newest() && !(Seasons is { } cards && TellOwn(() => KeptCards.Refresh([.. cards], list))))
 				{
 					await UpdateSeasons(Dto, seasons);
+					if (SelectedSeason is null)
+					{
+						await play;
+						await ShowSeason(ReturnSeason() ?? FirstSeason()); // 1.23.12: they couldn't be loaded before
+					}
 				}
 
-				if (episodes is not null && await episodes is { Items: { } rows } && newest() && !KeptCards.RefreshRecords(Episodes, rows))
+				if (episodes is not null && await episodes is { Items: { } rows } && newest() && !TellOwn(() => KeptCards.RefreshRecords(Episodes, rows)))
 				{
 					Episodes = [.. rows];
 				}
 
 				await play;
 				return LoadOutcome.Loaded;
-			});
-		}
-
-		// (not once the page was left meanwhile: a page not shown would hear every change for as long as the app runs)
-		ItemUserData.Changed -= OnUserDataChanged;
-		if (!_left)
-		{
-			ItemUserData.Changed += OnUserDataChanged;
+			}));
 		}
 	}
 
@@ -115,12 +160,30 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 			}
 
 			_seriesEpisodes.Apply(e);
+			if (_refreshingBehind > 0)
+			{
+				// a mark from before Back, told again (NavigationService.Replay), is no reason to ask once more: this refresh began after it
+				_toldMeanwhile |= !_tellingOwn && !e.ToldAgain;
+				_toldAgain |= e.ToldAgain;
+				return;
+			}
+
+			if (e.ToldAgain)
+			{
+				await UpdatePlayTarget(id, reset: false); // the refresh is done already: Play's label from the kept episodes, nothing asked
+				return;
+			}
+
 			await Task.Yield();
 			var play = UpdatePlayTarget(id, reset: false);
 			await UpdateSeries(id);
 			if (series || season)
 			{
 				await UpdateSeasons(Dto);
+				if (SelectedSeason is null && Seasons is not null)
+				{
+					await ShowSeason(FirstSeason()); // 1.23.12: they couldn't be loaded before
+				}
 			}
 
 			// the series or the season shown: all of its episodes changed
@@ -231,7 +294,7 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 	private async Task UpdateSeries(Guid id)
 	{
 		var ticket = _item.Next();
-		var series = await JellyfinClient.GetItem(id);
+		var series = await AnswerTrace.Own(() => JellyfinClient.GetItem(id)); // 1.23.12: "gone" is judged by this answer alone (the seasons are asked beside it)
 		if (series is null || !_item.Is(ticket))
 		{
 			return;
@@ -290,8 +353,19 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 	public partial List<SeasonPill> SeasonPills { get; set; } = [];
 
 	[ObservableProperty]
-	[NotifyPropertyChangedFor(nameof(SeasonDetailsText), nameof(HasEpisodeSection))]
+	[NotifyPropertyChangedFor(nameof(SeasonDetailsText), nameof(HasEpisodeSection), nameof(HasSelectedSeason))]
 	public partial BaseItemDto? SelectedSeason { get; set; }
+
+	/// <summary>Nixie 1.23.12: a season is shown, so the link to its own page is (not while the seasons couldn't be loaded).</summary>
+	public bool HasSelectedSeason => SelectedSeason is not null;
+
+	/// <summary>
+	/// Nixie 1.23.12: the list of seasons couldn't be loaded (a busy server refused it): the Episodes section says so, with Try again. The page
+	/// had no Episodes section and no word of it, as a show with no seasons.
+	/// </summary>
+	[ObservableProperty]
+	[NotifyPropertyChangedFor(nameof(HasEpisodeSection))]
+	public partial bool SeasonsFailed { get; set; }
 
 	/// <summary>
 	/// 1.2.0: the link to the shown season's own page (its overview, marking the whole season watched), next to the picker:
@@ -304,9 +378,10 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 	/// <summary>
 	/// 1.2.0 (items review, item 4): the Episodes section shows while there is a season to show, its picker too, even when
-	/// that season's episodes could not be loaded or it has none (<see cref="EpisodesMessage"/> says which).
+	/// that season's episodes could not be loaded or it has none (<see cref="EpisodesMessage"/> says which); 1.23.12: and when the
+	/// seasons themselves could not be loaded (<see cref="SeasonsFailed"/>).
 	/// </summary>
-	public bool HasEpisodeSection => SelectedSeason is not null;
+	public bool HasEpisodeSection => SelectedSeason is not null || SeasonsFailed;
 
 	/// <summary>The list area's words instead of the episodes: the shown season's could not be loaded, or it has none; else "".</summary>
 	[ObservableProperty]
@@ -350,8 +425,35 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 	[RelayCommand(AllowConcurrentExecutions = true)]
 	private Task SelectSeason(BaseItemDto? season) => season is null ? Task.CompletedTask : ShowSeason(season);
 
-	[RelayCommand]
+	private bool _retrying;
+
+	// Nixie 1.23.12: concurrent, so the button isn't disabled while it works (the keyboard on it fell to the top bar's Back); a second press
+	// while the first is on its way, or while a season loads, does nothing
+	[RelayCommand(AllowConcurrentExecutions = true)]
 	private async Task RetrySeason()
+	{
+		if (_retrying || IsLoadingEpisodes)
+		{
+			return;
+		}
+
+		_retrying = true;
+		try
+		{
+			await RetrySeasonOnce();
+		}
+		catch
+		{
+			IsLoadingEpisodes = false; // (it can be pressed again)
+			throw;
+		}
+		finally
+		{
+			_retrying = false;
+		}
+	}
+
+	private async Task RetrySeasonOnce()
 	{
 		// 1.6.1 (BH-151-m1): Sign in again is the app's sign-in, as every page's (LoadState): signed in again in place (a saved
 		// sign-in), or by another page meanwhile, the season loads again; on the sign-in page, this page is gone
@@ -364,6 +466,23 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 			}
 		}
 
+		if (SeasonsFailed && Dto is { Id: { } id })
+		{
+			// Nixie 1.23.12: the seasons themselves, then as the page opens: on the season Play starts in (its episodes asked again too,
+			// when they failed with them)
+			IsLoadingEpisodes = true;
+			var play = UpdatePlayTarget(id, reset: false);
+			await UpdateSeasons(Dto);
+			await play;
+			if (_startSeasonId is null && Seasons is not null)
+			{
+				await UpdateNextUp(Dto);
+			}
+
+			await ShowSeason(ReturnSeason() ?? FirstSeason());
+			return;
+		}
+
 		await ShowSeason(SelectedSeason);
 	}
 
@@ -372,17 +491,19 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		var ticket = _list.Next();
 		if (season?.Id is not { } id)
 		{
+			SeasonsFailed = SeasonsFailed && Seasons is null; // (they came, and there are none)
 			SelectedSeason = null;
 			SeasonPills = [];
 			Episodes = [];
-			EpisodesMessage = "";
-			EpisodesFailed = false;
-			SetEpisodesSignInNeeded(false);
+			EpisodesFailed = SeasonsFailed;
+			SetEpisodesSignInNeeded(SeasonsFailed && SignInState.Ended);
+			EpisodesMessage = _episodesSignInNeeded ? $"{SignInState.Title()}. Select Sign in again." : SeasonsFailed ? "Couldn't load the seasons." : "";
 			IsLoadingEpisodes = false;
 			return;
 		}
 
 		SelectedSeason = season;
+		SeasonsFailed = false; // 1.23.12: only now: cleared as the seasons came, the section went away until a season was chosen
 		SeasonPills = PillsFor(id); // 1.13 (qol #27): with their counts
 		IsLoadingEpisodes = true;
 		// Nixie 1.4.1: kept per season (SeriesEpisodes.GetList): a season seen or asked ahead shows at once; a page's refresh
@@ -448,6 +569,7 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 		if (response is null or { Items: null })
 		{
+			SeasonsFailed = Seasons is null; // 1.23.12: said in the list's place (ShowSeason); a refresh that fails keeps the seasons shown
 			return;
 		}
 

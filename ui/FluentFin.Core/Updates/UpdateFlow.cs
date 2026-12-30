@@ -379,7 +379,7 @@ public sealed record UpdateCheckMessage(string Text, bool IsError, bool CanRetry
 		var time = at.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 		return at.Date == today ? time
 			: at.Date == today.AddDays(1) ? $"tomorrow at {time}"
-			: $"{at.ToString("ddd d MMM", System.Globalization.CultureInfo.InvariantCulture)} at {time}";
+			: $"{at.ToString("ddd MMM d", System.Globalization.CultureInfo.InvariantCulture)} at {time}";
 	}
 }
 

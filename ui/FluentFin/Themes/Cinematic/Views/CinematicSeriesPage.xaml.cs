@@ -45,6 +45,8 @@ public sealed partial class CinematicSeriesPage : Page
 			}
 		}, ShowTabs);
 		ShowTabs();
+		// Nixie 1.23.12: Try again goes once the seasons are in: the keyboard on it goes to the first episode (RetryFocus)
+		RetryFocus.Keep(this, ViewModel, EpisodesRetryButton, state => EpisodeShelf.FocusItem(_ => true, state), SeasonTabs);
 		// Nixie 1.5: the seasons either side get their stills asked ahead, as the stills ask them (the template's width)
 		FluentFin.Services.StillsAhead.Follow(this, episode => _stillWidth > 0 ? CinematicArtwork.StillPath(episode, _stillWidth, episodeOwnFirst: true) : null);
 	}

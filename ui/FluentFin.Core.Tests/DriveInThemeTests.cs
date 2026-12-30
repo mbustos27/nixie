@@ -150,7 +150,7 @@ public sealed class DriveInThemeTests
 		Assert.Equal("52 MIN", DriveInText.Runtime(52 * TimeSpan.TicksPerMinute));
 		Assert.Equal("1 H 58 MIN", DriveInText.Runtime(118 * TimeSpan.TicksPerMinute));
 		Assert.Equal("", DriveInText.Runtime(null));
-		Assert.Equal("14 MAR 2022", DriveInText.ShowDate(new DateTimeOffset(2022, 3, 14, 0, 0, 0, TimeSpan.Zero)));
+		Assert.Equal("MAR 14, 2022", DriveInText.ShowDate(new DateTimeOffset(2022, 3, 14, 0, 0, 0, TimeSpan.Zero)));
 		Assert.Equal(("10:42", "PM"), DriveInText.Clock(new DateTime(2026, 11, 17, 22, 42, 0)));
 		Assert.Equal("0:50:52", DriveInText.Counter(new TimeSpan(0, 50, 52)));
 		Assert.Equal("50 minutes 52 seconds", DriveInText.CounterSpoken(new TimeSpan(0, 50, 52)));
@@ -253,7 +253,7 @@ public sealed class DriveInThemeTests
 	{
 		var episode = Ep(3, runMinutes: 52);
 		episode.PremiereDate = new DateTimeOffset(2022, 3, 28, 0, 0, 0, TimeSpan.Zero);
-		Assert.Equal("52 MIN · 28 MAR 2022", DriveInItems.ShowtimeFacts(episode));
+		Assert.Equal("52 MIN · MAR 28, 2022", DriveInItems.ShowtimeFacts(episode));
 		Assert.Equal("", DriveInItems.ShowtimeFacts(null));
 	}
 

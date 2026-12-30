@@ -99,7 +99,8 @@ public sealed class AnswerTrace
 			Interlocked.Increment(ref _busy); // 1.12 bug hunt (M1); a 503 still counts as the server's own error below
 		}
 
-		if (status is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+		// (1.23.12: not a page of HTML, a proxy's for a server that is down: a refusal below, as its words were)
+		if (status is HttpStatusCode.NotFound or HttpStatusCode.Gone && !IsPage(mediaType))
 		{
 			Interlocked.Increment(ref _notFound); // 1.9
 		}

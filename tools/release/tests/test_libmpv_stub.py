@@ -3,9 +3,12 @@ and notices.py on fixture folders (pe_fixture's DLLs, fake source packages).
 
     <build venv>\\Scripts\\python.exe -B -I -m unittest discover -s tools\\release\\tests -t tools\\release\\tests
 (build-release.ps1 runs them with the tests; pefile comes with PyInstaller.)
+The backend's venv has no pefile: the tests that read a DLL are skipped there. The release build can't skip them: it reads
+its own libmpv folder with pefile (libmpv_check.py) before it runs these, and stops without it.
 """
 
 import hashlib
+import importlib.util
 import io
 import json
 import os
@@ -28,6 +31,8 @@ CSS = ["dvdcss_close", "dvdcss_error", "dvdcss_is_scrambled", "dvdcss_open", "dv
 EXCLUDED = {"libdvdcss-2.dll"}
 REAL_OWNER = "mingw-w64-ucrt-x86_64-libdvdcss 1.6.0-1"
 STUB_OWNER = "fluentfin-dvdcss-stub 1.0.0"  # as the libmpv build writes it
+needs_pefile = unittest.skipUnless(importlib.util.find_spec("pefile"), "pefile is not installed in this Python: the release "
+                                   "build's venv has it (docs/RELEASE.md, \"The release tools' own tests\")")
 
 
 def sha256(path):
@@ -127,6 +132,7 @@ class StubRule(unittest.TestCase):
             self.assertEqual(sources.is_stub(owner), expected, owner)
 
 
+@needs_pefile
 class Check(Fixture):
     def test_a_stub_that_exports_everything_imported_from_it_passes(self):
         folder = make_folder(self.path("libmpv"), STUB_OWNER)
@@ -186,6 +192,7 @@ class Prepare(Fixture):
         self.assertNotIn("libdvdcss-2.dll", read(self.path("copy", "BUILD-MANIFEST.txt")))
         self.assertTrue(os.path.isfile(self.path("copy", "libdvdread-8.dll")))
 
+    @needs_pefile
     def test_a_stub_stays_with_its_manifest_line(self):
         origin = make_folder(self.path("origin"), STUB_OWNER)
         left_out, stubs = libmpv_check.prepare(origin, self.path("copy"), EXCLUDED)

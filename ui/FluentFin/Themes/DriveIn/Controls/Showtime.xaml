@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <!--
     Drive-in: one episode on the SHOWTIMES board: its number in two nixie tubes, its still (the progress under it, a Play
-    mark while pointed at or focused), its title, "52 MIN · 28 MAR 2022", two lines of its story, and at the end NEXT for the
+    mark while pointed at or focused), its title, "52 MIN · MAR 28, 2022", two lines of its story, and at the end NEXT for the
     one Play starts or the watched mark. One keyboard stop (Enter, a click and Narrator's Invoke play it), the menu key or a
     right click opens its menu (Episode details, then the item's menu), a ring and a soft glow for the keyboard. Narrator: a
     list item "S1 E3 Sawdust, 22% watched", "3 of 8" (as the shared episode rows).

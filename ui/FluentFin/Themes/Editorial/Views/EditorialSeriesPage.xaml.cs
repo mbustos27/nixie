@@ -29,6 +29,8 @@ public sealed partial class EditorialSeriesPage : Page
 				QueueRefresh();
 			}
 		});
+		// Nixie 1.23.12: Try again goes once the seasons are in: the keyboard on it goes to the first episode (RetryFocus)
+		FluentFin.Controls.RetryFocus.Keep(this, ViewModel, EpisodesRetryButton, state => EpisodeGrid.FocusFirst(state), SeasonsPanel);
 		SizeChanged += (_, e) => Layout(e.NewSize.Width);
 		Loaded += (_, _) =>
 		{

@@ -39,10 +39,10 @@ if ($chTheme -eq 'Editorial') {
         $f = [OffscreenUi]::Focused($script:hwnd, $script:ui.Id)
         Check "118 $chTheme | Tab from the first chapter reaches the last, scrolled into view" ((-not $lastRow.Current.IsOffscreen) -and $f -match 'Go to ') "offscreen $($lastRow.Current.IsOffscreen) focus $f"
         Shot "118-column24-$chTheme"
-        $before = Ch118-Elapsed
+        $chBefore = Ch118-Elapsed
         [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($lastRow))
-        $moved = Wait-Until { if ((Ch118-Elapsed) -ne $before) { $true } } -Seconds 6 -PollMs 200
-        Check "118 $chTheme | choosing the last chapter seeks there (was $before, now $(Ch118-Elapsed))" ([bool]$moved)
+        $moved = Wait-Until { if ((Ch118-Elapsed) -ne $chBefore) { $true } } -Seconds 6 -PollMs 200
+        Check "118 $chTheme | choosing the last chapter seeks there (was $chBefore, now $(Ch118-Elapsed))" ([bool]$moved)
     }
     elseif ($rows.Count -eq 6) {
         Check "118 $chTheme | the chapter playing is named so for Narrator ('..., playing now')" (@($rows | Where-Object { $_.Current.Name -like '*playing now' }).Count -eq 1) (($rows | ForEach-Object { $_.Current.Name }) -join ' | ')
@@ -54,10 +54,10 @@ if ($chTheme -eq 'Editorial') {
         Shot "118-column-$chTheme"
 
         # mouse first: a click goes to that chapter, the video stays paused, the column stays
-        $before = Ch118-Elapsed
+        $chBefore = Ch118-Elapsed
         [OffscreenUi]::InvokeAsync([OffscreenUi]::InvokePatternOf($rows[3]))
-        $moved = Wait-Until { if ((Ch118-Elapsed) -ne $before) { $true } } -Seconds 6 -PollMs 200
-        Check "118 $chTheme | a click on a chapter seeks there (was $before, now $(Ch118-Elapsed))" ([bool]$moved)
+        $moved = Wait-Until { if ((Ch118-Elapsed) -ne $chBefore) { $true } } -Seconds 6 -PollMs 200
+        Check "118 $chTheme | a click on a chapter seeks there (was $chBefore, now $(Ch118-Elapsed))" ([bool]$moved)
         Check "118 $chTheme | still paused after the seek: the column stays" (@(Ch118-Rows).Count -eq 6)
 
         # keyboard: Tab-reached button, Enter chooses; Space then plays at once and takes the column away with the keyboard on the player

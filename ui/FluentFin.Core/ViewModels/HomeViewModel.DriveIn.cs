@@ -223,9 +223,9 @@ public static class DriveInText
 		return minutes < 60 ? $"{Math.Max(1, minutes)} MIN" : $"{minutes / 60} H {minutes % 60:00} MIN";
 	}
 
-	/// <summary>A date as a showtime board prints it, "14 MAR 2022" (invariant month names); empty without one.</summary>
+	/// <summary>A date as a showtime board prints it, "MAR 14, 2022" (invariant month names); empty without one.</summary>
 	public static string ShowDate(DateTimeOffset? date) =>
-		date is { } d ? d.ToString("d MMM yyyy", CultureInfo.InvariantCulture).ToUpperInvariant() : "";
+		date is { } d ? d.ToString("MMM d, yyyy", CultureInfo.InvariantCulture).ToUpperInvariant() : "";
 
 	/// <summary>A clock time for the player's "ends at" tubes, "10:42" in 12-hour time, and its half of the day ("PM").</summary>
 	public static (string Digits, string Half) Clock(DateTime time) =>

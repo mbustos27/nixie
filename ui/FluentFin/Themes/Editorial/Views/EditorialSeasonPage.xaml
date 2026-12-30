@@ -8,6 +8,7 @@
     x:Class="FluentFin.Themes.Editorial.Views.EditorialSeasonPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:FluentFin.Converters"
     xmlns:controls="using:FluentFin.Controls"
     xmlns:ec="using:FluentFin.Themes.Editorial.Controls"
     xmlns:local="using:FluentFin.Themes.Editorial.Views"
@@ -16,7 +17,7 @@
     Background="{ThemeResource EditorialGroundBrush}">
 
     <Grid>
-        <ScrollViewer x:Name="PageContent">
+        <ScrollViewer x:Name="PageContent" Visibility="{x:Bind c:ItemRowConverters.ItemContent(ViewModel.State.Status), Mode=OneWay}">
             <StackPanel>
                 <ec:EditorialItemHeader
                     x:Name="Header"

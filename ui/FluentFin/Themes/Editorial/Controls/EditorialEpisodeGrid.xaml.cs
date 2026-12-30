@@ -115,7 +115,7 @@ public sealed partial class EditorialEpisodeGrid : UserControl
 	}
 
 	/// <summary>Gives the keyboard to the episode to watch (a season was just picked with the keyboard).</summary>
-	public bool FocusFirst()
+	public bool FocusFirst(FocusState state = FocusState.Keyboard)
 	{
 		if (_shown.Count == 0)
 		{
@@ -123,7 +123,7 @@ public sealed partial class EditorialEpisodeGrid : UserControl
 		}
 
 		Repeater.UpdateLayout();
-		return Repeater.GetOrCreateElement(EditorialSeries.FocusIndex(_shown)) is Control still && still.Focus(FocusState.Keyboard);
+		return Repeater.GetOrCreateElement(EditorialSeries.FocusIndex(_shown)) is Control still && still.Focus(state);
 	}
 
 	private static bool IsInside(DependencyObject element, DependencyObject ancestor)

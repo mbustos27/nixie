@@ -230,7 +230,7 @@ public sealed class CinematicThemeTests : IDisposable
 		Assert.Equal("1. Opening Night", CinematicLabels.EpisodeTitle(watched));
 		Assert.Equal("E1", CinematicLabels.EpisodeBadge(watched));
 		Assert.Equal("49 min · Watched", CinematicLabels.EpisodeMeta(watched));
-		Assert.Equal("52 min · 44 min left · Aired 21 Mar 2022", CinematicLabels.EpisodeMeta(under));
+		Assert.Equal("52 min · 44 min left · Aired Mar 21, 2022", CinematicLabels.EpisodeMeta(under));
 
 		var twoParter = Episode("Finale", 2, 9);
 		twoParter.IndexNumberEnd = 10;

@@ -158,10 +158,8 @@
                     LineHeight="24"
                     MaxLines="2"
                     Style="{StaticResource EditorialBodyTextBlockStyle}" />
-                <StackPanel
-                    Margin="0,8,0,0"
-                    Orientation="Horizontal"
-                    Spacing="10">
+                <!--  Nixie 1.23.12: the names get what the link leaves (in a StackPanel they were cut mid-word at 900 wide, and the link was gone)  -->
+                <lc:LeadPanel Margin="0,8,0,0" Spacing="10">
                     <TextBlock
                         x:Name="PeopleText"
                         VerticalAlignment="Center"
@@ -176,7 +174,7 @@
                         Content="Cast &amp; crew"
                         Style="{StaticResource NixieLinkButtonStyle}"
                         Visibility="Collapsed" />
-                </StackPanel>
+                </lc:LeadPanel>
                 <!--  Nixie 1.12.3 (the window hunt's W-m2): a row that wraps; at 500 px a StackPanel hid Watched, Favourite and More  -->
                 <ctk:WrapPanel
                     x:Name="ButtonStrip"

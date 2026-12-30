@@ -8,8 +8,11 @@ namespace FluentFin.Core;
 /// (<paramref name="mixed"/>) to refresh once.</param>
 /// <param name="mixed">A series or season whose episodes were put back one by one (an Undo): not all the same, so nothing
 /// marks them all; pages show it as the server has it.</param>
-public sealed class ItemUserDataChangedEventArgs(Guid itemId, UserItemDataDto userData, bool failed, bool partial = false, bool mixed = false) : EventArgs
+/// <param name="toldAgain">1.23.12: a change told before, told again to a page Back shows (<see cref="ItemUserData.PublishAgain"/>).</param>
+public sealed class ItemUserDataChangedEventArgs(Guid itemId, UserItemDataDto userData, bool failed, bool partial = false, bool mixed = false, bool toldAgain = false) : EventArgs
 {
+	public bool ToldAgain { get; } = toldAgain;
+
 	public bool Partial { get; } = partial;
 
 	public bool Mixed { get; } = mixed;
@@ -89,12 +92,12 @@ public static class ItemUserData
 	/// <summary>1.12 (B6): what an action did, in the window's notice with no Undo (shown as a refusal is: <see cref="Refused"/>).</summary>
 	public static void Say(string text) => Refused?.Invoke(null, text);
 
-	/// <summary>1.7.5: "Couldn't mark Lost, S1 E4 as watched", "Couldn't add Heat to your favourites".</summary>
+	/// <summary>1.7.5: "Couldn't mark Lost, S1 E4 as watched", "Couldn't add Heat to your favorites".</summary>
 	internal static string PlayedNotTaken(BaseItemDto dto, bool played) => $"Couldn't mark {ItemLabels.ActionTarget(dto)} as {(played ? "watched" : "unwatched")}";
 
 	internal static string FavoriteNotTaken(BaseItemDto dto, bool favorite) => favorite
-		? $"Couldn't add {ItemLabels.ActionTarget(dto)} to your favourites"
-		: $"Couldn't remove {ItemLabels.ActionTarget(dto)} from your favourites";
+		? $"Couldn't add {ItemLabels.ActionTarget(dto)} to your favorites"
+		: $"Couldn't remove {ItemLabels.ActionTarget(dto)} from your favorites";
 
 	/// <summary>
 	/// sg-cw: the server changed an item's user data without one of these toggles (the mpv player's backend reported a play
@@ -103,6 +106,14 @@ public static class ItemUserData
 	/// </summary>
 	public static void Publish(Guid itemId, UserItemDataDto userData) =>
 		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(itemId, userData, failed: false));
+
+	/// <summary>
+	/// Nixie 1.23.12 (the 1.23.11 Home review, H5): a change told while a kept page was away, told again to its cards when Back shows it.
+	/// Nothing changed now, so what counts changes (<see cref="Services.HomeCache"/>) leaves it out: Home's refresh behind Back was saved
+	/// as out of date by it, and the next visit read every row once more.
+	/// </summary>
+	public static void PublishAgain(Guid itemId, UserItemDataDto userData) =>
+		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(itemId, userData, failed: false, toldAgain: true));
 
 	/// <returns>Whether the server took it.</returns>
 	public static Task<bool> SetPlayedAsync(IJellyfinClient client, BaseItemDto dto, bool played) =>
@@ -132,7 +143,7 @@ public static class ItemUserData
 		// the episodes the mark changed: another watched state, or a resume point it cleared
 		var changed = before
 			.Where(e => e.Id is not null && ((e.UserData?.Played == true) != played || e.UserData?.PlaybackPositionTicks is > 0))
-			.Select(e => new EpisodeState(e.Id!.Value, e.UserData?.Played == true, e.UserData?.PlaybackPositionTicks ?? 0))
+			.Select(e => new EpisodeState(e.Id!.Value, e.UserData?.Played == true, e.UserData?.PlaybackPositionTicks ?? 0, e.UserData?.IsFavorite))
 			.ToList();
 		if (changed.Count > 0)
 		{
@@ -143,7 +154,8 @@ public static class ItemUserData
 	}
 
 	/// <summary>One episode as it was before a series or season was marked.</summary>
-	public sealed record EpisodeState(Guid Id, bool Played, long PositionTicks);
+	/// <param name="Favorite">1.23.12: kept as it was where the server's answer doesn't say (Silo's: the episode's heart went out on what was open).</param>
+	public sealed record EpisodeState(Guid Id, bool Played, long PositionTicks, bool? Favorite = null);
 
 	private static async Task<bool> UndoAsync(IJellyfinClient client, BaseItemDto dto, Guid id, IReadOnlyList<EpisodeState> states)
 	{
@@ -165,6 +177,8 @@ public static class ItemUserData
 				all = false;
 				continue;
 			}
+
+			answer.IsFavorite ??= state.Favorite;
 
 			Changed?.Invoke(null, new ItemUserDataChangedEventArgs(state.Id, answer, failed: false, partial: true));
 		}
@@ -205,6 +219,7 @@ public static class ItemUserData
 			return false;
 		}
 
+		var trace = Services.AnswerTrace.Begin(); // 1.23.12: what the server answered, for the words of a refusal
 		var before = await TryGetUserData(client, id);
 		var ticks = before?.PlaybackPositionTicks ?? 0;
 		var lastPlayed = before?.LastPlayedDate;
@@ -220,6 +235,7 @@ public static class ItemUserData
 
 		if (!took)
 		{
+			SayRefused(RefusedText($"Couldn't reset the watch progress of {ItemLabels.ActionTarget(dto)}", trace)); // 1.23.12: it said nothing
 			return false;
 		}
 

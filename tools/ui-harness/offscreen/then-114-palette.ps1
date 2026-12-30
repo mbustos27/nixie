@@ -528,15 +528,15 @@ Pa-Saved 'keys' $list $paSet[2][0] $paSet[2][1] 'picked with Space'
 
 # 4. a restart: the pick is there from the start, the page drawn as before it
 [void](Pa-OpenSettings)
-$p = Pa-Grab; $before = $null
-if ($p) { try { $r = Pa-PageRect $p; $before = ([PaletteProbe]::Mode($p, $r[0], $r[1], $r[2], $r[3]))[0] } finally { Pa-Release $p } }
+$p = Pa-Grab; $paBefore = $null
+if ($p) { try { $r = Pa-PageRect $p; $paBefore =([PaletteProbe]::Mode($p, $r[0], $r[1], $r[2], $r[3]))[0] } finally { Pa-Release $p } }
 Step-Relaunch
 $script:page = 'home'
 $list = Pa-OpenSettings
 Pa-Row 'restart' "Settings: '$($paSet[2][1])' still picked after a restart" ((Pa-Selected $list) -eq $paSet[2][1]) "selected '$(Pa-Selected $list)'"
 $p = Pa-Grab; $after = $null
 if ($p) { try { $r = Pa-PageRect $p; $after = ([PaletteProbe]::Mode($p, $r[0], $r[1], $r[2], $r[3]))[0] } finally { Pa-Release $p } }
-Pa-Row 'restart' "Settings: drawn as before the restart" ($null -ne $before -and $before -eq $after) "before #$(if ($null -ne $before) { Pa-Hex $before }), after #$(if ($null -ne $after) { Pa-Hex $after })"
+Pa-Row 'restart' "Settings: drawn as before the restart" ($null -ne $paBefore -and $paBefore -eq $after) "before #$(if ($null -ne $paBefore) { Pa-Hex $paBefore }), after #$(if ($null -ne $after) { Pa-Hex $after })"
 
 # 5. a live Light/Dark switch with the palette on: the light side's ground, the heading readable; and back
 $paMode = if ($env:NIXIE_THEME -eq 'Light') { 'Light' } else { 'Dark' }

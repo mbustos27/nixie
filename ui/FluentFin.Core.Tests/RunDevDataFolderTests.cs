@@ -61,12 +61,9 @@ public sealed class RunDevDataFolderTests : IDisposable
 			start.Environment[KnownFolders.DataDirVariable] = dataDirVariable;
 		}
 
-		using var process = Process.Start(start)!;
-		var stdout = process.StandardOutput.ReadToEndAsync();
-		var stderr = process.StandardError.ReadToEnd();
-		Assert.True(process.WaitForExit(60_000), "powershell did not end");
-		var all = stdout.Result + stderr;
-		Assert.True(process.ExitCode == 0, "run-dev.ps1 -DryRun failed: " + all);
+		var ran = TestWaits.Run(start);
+		var all = ran.Output + ran.Error;
+		Assert.True(ran.ExitCode == 0, "run-dev.ps1 -DryRun failed: " + all);
 		return all;
 	}
 

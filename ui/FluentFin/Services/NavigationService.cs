@@ -119,7 +119,13 @@ public class NavigationService : INavigationService
 			return;
 		}
 
-		Interlocked.Increment(ref _userDataChanges);
+		// 1.23.12 (the review's H-5): a mark the server didn't take changed nothing there: told again to a kept page (its toggle springs back),
+		// but no reason to read the page again (Back read all of Home from a server that had just said it was busy)
+		if (CountsAsChange(e))
+		{
+			Interlocked.Increment(ref _userDataChanges);
+		}
+
 		lock (_missedLock)
 		{
 			_missed.Add((++_seq, e.ItemId, e.UserData));
@@ -129,6 +135,9 @@ public class NavigationService : INavigationService
 			}
 		}
 	}
+
+	/// <summary>Nixie 1.23.12: whether a watch state or favorite told makes the pages kept before it out of date.</summary>
+	internal static bool CountsAsChange(ItemUserDataChangedEventArgs e) => !e.Failed;
 
 	/// <summary>Where the log of changes is now (a page kept now missed what comes after).</summary>
 	private long Mark()
@@ -176,7 +185,7 @@ public class NavigationService : INavigationService
 				{
 					foreach (var (id, data) in missed)
 					{
-						ItemUserData.Publish(id, data);
+						ItemUserData.PublishAgain(id, data); // 1.23.12 (H5): not a new change
 					}
 				}
 				finally
@@ -228,7 +237,7 @@ public class NavigationService : INavigationService
 			{
 				foreach (var (id, data) in newer)
 				{
-					ItemUserData.Publish(id, data);
+					ItemUserData.PublishAgain(id, data); // 1.23.12 (H5)
 				}
 			}
 			finally

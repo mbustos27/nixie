@@ -251,7 +251,7 @@ public sealed class UpdaterTests : IDisposable
 		Assert.Equal("12 min ago", UpdateText.Ago(now.AddMinutes(-12), now, TimeZoneInfo.Utc));
 		Assert.Equal("3 h ago", UpdateText.Ago(now.AddHours(-3), now, TimeZoneInfo.Utc));
 		Assert.Equal("yesterday at 22:15", UpdateText.Ago(new DateTimeOffset(2026, 11, 19, 22, 15, 0, TimeSpan.Zero), now, TimeZoneInfo.Utc));
-		Assert.Equal("Tue 17 Nov at 09:00", UpdateText.Ago(new DateTimeOffset(2026, 11, 17, 9, 0, 0, TimeSpan.Zero), now, TimeZoneInfo.Utc));
+		Assert.Equal("Tue Nov 17 at 09:00", UpdateText.Ago(new DateTimeOffset(2026, 11, 17, 9, 0, 0, TimeSpan.Zero), now, TimeZoneInfo.Utc));
 	}
 
 	// ---------- 3. the download: an in-memory GitHub with ranges

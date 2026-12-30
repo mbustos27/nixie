@@ -381,8 +381,8 @@ public sealed class EditorialThemeTests
 		going.PremiereDate = DateTimeOffset.Parse("2022-03-28");
 
 		Assert.Equal("01", EditorialCards.StillNumber(watched));
-		Assert.Equal("49 min · 14 Mar 2022 · Watched", EditorialCards.StillMeta(watched));
-		Assert.Equal("52 min · 28 Mar 2022 · 44 min left", EditorialCards.StillMeta(going));
+		Assert.Equal("49 min · Mar 14, 2022 · Watched", EditorialCards.StillMeta(watched));
+		Assert.Equal("52 min · Mar 28, 2022 · 44 min left", EditorialCards.StillMeta(going));
 	}
 
 	[Fact]
@@ -671,7 +671,7 @@ public sealed class EditorialSeriesTests
 
 		Assert.Equal("2022 – 2025 · TV-14 · Mystery, Drama · ★ 8.4", EditorialItemTitle.Meta(series));
 		Assert.Equal("1991 – present", EditorialItemTitle.Meta(running));
-		Assert.Equal("28 Mar 2022 · TV-14 · 52m", EditorialItemTitle.Meta(episode));
+		Assert.Equal("Mar 28, 2022 · TV-14 · 52m", EditorialItemTitle.Meta(episode));
 	}
 }
 

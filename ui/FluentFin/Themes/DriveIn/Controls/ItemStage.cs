@@ -110,6 +110,13 @@ public sealed partial class ItemStage : Grid
 	/// <summary>The board's top in the stage: its lights (12 px into it, 3 px lamps) come out below the 48 px top bar.</summary>
 	internal const double BoardTop = 40;
 
+	/// <summary>
+	/// Nixie 1.23.12: the most the credits' plate may take beside the board, a gap of 24 kept; 0 where there is no room for it. The
+	/// text was 520 wide whatever the room, so at 1280 three long names ran under the board and lost their first letters.
+	/// </summary>
+	internal static double CreditsWidth(double width, double board, double margin) =>
+		width - board - 2 * margin is > 320 and var room ? Math.Min(room - 24, 548) : 0;
+
 	private void ApplyWidth(double width)
 	{
 		if (width <= 0)
@@ -124,7 +131,9 @@ public sealed partial class ItemStage : Grid
 		_board.Width = Math.Min(compact ? Math.Max(560, Math.Round(width * 0.6)) : 820, width - 2 * margin);
 		_board.Margin = BoardMargin(width);
 		_creditsPlate.Margin = new Thickness(0, 0, margin, 36);
-		_creditsPlate.Visibility = _credits.Inlines.Count == 0 ? Visibility.Collapsed : width - _board.Width - 2 * margin > 320 ? Visibility.Visible : Visibility.Collapsed;
+		var credits = CreditsWidth(width, _board.Width, margin);
+		_creditsPlate.Visibility = _credits.Inlines.Count > 0 && credits > 0 ? Visibility.Visible : Visibility.Collapsed;
+		_credits.MaxWidth = Math.Max(0, credits - _creditsPlate.Padding.Left - _creditsPlate.Padding.Right);
 		_art.Width = Math.Max(0, width * (compact ? 1 : 0.64));
 		if (_backdrop.Source is null && Dto is { } dto)
 		{

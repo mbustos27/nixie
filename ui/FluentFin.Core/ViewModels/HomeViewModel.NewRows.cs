@@ -205,7 +205,9 @@ public partial class HomeViewModel
 	/// </summary>
 	private async Task<List<BaseItemDto>?> LatestOf(NamedQueryResult row)
 	{
-		if (row.Libraries.Count == 0)
+		// 1.23.12 (the gate's home113-retry): a merged row that failed, shown again from the saved page, doesn't know its libraries yet: its Try
+		// again asked nothing, and said it couldn't be loaded, until Editorial's genres or See all had looked them up
+		if (row.Libraries.Count == 0 && (await LibrariesOf(row)).Count == 0)
 		{
 			return null;
 		}

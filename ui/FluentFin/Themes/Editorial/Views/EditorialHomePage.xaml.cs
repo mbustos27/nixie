@@ -77,6 +77,7 @@ public sealed partial class EditorialHomePage : Page
 			AutomationProperties.SetPositionInSet(e.Element, e.Index + 1);
 			AutomationProperties.SetSizeOfSet(e.Element, UpNextRepeater.ItemsSourceView?.Count ?? 0);
 		};
+		GotFocus += OnPageGotFocus; // 1.23.12
 		HeroDetails.CloseRequested += (_, _) => CloseHeroDetails(returnFocus: true);
 		HeroDetails.UpRequested += (_, _) => HeroDetailsButton.Focus(FocusState.Keyboard);
 		HeroTile.SizeChanged += (_, _) => FitHeroWords(); // (its width wraps the words; a narrow window makes it lower)
@@ -230,6 +231,7 @@ public sealed partial class EditorialHomePage : Page
 
 		_upNext = EditorialHome.UpNext(ViewModel.ContinueItems, ViewModel.NextUpItems, _heroInContinue ? hero : null, IsNarrow ? 3 : EditorialHome.UpNextLines);
 		var shown = _upNext.Take(IsNarrow ? 3 : EditorialHome.UpNextLines).ToList();
+		HoldUpNextKeyboard(); // 1.23.12
 		UpNextRepeater.ItemsSource = shown;
 		UpNextCount.Text = $"Continue watching · {_upNext.Count + (_heroInContinue ? 1 : 0)}";
 		UpNextPanel.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -240,6 +242,65 @@ public sealed partial class EditorialHomePage : Page
 			LoadGenres();
 		}
 	}
+
+	// Nixie 1.23.12: the Up next line the keyboard was on when its lines were made again: its title, its place, how it had the focus
+	private (Guid? Id, int Index, FocusState State)? _upNextKeyboard;
+
+	/// <summary>
+	/// Nixie 1.23.12: every refresh of Home makes Up next's lines again (several times over one answer: each change of a row), and the
+	/// keyboard on one of them was dropped, even when nothing had changed. The line's title is noted before the first of them, and the
+	/// keyboard goes back to it once the change is over, wherever its line is then (<see cref="EditorialHome.UpNextKeyboard"/>).
+	/// </summary>
+	private void HoldUpNextKeyboard()
+	{
+		if (_upNextKeyboard is not null || XamlRoot is null || UpNextRepeater.ItemsSource is not IReadOnlyList<EditorialUpNextEntry> lines
+			|| FocusManager.GetFocusedElement(XamlRoot) is not Control line || UpNextRepeater.GetElementIndex(line) is not (>= 0 and var at) || at >= lines.Count)
+		{
+			return;
+		}
+
+		_upNextKeyboard = (lines[at].Item.Dto.Id, at, line.FocusState == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
+		if (!FluentFin.Services.UiDispatch.Enqueue(DispatcherQueue, "Up next's keyboard after its lines changed", PutUpNextKeyboard))
+		{
+			_upNextKeyboard = null;
+		}
+	}
+
+	private void PutUpNextKeyboard()
+	{
+		var held = _upNextKeyboard;
+		_upNextKeyboard = null;
+		if (held is { } was && IsLoaded && XamlRoot is not null)
+		{
+			FocusUpNextTitle(was.Id, was.Index, was.State);
+		}
+	}
+
+	private void FocusUpNextTitle(Guid? id, int index, FocusState state)
+	{
+		if (UpNextRepeater.ItemsSource is not IReadOnlyList<EditorialUpNextEntry> lines)
+		{
+			return;
+		}
+
+		UpNextRepeater.UpdateLayout();
+		if (EditorialHome.UpNextKeyboard(lines, id, index, _hero?.Dto.Id) is not { } to)
+		{
+			HeroPlayButton.Focus(state);
+		}
+		else if (UpNextRepeater.GetOrCreateElement(to) is Control line)
+		{
+			line.Focus(state);
+		}
+	}
+
+	// Nixie 1.23.12: the title of the Up next line the keyboard was on last, for Back (HomePlace); null once it went to anything else of Home.
+	// The lines are no row of cards, so Back put the keyboard on none of them: it went to the top bar, or to a row used earlier.
+	private Guid? _upNextUsed;
+
+	private void OnPageGotFocus(object sender, RoutedEventArgs e) =>
+		_upNextUsed = e.OriginalSource is UIElement at && UpNextRepeater.GetElementIndex(at) is >= 0 and var i
+			&& UpNextRepeater.ItemsSource is IReadOnlyList<EditorialUpNextEntry> lines && i < lines.Count ? lines[i].Item.Dto.Id : null;
 
 	private void ShowHero()
 	{
@@ -557,6 +618,7 @@ public sealed partial class EditorialHomePage : Page
 			return false;
 		}
 
+		_upNextKeyboard = null; // 1.23.12: a key's own place for the keyboard, over the one held for a refresh
 		return UpNextRepeater.GetOrCreateElement(found.i) is Control line && line.Focus(FocusState.Keyboard);
 	}
 
@@ -617,7 +679,13 @@ public sealed partial class EditorialHomePage : Page
 	{
 		var row = ShelfRow.LastUsed is { } used && IsMine(used) ? used : null;
 		var item = HomePlace.IdOf(row?.LastItem);
-		HomePlace.Remember(ViewModel.JellyfinClient.UserId, new HomePlace(PageScroller.VerticalOffset, item is null ? null : row!.Header, item));
+		var place = new HomePlace(PageScroller.VerticalOffset, item is null ? null : row!.Header, item);
+		if (_upNextUsed is { } line && !FluentFin.Services.ReturnFocus.LeftByACardPress(ShelfRow.CardPressedAt, FluentFin.Services.ReturnFocus.PressedAt, FluentFin.Services.ReturnFocus.KeyAt))
+		{
+			place = place with { Row = EditorialHome.UpNextRow, ItemId = line }; // 1.23.12
+		}
+
+		HomePlace.Remember(ViewModel.JellyfinClient.UserId, place);
 		base.OnNavigatedFrom(e);
 	}
 
@@ -682,8 +750,15 @@ public sealed partial class EditorialHomePage : Page
 		// moved while Home came back, nor out of a text box they went to)
 		if (place.Row is { } header && place.ItemId is { } id && FluentFin.Services.ArrivalFocus.WhyNot(this) is null)
 		{
-			ShelfRow.Shown.FirstOrDefault(r => r.Header == header && IsMine(r))?
-				.FocusItem(x => HomePlace.IdOf(x) == id, FocusState.Programmatic);
+			if (header == EditorialHome.UpNextRow)
+			{
+				FocusUpNextTitle(id, 0, FocusState.Programmatic); // 1.23.12
+			}
+			else
+			{
+				ShelfRow.Shown.FirstOrDefault(r => r.Header == header && IsMine(r))?
+					.FocusItem(x => HomePlace.IdOf(x) == id, FocusState.Programmatic);
+			}
 		}
 
 		FluentFin.Services.NavigationService.PlacePutBack(this, "place"); // Nixie 1.7.5 (rule 10): Back's place, its time
@@ -774,6 +849,7 @@ public sealed partial class EditorialHomePage : Page
 	private bool FocusCard(BaseItemViewModel item)
 	{
 		Refresh();
+		_upNextKeyboard = null; // 1.23.12: the keyboard goes to this title, not back to the line it was on
 		UpNextRepeater.UpdateLayout();
 		return (_hero?.Dto.Id == item.Id && HeroTile.Visibility == Visibility.Visible && HeroPlayButton.Focus(FocusState.Keyboard))
 			|| FocusUpNext(e => ReferenceEquals(e.Item, item) || e.Item.Id == item.Id);

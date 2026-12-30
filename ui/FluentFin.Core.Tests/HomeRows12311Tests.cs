@@ -17,7 +17,7 @@ namespace FluentFin.Core.Tests;
 /// each failed before its fix. The "Control" tests are the same setups without the fault: they pass before and after.
 /// </summary>
 [Collection(CollectionNamesSerial.Name)]
-public sealed class HomeRows12311Tests : IDisposable
+public sealed partial class HomeRows12311Tests : IDisposable
 {
 	static HomeRows12311Tests() => ReactiveUI.Builder.RxAppBuilder.CreateReactiveUIBuilder().BuildApp();
 	private const string Server = "https://jellyfin.example";

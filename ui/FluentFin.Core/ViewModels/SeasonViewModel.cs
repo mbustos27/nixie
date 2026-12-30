@@ -34,42 +34,82 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 	// ---- Nixie 1.7.4: Back shows the season's page as it was (IKeptOnBack) ----------------------------------------------------
 
+	// Nixie 1.23.12: a watch state told while a refresh behind is on its way (a play's place, a moment after Back) was missed, or shown and
+	// then written over by the refresh's older answer: the page listened only once the refresh was done. Now the refresh is asked again
+	// (RefreshAgain); the refresh's own words are not a change to answer.
+	private int _refreshingBehind;
+	private bool _tellingOwn;
+	private bool _toldMeanwhile;
+	private bool _toldAgain;
+
+	private bool TellOwn(Func<bool> refresh)
+	{
+		_tellingOwn = true;
+		try
+		{
+			return refresh();
+		}
+		finally
+		{
+			_tellingOwn = false;
+		}
+	}
+
+	/// <summary>Runs <paramref name="refresh"/>, and again (at most twice more) when a watch state was told while it was on its way.</summary>
+	private async Task RefreshAgain(Guid id, Func<Task> refresh)
+	{
+		_refreshingBehind++;
+		_toldAgain = false;
+		var told = false;
+		for (var runs = 1; ; runs++)
+		{
+			_toldMeanwhile = false;
+			await refresh();
+			told |= _toldMeanwhile;
+			if (!_toldMeanwhile || _left || runs == 3)
+			{
+				break;
+			}
+		}
+
+		_refreshingBehind--;
+		if ((told || _toldAgain) && !_left)
+		{
+			await UpdatePlayTarget(id, reset: false); // from the kept episodes, as the words told left them
+		}
+	}
+
 	public bool CanKeep => State.IsLoaded && Dto is not null && Episodes is not null;
 
 	/// <summary>
 	/// Back or Forward shows the page as it was: its episodes, its pills, Play's label. When something may have changed since (an
 	/// episode watched or marked, a play), the season and its episodes are asked again behind it: the same episodes keep their
 	/// rows (a watch state shows on its row), the season's Watched toggle and Play's label follow. It listens to watch states
-	/// again once that is done (its own refresh is not a change to answer).
+	/// from the start (1.23.12), its own refresh's aside.
 	/// </summary>
 	public async Task Returned(object parameter, bool stale)
 	{
 		_left = false;
+		ItemUserData.Changed -= OnUserDataChanged;
+		ItemUserData.Changed += OnUserDataChanged;
 		if (stale && Dto?.Id is { } id)
 		{
 			var shown = Dto;
 			// 1.8.1 (BH-175-q2, the review): the episodes written only while this refresh is the newest (the season and Play's
 			// label have their own tickets)
-			await State.RefreshBehindAsync(async newest =>
+			await RefreshAgain(id, () => State.RefreshBehindAsync(async newest =>
 			{
 				var episodes = _seriesEpisodes.GetList(shown, fresh: true);
 				var play = UpdatePlayTarget(id, reset: false);
 				await UpdateSeason(id);
-				if (await episodes is { Items: { } rows } && newest() && !KeptCards.RefreshRecords(Episodes ?? [], rows))
+				if (await episodes is { Items: { } rows } && newest() && !TellOwn(() => KeptCards.RefreshRecords(Episodes ?? [], rows)))
 				{
 					Episodes = [.. rows];
 				}
 
 				await play;
 				return LoadOutcome.Loaded;
-			});
-		}
-
-		// (not once the page was left meanwhile: a page not shown would hear every change for as long as the app runs)
-		ItemUserData.Changed -= OnUserDataChanged;
-		if (!_left)
-		{
-			ItemUserData.Changed += OnUserDataChanged;
+			}));
 		}
 	}
 
@@ -105,6 +145,20 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 			}
 
 			_seriesEpisodes.Apply(e);
+			if (_refreshingBehind > 0)
+			{
+				// a mark from before Back, told again (NavigationService.Replay), is no reason to ask once more: this refresh began after it
+				_toldMeanwhile |= !_tellingOwn && !e.ToldAgain;
+				_toldAgain |= e.ToldAgain;
+				return;
+			}
+
+			if (e.ToldAgain)
+			{
+				await UpdatePlayTarget(id, reset: false); // the refresh is done already: Play's label from the kept episodes, nothing asked
+				return;
+			}
+
 			await Task.Yield();
 			var play = UpdatePlayTarget(id, reset: false);
 			if (own)

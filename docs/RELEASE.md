@@ -68,6 +68,17 @@ hosts only, PyPI hashes checked; what cannot be established exactly is listed, n
 the intermediate files; `-Reuse` keeps its Python runtime and venv for a second run). No MSBuild node, build server or
 compiler server is left running.
 
+### The release tools' own tests
+
+`tools\release\tests` runs in every release build, on a PC and on GitHub (`release.yml` runs `build-release.ps1` with its
+tests), in the build venv. Seven of the tests read DLLs with `pefile`, which that venv has and the backend's hasn't: with
+`backend\.venv` they are skipped and say so. To run all of them without a build, use a venv of their own (never add `pefile`
+to the backend's):
+
+    py -3 -m venv <scratch>\release-tests
+    <scratch>\release-tests\Scripts\python.exe -m pip install pefile==2024.8.26
+    <scratch>\release-tests\Scripts\python.exe -B -I -m unittest discover -s tools\release\tests -t tools\release\tests
+
 ### The installer
 
 `installer\Nixie.wxs` and `installer\NixieUI.wxs` (WiX 5, with `WixToolset.UI.wixext` 5.0.2, a build-time NuGet

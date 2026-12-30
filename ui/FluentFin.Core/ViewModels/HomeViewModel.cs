@@ -124,6 +124,35 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	// with the saved page (HomeCache.Save), whoever saves it, in the words that said why (null: all of it was read)
 	private string? _unreadWhy;
 
+	// 1.23.12 (the 1.23.11 Home review, H4): which parts those are
+	private HomeParts _unreadParts;
+
+	// 1.23.12 (the review's H-3): how the newest read of each of the two rows ended. A load and a stop's reads overlap (a play that ends as
+	// Home opens): the load's end said its own older result, a warning over good rows or none over failed ones
+	private readonly PartReads _continueReads = new(), _nextUpReads = new();
+
+	/// <summary>A row's reads, on the page's thread: one begun earlier that ends later changes nothing.</summary>
+	private sealed class PartReads
+	{
+		private int _begun, _ended;
+
+		/// <summary>The newest read that has ended got an answer.</summary>
+		public bool Read { get; private set; }
+
+		public int Begin() => ++_begun;
+
+		public bool End(int read, bool answered)
+		{
+			if (read > _ended)
+			{
+				_ended = read;
+				Read = answered;
+			}
+
+			return answered;
+		}
+	}
+
 	public IJellyfinClient JellyfinClient { get; } = jellyfinClient;
 
 	public Task OnNavigatedFrom()
@@ -178,7 +207,9 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		ListenToNotInterested(); // 1.13 (silo2, #1)
 		ListenToSuggestions(); // 1.21 (friend inbox)
 		var left = NixiePictures.Left; // (the three are left together)
-		if (stale)
+		// 1.23.12 (the 1.23.11 Home review, H7): or this Home says a part of it couldn't be loaded, and its wait is over: Back asks again, as
+		// opening Home does (the warning stayed until something else changed)
+		if (stale || UnreadDue())
 		{
 			await State.RefreshBehindAsync(newest => LoadSections(behind: true, newest)); // 1.8.1 (BH-175-q2): an older refresh writes nothing
 		}
@@ -192,6 +223,9 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 	}
 
+	// 1.23.12 (H7): what this Home shows has a part unread that may be asked for again now
+	private bool UnreadDue() => _unreadWhy is not null && homeCache.MayAskRowAgain(JellyfinClient.BaseUrl ?? "", JellyfinClient.UserId, HomeCache.WholePage);
+
 	/// <summary>
 	/// fluentfin-mpv: loads every section and says how it went: nothing could be loaded, the server has nothing to show, or
 	/// some sections failed (docs/research/ux-review.md H6). The first load shows the last home page at once (HomeCache)
@@ -201,7 +235,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	/// with Try again in place of its placeholder, so the rows count as content, not as the page's failures.
 	/// </summary>
 	/// <param name="behind">Nixie 1.7.4: behind a kept Home Back showed: what it shows stays (no saved page shown over it, no
-	/// placeholders), and the sections are asked again when the saved page is not fresh, as on a first load.</param>
+	/// placeholders), and the sections are asked again. 1.23.12: also when the saved page is fresh: that page is a later Home's, and this
+	/// one's rows are older (Back to it showed them, and asked nothing until the saved page was five minutes old).</param>
 	/// <param name="newest">1.8.1 (BH-175-q2, the review): behind Back, whether this refresh is still the newest: its sections and
 	/// the saved page are written only while it is (an older refresh answering last overwrote a newer one's).</param>
 	private async Task<LoadOutcome> LoadSections(bool behind = false, Func<bool>? newest = null)
@@ -214,6 +249,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		IsLoading = true;
 		try
 		{
+			var load = homeCache.LoadBegins(); // 1.23.12 (H6)
 			var cached = await homeCache.Get(serverUrl, userId);
 			if (!retry && !behind && cached.Snapshot is { } snapshot)
 			{
@@ -225,7 +261,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			var unreachable = false; // 1.13 (clear): no answer at all, over the saved page
 			// 1.23.11 (the Home rows hunt, M1): a page saved with a part unread is asked again by a visit, once its wait is over
 			var unreadDue = cached.Unread && homeCache.MayAskRowAgain(serverUrl ?? "", userId, HomeCache.WholePage);
-			if (retry || !cached.IsFresh || unreadDue)
+			if (retry || behind || !cached.IsFresh || unreadDue)
 			{
 				// a Retry shows an empty section's placeholders again while it asks for it again; a saved page's empty
 				// section stays hidden while the page refreshes (placeholders that then go would move every row below)
@@ -240,15 +276,31 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				var librariesRead = UpdateRecentItems(newest); // 1.23.11 (m4): false when the libraries couldn't be read
 				await Task.WhenAll(continueLoaded, nextUpLoaded, librariesRead, UpdateNixieRows(), UpdateWatchlistRow(newest), UpdateSiloRows(newest)); // 1.6 collections: Nixie's rows; 1.12 (B6): the watchlist; 1.13 (silo2): Silo's rows
 				await NewInShownAgain(newest); // 1.13 (silo2, #18)
-				failed = !continueLoaded.Result || !nextUpLoaded.Result || !librariesRead.Result;
+				// 1.23.12 (H-3): by each row's newest read, which a stop reported meanwhile may have made
+				var unread = Unread(_continueReads.Read, _nextUpReads.Read, librariesRead.Result);
+				var ownFailed = !(continueLoaded.Result && nextUpLoaded.Result && librariesRead.Result);
+				failed = unread != HomeParts.None;
+				// 1.23.12 (H6): an older refresh behind Back writes nothing of its result (this Home's), nor does a load that ends after one
+				// begun later has (the saved page's, whichever Home asked): only the rows and the page were guarded
+				var isNewest = newest?.Invoke() != false;
+				var keeps = isNewest && homeCache.LoadEnded(serverUrl ?? "", userId, load);
 				// 1.23.11 (M1): the page is saved as it is, with what it couldn't read: the next visit says so too, and asks again after a
 				// wait that doubles (it was saved as fresh, and for five minutes Home said "Nothing to continue or up next" over a failed read)
-				_unreadWhy = failed ? LoadMessages.CheckServer() : null; // why, while this load's answers are the ones known
-				if (failed)
+				if (isNewest)
 				{
-					homeCache.RowFailed(serverUrl ?? "", userId, HomeCache.WholePage);
+					// why, while this load's answers are the ones known (only a stop's read failed: in its words)
+					_unreadWhy = !failed ? null : ownFailed ? LoadMessages.CheckServer() : _unreadWhy ?? LoadMessages.CheckServer();
+					_unreadParts = unread;
 				}
-				else
+
+				if (keeps && failed)
+				{
+					if (ownFailed) // (a stop's own failed read has counted already: once, not twice the wait)
+					{
+						homeCache.RowFailed(serverUrl ?? "", userId, HomeCache.WholePage);
+					}
+				}
+				else if (keeps)
 				{
 					homeCache.RowAnswered(serverUrl ?? "", userId, HomeCache.WholePage);
 				}
@@ -256,29 +308,34 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				// 1.23.4 (the 1.23.3 review's m3): on a native Silo profile with no Next Up row of Silo's own, one read gives both rows
 				// (1.23.3), so both are unread when only that read got no answer while Silo answered the rest of Home: that is "Some of Home
 				// couldn't be loaded", as 1.23.2 said, not "Can't reach the server" (SawAnswerRead: Silo answered a read of this load)
-				unreachable = !continueLoaded.Result && !nextUpLoaded.Result && AnswerTrace.Current is { SawNoAnswer: true, Withheld: null, SawAnswerRead: false };
+				unreachable = !_continueReads.Read && !_nextUpReads.Read && !continueLoaded.Result && !nextUpLoaded.Result && AnswerTrace.Current is { SawNoAnswer: true, Withheld: null, SawAnswerRead: false };
 
-				if (newest?.Invoke() != false && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
+				// 1.23.12 (the review's H-2): behind Back this Home's rows can be older than a later Home's saved page. One it couldn't read again
+				// is not saved over that page while it is fresh (the next visit showed the older row again)
+				var olderRows = behind && failed && cached.IsFresh;
+				if (keeps && !olderRows && Snapshot() is { } shown && JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 				{
 					WatchlistSaved(); // 1.12 (B6)
-					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy); // 1.14.5 (BH-1123-m1); 1.23.11 (M1)
+					await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy, _unreadParts); // 1.14.5 (BH-1123-m1); 1.23.11 (M1)
 				}
 			}
 			else
 			{
 				_unreadWhy = cached.UnreadWhy; // 1.23.11 (M1): not asked again yet (its wait): still said, never shown as empty
-				failed = cached.Unread;
+				_unreadParts = cached.UnreadParts;
 				await RefreshNixieIfNewDay(); // 1.8 (P1-1): a page saved under five minutes ago, before midnight: the new day's rows behind
-				if (!behind && cached.FailedRows.Count > 0)
+				if (cached.FailedRows.Count > 0)
 				{
 					await ShowFailedRowsAgain(cached.FailedRows, serverUrl ?? "", userId); // 1.14.5 (BH-1123-m1; the review's Minor 5)
 				}
+
+				failed = _unreadWhy is not null; // 1.23.12 (H-3): as it is now: a stop's reads may have answered, or failed, meanwhile
 			}
 
 			// 1.12.3 (the review of wip/1122-small, Minor 1): a failed row shows its line, not content. Every read failed with the views read (the
 			// client keeps them five minutes) said "Some of Home couldn't be loaded" over a line per row; every row failed with Continue watching
 			// and Next up empty would have said "Nothing to watch yet": both are Home not loaded
-			var nothing = ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.All(x => x.IsFailed) && WatchlistItems.Count == 0 && SiloRows.Count == 0; // 1.12 (B6); 1.13 (silo2)
+			var nothing = ShowsNothing;
 			failed |= nothing && RecentItems.Any(x => x.IsFailed);
 			WatchingAnswered(!failed && !nothing); // 1.13 (clear): the line in place of the two rows when they're empty (HomeViewModel.Watching.cs)
 			return (failed, nothing) switch
@@ -286,8 +343,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				(true, true) => LoadMessages.CouldNotLoad("Home"),
 				(true, false) when unreachable => LoadMessages.ShowingSaved(), // 1.13 (clear): "Can't reach the server" over what is saved
 				(true, false) => LoadOutcome.Partly("Some of Home couldn't be loaded", _unreadWhy ?? LoadMessages.CheckServer()), // 1.23.11 (M1): the words of the load that failed
-				(false, true) => LoadOutcome.Empty("Nothing to watch yet",
-					$"Movies and shows on {LoadMessages.ServerName()} appear here once its libraries have some. Libraries shows what is there now."),
+				(false, true) => NothingYet(),
 				_ => LoadOutcome.Loaded,
 			};
 		}
@@ -297,6 +353,15 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			SayRowsIn();
 		}
 	}
+
+	private bool ShowsNothing =>
+		ContinueItems.Count == 0 && NextUpItems.Count == 0 && RecentItems.All(x => x.IsFailed) && WatchlistItems.Count == 0 && SiloRows.Count == 0; // 1.12 (B6); 1.13 (silo2)
+
+	private static LoadOutcome NothingYet() => LoadOutcome.Empty("Nothing to watch yet",
+		$"Movies and shows on {LoadMessages.ServerName()} appear here once its libraries have some. Libraries shows what is there now.");
+
+	private static HomeParts Unread(bool continueRead, bool nextUpRead, bool librariesRead = true) =>
+		(continueRead ? HomeParts.None : HomeParts.ContinueWatching) | (nextUpRead ? HomeParts.None : HomeParts.NextUp) | (librariesRead ? HomeParts.None : HomeParts.Libraries);
 
 	/// <summary>
 	/// play start (124): Home's first rows are in (the saved page shown, or the first load answered, each time): work that only
@@ -677,18 +742,19 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private async Task<bool> UpdateContinueItems(Func<bool>? newest = null)
 	{
 		var changes = _continueChanges;
+		var read = _continueReads.Begin(); // 1.23.12 (H-3)
 		try
 		{
 			if (await JellyfinClient.GetContinueWatching() is not { } response)
 			{
-				return false;
+				return _continueReads.End(read, false);
 			}
 
 			if (changes == _continueChanges && newest?.Invoke() != false) // 1.8.1 (BH-175-q2)
 			{
 				TakeContinueAnswer(response.Items ?? []); // Nixie 1.13 (F5)
 			}
-			return true;
+			return _continueReads.End(read, true);
 		}
 		finally
 		{
@@ -699,18 +765,19 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private async Task<bool> UpdateNextUpItems(Func<bool>? newest = null)
 	{
 		var changes = _nextUpChanges;
+		var read = _nextUpReads.Begin(); // 1.23.12 (H-3)
 		try
 		{
 			if (await JellyfinClient.GetNextUp() is not { } response)
 			{
-				return false;
+				return _nextUpReads.End(read, false);
 			}
 
 			if (changes == _nextUpChanges && newest?.Invoke() != false) // 1.8.1 (BH-175-q2)
 			{
 				TakeNextUpAnswer(response.Items ?? []); // Nixie 1.13 (F5)
 			}
-			return true;
+			return _nextUpReads.End(read, true);
 		}
 		finally
 		{
@@ -797,7 +864,8 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		{
 			var items = await LatestOf(row); // 1.13 (D1): a merged row's libraries together
 			// 1.14.5 (the review of wip/1145-minors, Minor 5): each failure in a row lengthens the wait before a visit asks it again
-			if (row.Library.Id is { } rowId)
+			// (1.23.12, H6: the newest refresh's only)
+			if (row.Library.Id is { } rowId && newest?.Invoke() != false)
 			{
 				if (items is null)
 				{
@@ -1111,14 +1179,31 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			HomeReads.StartAfterNow(JellyfinClient);
 			var serverUrl = JellyfinClient.BaseUrl ?? "";
 			var userId = JellyfinClient.UserId;
-			var answered = await Task.WhenAll(UpdateContinueItems(), UpdateNextUpItems());
-			if (answered.Contains(false))
+			await Task.WhenAll(UpdateContinueItems(), UpdateNextUpItems());
+			var rows = Unread(_continueReads.Read, _nextUpReads.Read); // 1.23.12 (H-3): by each row's newest read
+			if (rows != HomeParts.None)
 			{
 				// 1.23.11 (the release review, H4): a read after the stop failed, so the rows still show what was there before it. Saved as
 				// current, the old position showed for five minutes with nothing said and nothing asked: saved as a page with a part
 				// unread (M1), the next visit says so and asks again after the wait
 				_unreadWhy = LoadMessages.CheckServer();
 				homeCache.RowFailed(serverUrl, userId, HomeCache.WholePage);
+			}
+
+			// 1.23.12 (the 1.23.11 Home review, H4): what these reads answered is no longer unread. With nothing else unread the warning goes, here and
+			// from the saved page ("Some of Home couldn't be loaded" stayed over good rows until its wait was over). While a load is under
+			// way, its end says how Home is
+			// (the review's H-4) never "Nothing to watch yet" where every "New" row failed: that is Home not loaded, as a load says
+			_unreadParts = (_unreadParts & HomeParts.Libraries) | rows;
+			if (_unreadWhy is not null && _unreadParts == HomeParts.None && !(ShowsNothing && RecentItems.Any(x => x.IsFailed)))
+			{
+				_unreadWhy = null;
+				homeCache.RowAnswered(serverUrl, userId, HomeCache.WholePage);
+				if (!IsLoading)
+				{
+					State.ReadSince(ShowsNothing ? NothingYet() : LoadOutcome.Loaded);
+					WatchingAnswered(!ShowsNothing);
+				}
 			}
 
 			await SaveShown();
@@ -1319,7 +1404,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			if (JellyfinClient.BaseUrl == serverUrl && JellyfinClient.UserId == userId)
 			{
 				WatchlistSaved(); // 1.12 (B6)
-				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy); // 1.14.5 (BH-1123-m1); 1.23.11 (M1): as the last load left it
+				await homeCache.Save(serverUrl, userId, shown, cached.ChangesSeen, FailedRows(), _unreadWhy, _unreadParts); // 1.14.5 (BH-1123-m1); 1.23.11 (M1): as the last load left it
 			}
 		}
 	}

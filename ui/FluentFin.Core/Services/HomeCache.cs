@@ -48,6 +48,16 @@ public sealed record HomeSnapshotRow(BaseItemDto Library, IReadOnlyList<BaseItem
 /// </summary>
 public sealed record HomeFailedRow(BaseItemDto Library, int Index);
 
+/// <summary>Nixie 1.23.12: the parts of Home its "couldn't be loaded" warning is about.</summary>
+[Flags]
+public enum HomeParts
+{
+	None = 0,
+	ContinueWatching = 1,
+	NextUp = 2,
+	Libraries = 4,
+}
+
 /// <summary>The snapshot to show at once (none when there is none), whether it is fresh enough to skip a refresh, and the server changes seen when it was read.</summary>
 public sealed record CachedHome(HomeSnapshot? Snapshot, bool IsFresh, int ChangesSeen)
 {
@@ -60,6 +70,9 @@ public sealed record CachedHome(HomeSnapshot? Snapshot, bool IsFresh, int Change
 
 	/// <summary>Why that part couldn't be read, in the words Home said then (the server's own error isn't this PC's connection); null: all read.</summary>
 	public string? UnreadWhy { get; init; }
+
+	/// <summary>Nixie 1.23.12: which parts those are, so reads that answer for all of them end the warning.</summary>
+	public HomeParts UnreadParts { get; init; }
 
 	/// <summary>Nixie 1.14.5: the rows that had failed on their own when a fresh page was saved (none from disk: that page is refreshed whole).</summary>
 	public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
@@ -105,6 +118,8 @@ public sealed class HomeCache : IDisposable
 	{
 		public string? UnreadWhy { get; init; } // 1.23.11 (M1)
 
+		public HomeParts UnreadParts { get; init; } // 1.23.12
+
 		public IReadOnlyList<HomeFailedRow> FailedRows { get; init; } = [];
 	}
 
@@ -121,6 +136,32 @@ public sealed class HomeCache : IDisposable
 	/// libraries), so a page saved with a part unread is asked again by a visit after the same wait as a row (<see cref="RowBackoff"/>).
 	/// </summary>
 	public static readonly Guid WholePage = new("7b0e0c1e-5f0a-4a54-9d3b-2f6a1c23110a");
+
+	private long _loadsBegun;
+	private readonly Dictionary<string, long> _lastLoadEnded = [];
+
+	/// <summary>Nixie 1.23.12 (the 1.23.11 Home review, H6): a load of a page begins; its number, for <see cref="LoadEnded"/>.</summary>
+	public long LoadBegins() => Interlocked.Increment(ref _loadsBegun);
+
+	/// <summary>
+	/// Nixie 1.23.12 (H6): a load of this page has its answers. False when one begun after it ended first: what this one found is older
+	/// than what is kept, and is not kept over it (a Home left while it loaded failed last, and the next visit said a well page
+	/// couldn't be loaded).
+	/// </summary>
+	public bool LoadEnded(string serverUrl, Guid userId, long load)
+	{
+		var key = Key(serverUrl, userId);
+		lock (_lock)
+		{
+			if (_lastLoadEnded.TryGetValue(key, out var last) && last > load)
+			{
+				return false;
+			}
+
+			_lastLoadEnded[key] = load;
+			return true;
+		}
+	}
 
 	/// <summary>Nixie 1.14.5: a row's read failed (on a load, a visit's ask or its Try again).</summary>
 	public void RowFailed(string serverUrl, Guid userId, Guid rowId)
@@ -183,10 +224,11 @@ public sealed class HomeCache : IDisposable
 	private readonly Func<ItemUserDataChangedEventArgs, bool>? _hearsMark;
 
 	// Nixie 1.23.11 (the Home rows hunt, m3): a watched mark or a favorite made in Nixie changes what Home shows whether or not the
-	// server says so afterwards (its live updates can be down): the next visit asks again. A mark the server didn't take changed nothing.
+	// server says so afterwards (its live updates can be down): the next visit asks again. A mark the server didn't take changed nothing,
+	// nor (1.23.12, H5) does one told again to a page Back shows
 	private void OnMarkedHere(object? sender, ItemUserDataChangedEventArgs e)
 	{
-		if (!e.Failed && _hearsMark?.Invoke(e) == true)
+		if (!e.Failed && !e.ToldAgain && _hearsMark?.Invoke(e) == true)
 		{
 			MarkStale();
 		}
@@ -357,7 +399,7 @@ public sealed class HomeCache : IDisposable
 			changes = _changes;
 			if (_memory is { } memory && memory.Key == key)
 			{
-				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows, UnreadWhy = memory.UnreadWhy };
+				return new CachedHome(memory.Snapshot, !memory.Changed && _time.GetElapsedTime(memory.SavedAt) < FreshFor, changes) { FailedRows = memory.FailedRows, UnreadWhy = memory.UnreadWhy, UnreadParts = memory.UnreadParts };
 			}
 		}
 
@@ -402,9 +444,11 @@ public sealed class HomeCache : IDisposable
 	/// drops it. Nixie 1.14.5 (BH-1123-m1; the review of wip/1145-minors, Minor 5): <paramref name="failedRows"/>, the rows that failed
 	/// on their own (a snapshot keeps none), kept beside it in memory: a visit while it is fresh shows them in their places and asks
 	/// only them again (<see cref="MayAskRowAgain"/>). The file keeps none: a page read from disk is refreshed whole.
-	/// Nixie 1.23.11 (M1): <paramref name="unreadWhy"/>, a part of the page got no answer and why (<see cref="CachedHome.UnreadWhy"/>), in memory only too.
+	/// Nixie 1.23.11 (M1): <paramref name="unreadWhy"/>, a part of the page got no answer and why (<see cref="CachedHome.UnreadWhy"/>), in memory only too;
+	/// 1.23.12: <paramref name="unreadParts"/>, which.
 	/// </summary>
-	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, IReadOnlyList<HomeFailedRow>? failedRows = null, string? unreadWhy = null)
+	public async Task Save(string serverUrl, Guid userId, HomeSnapshot snapshot, int changesSeen, IReadOnlyList<HomeFailedRow>? failedRows = null, string? unreadWhy = null,
+		HomeParts unreadParts = HomeParts.None)
 	{
 		var key = Key(serverUrl, userId);
 		string? login;
@@ -415,7 +459,7 @@ public sealed class HomeCache : IDisposable
 				return;
 			}
 
-			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [], UnreadWhy = unreadWhy };
+			_memory = new Remembered(key, snapshot, _time.GetTimestamp(), Changed: _changes != changesSeen) { FailedRows = failedRows ?? [], UnreadWhy = unreadWhy, UnreadParts = unreadParts };
 			_logins.TryGetValue(key, out login);
 		}
 

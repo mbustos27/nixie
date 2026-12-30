@@ -190,6 +190,27 @@ public static class EditorialHome
 		return entries;
 	}
 
+	/// <summary>Nixie 1.23.12: Up next's lines in a <see cref="HomePlace"/>: no row's title.</summary>
+	public const string UpNextRow = "(Up next's lines)";
+
+	/// <summary>
+	/// Nixie 1.23.12: where the keyboard goes when Up next's lines are made again under it (<paramref name="lines"/>, the new ones): the line
+	/// of the title it was on (<paramref name="id"/>); null, the hero, when that title is the hero's now (<paramref name="heroId"/>); a
+	/// title gone: the line that took its place (<paramref name="index"/>), or the last, or the hero with no line left.
+	/// </summary>
+	public static int? UpNextKeyboard(IReadOnlyList<EditorialUpNextEntry> lines, Guid? id, int index, Guid? heroId)
+	{
+		for (var i = 0; id is not null && i < lines.Count; i++)
+		{
+			if (lines[i].Item.Dto.Id == id)
+			{
+				return i;
+			}
+		}
+
+		return lines.Count == 0 || (id is not null && id == heroId) ? null : Math.Clamp(index, 0, lines.Count - 1);
+	}
+
 	/// <summary>"01" .. "99", then the number itself.</summary>
 	public static string Number(int n) => n.ToString(n < 100 ? "00" : "0", CultureInfo.InvariantCulture);
 
@@ -324,7 +345,7 @@ public static class EditorialCards
 	/// <summary>An episode still's big number: "03" (its number in the season), "" without one.</summary>
 	public static string StillNumber(BaseItemDto? dto) => dto?.IndexNumber is { } n and >= 0 ? EditorialHome.Number(n) : "";
 
-	/// <summary>The line under an episode still: "52 min · 28 Mar 2022 · 44 min left", "49 min · 14 Mar 2022 · Watched".</summary>
+	/// <summary>The line under an episode still: "52 min · Mar 28, 2022 · 44 min left", "49 min · Mar 14, 2022 · Watched".</summary>
 	public static string StillMeta(BaseItemDto? dto)
 	{
 		if (dto is null)
@@ -340,7 +361,7 @@ public static class EditorialCards
 
 		if (dto.PremiereDate is { } aired)
 		{
-			parts.Add(aired.ToString("d MMM yyyy", CultureInfo.InvariantCulture));
+			parts.Add(aired.ToString("MMM d, yyyy", CultureInfo.InvariantCulture));
 		}
 
 		if (Watched(dto))
