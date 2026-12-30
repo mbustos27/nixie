@@ -1,5 +1,10 @@
 # Nixie roadmap
 
+Updated 2026-12-29, 10:07 PM PT: **development resumed** by the owner. In progress, nothing released yet:
+
+- **Desktop 1.23.12 (fix release):** the Home review's leftovers (Back asks again after a failed read, an older refresh can't overwrite a newer one, Editorial checked), the 1.23.11 review's leftover Minors, and a bug hunt of the title pages, whose findings are fixed here or queued.
+- **TV 1.5.4 (fix release with "Made by Nixie"):** a second review of the collections, subtitle and display-mode leftovers, the flaky Home test, a lint failure that came with 1.5.3, and parity with desktop 1.23.8 to 1.23.11. It needs the owner's signature.
+
 Updated 2026-12-29, 1:40 AM PT: **1.23.11 is released** (1:35 AM PT, tag v1.23.11, built on GitHub from f44a4d1b; eight files). **Development from the coordinating session is paused** by the owner from this release until they say to resume; the queue below is where it picks up.
 
 - **What's in it:** 1.23.10's three known issues fixed (a library says when the server asked it to wait and until when; a season, episode or collection that is gone is said gone; "Load the rest" after an error). Home keeps its saved rows and says so when a read fails, keeps keyboard focus on the same title when a row updates (Classic, Cinematic, Drive-in), shows the new position after a stop on Silo, and brings the next episode to Up next after a mark. Watch party end no longer flashes "Connecting…". The release check keeps a crash's module, code, offset and stack and repeats the play-and-leave path.
