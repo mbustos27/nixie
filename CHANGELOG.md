@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.24.0 - 2026-12-30
+
+Watch together, reworked: pressing play is enough.
+
+- **Watch together**
+  - Once you are in a party, a film or episode one of you starts opens and plays on the other's PC at the same place, when
+    their library has it. The next episode follows. If something else is playing there, Nixie asks first.
+  - Either of you can pause, play and move, and whoever starts a title leads, no matter who sent the invite.
+  - A party bar on every page says who you are with and what is happening, with Leave. It is there in all four themes.
+  - When one PC is still loading, the other waits for it, up to 15 seconds.
+  - A short connection drop through Nixie's relay reconnects by itself, and a party that ends says why.
+  - A title that isn't in the other library is said plainly. Silo episodes are matched by their show, season and episode.
+  - The log says what a party did, without names or titles.
+- **Good to know**
+  - Both PCs need 1.24.0 for this. With an older Nixie on one side, a party works as it did before.
+  - It needs Nixie's own player controls, not mpv's.
+
 ## 1.23.11 - 2026-12-28
 
 Fixes for 1.23.10's three known issues, and for problems found in a review of Home and its rows.
