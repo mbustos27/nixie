@@ -5,7 +5,7 @@ Updated 2026-12-30, 5:01 AM PT: **1.24.0 is released** (5:00 AM PT, tag v1.24.0,
 - **Released: Watch together, reworked (1.24.0).** What one person in a party starts opens and plays on the other's PC at the same place, and the next episode follows. Either side pauses, plays and moves. A party bar is on every page in the four themes, a question comes first when something else is playing, and the log says what a party did without names or titles. Both PCs need 1.24.0. Checked with two copies of the app on fake servers; not yet between two homes. Left for later: a leader who pauses and plays during their own stall leaves the other side paused until the stream moves.
 - **Next, the fix release (1.24.1 or later):** Home's leftovers, small fixes, and the title pages (Resume and Play from start after stopping part way, watched marks, refused season lists). The title pages are reviewed; Home's review fixes are being finished.
 - **Then Friends, one modern system:** built on its branch: one switch, a large card for the friend with the art of what they watch, suggestions as posters, and Our list, which two friends share. Being tested in the four themes.
-- **TV 1.5.4 (fix release with "Made by Nixie"):** built and reviewed; it waits for the owner's signature.
+- **TV 1.5.4 (fix release with "Made by Nixie"):** released 2026-12-30 at 7:44 AM PT and installed on the box. Not tried on a real server yet: VobSub and DVB subtitles, and the server drawing subtitles into the picture.
 
 Updated 2026-12-29, 1:40 AM PT: **1.23.11 is released** (1:35 AM PT, tag v1.23.11, built on GitHub from f44a4d1b; eight files). **Development from the coordinating session is paused** by the owner from this release until they say to resume; the queue below is where it picks up.
 
