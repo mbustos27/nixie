@@ -43,16 +43,15 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Equal((0, 0), (_w.Relay.SlotsFrom(sam.Me), _w.Relay.SlotsFrom(bob.Me)));
 		var bobs = bob.Page();
 		var row = bobs.Friends.Single();
-		Assert.Equal(("Sam", "S", "In your friend inbox", FriendStatusKind.None, false, "Sam, In your friend inbox"), (row.Name, row.Initial, row.Line, row.Kind, row.IsOnline, row.FullName));
-		Assert.True(bobs.ShowsSharingLine);
-		Assert.Contains("nobody does until then", bobs.StatusHint, StringComparison.Ordinal);
+		Assert.Equal(("Sam", "S", "You're friends", FriendStatusKind.None, false, "Sam, You're friends"), (row.Name, row.Initial, row.Line, row.Kind, row.IsOnline, row.FullName));
+		Assert.Contains("nobody does until then", bobs.SharingLine, StringComparison.Ordinal);
 
 		var sams = sam.Page();
 		await sams.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Online));
 		await Until(() => sams.Friends.Single().Share == ShareLevel.Online);
-		Assert.Equal("Bob is set to Online status.", sams.Notice);
 		await Until(() => sams.Friends.Single().Reaches); // Bob's Nixie took it
-		Assert.Equal(("Sees when you're online", "Bob, In your friend inbox. Sees when you're online"), (sams.Friends.Single().Sharing, sams.Friends.Single().FullName));
+		await Until(() => sams.Notice == "Bob can see when you're online.");
+		Assert.Equal(("Bob can see when you're online.", "Bob, You're friends. Bob can see when you're online"), (sams.Friends.Single().Sharing, sams.Friends.Single().FullName));
 
 		await Until(() => bobs.Friends.Single().Line == "Online"); // the page follows without a visit
 		Assert.Same(row, bobs.Friends.Single()); // the card stays the card: the keyboard keeps its place
@@ -118,7 +117,7 @@ public sealed class FriendPresenceTests : IDisposable
 		var sams = sam.Page();
 		await sams.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Nothing));
 		await Until(() => bobs.Friends.Single().Line == "Offline"); // told at once, not when the last status runs out
-		Assert.Equal("Bob sees nothing of your status now.", sams.Notice);
+		Assert.Equal("Bob can't see your status.", sams.Notice);
 		_w.Skew += TimeSpan.FromMinutes(2); // the "offline" itself is gone from the relay within a minute
 		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
 
@@ -248,22 +247,21 @@ public sealed class FriendPresenceTests : IDisposable
 		var page = sam.Page();
 		await Until(() => page.Friends.Single().Line == "Online");
 
-		page.StatusOn = false;
-		Assert.False(page.StatusOn); // the switch stays where it was put
+		await sam.Status.SetEnabledAsync(false); // as someone had it before there was one switch
 		await Until(() => _w.Relay.GrantsOf(sam.Me) == 0);
 		await Until(() => bob.Status.Of(sam.Me) is { Known: true, Presence.State: PresenceState.Offline });
 		_w.Skew += TimeSpan.FromMinutes(2);
 		await Until(() => _w.Relay.SlotsFrom(sam.Me) == 0);
-		await Until(() => page.Friends.Single().Line == "In your friend inbox"); // nobody's status shows
-		Assert.Equal((false, false, ShareLevel.Nothing), (page.StatusOn, page.Friends.Single().CanShare, page.Friends.Single().Share));
-		Assert.Equal((true, FriendsViewModel.StatusOffText), (page.ShowsSharingLine, page.StatusHint)); // the line by the list says it is off, and where the switch is
+		await Until(() => page.Friends.Single().Line == "You're friends"); // nobody's status shows
+		Assert.Equal((true, true, false, ShareLevel.Nothing), (page.FriendsOn, page.StatusIsOff, page.Friends.Single().CanShare, page.Friends.Single().Share)); // the page says status is off, and offers it
 		await Task.Delay(300);
 		var calls = _w.Relay.StatusCallsBy(sam.Me);
 		await Task.Delay(400);
 		Assert.Equal(calls, _w.Relay.StatusCallsBy(sam.Me));
 		Assert.Equal(InboxLiveState.Live, sam.Inbox.State);
 
-		page.StatusOn = true;
+		await page.TurnOnStatusCommand.ExecuteAsync(null);
+		Assert.Equal((false, FriendsViewModel.SharedAgainText), (page.StatusIsOff, page.Notice)); // what was chosen before counts again, and that is said
 		await Until(() => _w.Relay.Lets(sam.Me, bob.Me) && page.Friends.Single().Share == ShareLevel.Online);
 		_w.Skew += FriendSync.RefusedWait + TimeSpan.FromMinutes(1); // Bob's Nixie was turned away meanwhile, and tries again after this long at most
 		await Until(() => page.Friends.Single().Line == "Online");
@@ -329,7 +327,7 @@ public sealed class FriendPresenceTests : IDisposable
 		{
 			await page.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Nothing));
 			Assert.Equal((ShareLevel.Nothing, ShareLevel.Nothing, ""), (sam.Status.ShareWith(bob.Me.Id), page.Friends.Single().Share, page.Friends.Single().Sharing));
-			Assert.Equal("Bob sees nothing of your status now. " + FriendPresence.NotKeptText, page.Notice);
+			Assert.Equal("Bob can't see your status. " + FriendPresence.NotKeptText, page.Notice);
 			Assert.Contains("may be back after Nixie restarts", page.Notice, StringComparison.Ordinal);
 			await Until(() => bob.Status.Of(sam.Me) is { Known: true, Presence.State: PresenceState.Offline });
 
@@ -402,20 +400,21 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => _w.Relay.Count("PUT slot", sam.Me) > 0);
 		await Task.Delay(200);
 		var row = page.Friends.Single();
-		Assert.Equal(("Bob is set to Online status.", ShareLevel.Online, false, "Shared once Bob's Nixie allows it", "Bob, In your friend inbox. Shared once Bob's Nixie allows it"),
+		await Until(() => page.HasNotice); // said once it is known, or after two seconds
+		Assert.Equal(("Shared once Bob's Nixie allows it.", ShareLevel.Online, false, "Shared once Bob's Nixie allows it.", "Bob, You're friends. Shared once Bob's Nixie allows it"),
 			(page.Notice, row.Share, row.Reaches, row.Sharing, row.FullName));
 		Assert.DoesNotContain("see", page.Notice + row.FullName, StringComparison.OrdinalIgnoreCase); // neither says he sees it
 		Assert.False(bob.Status.Of(sam.Me).Known);
 
 		_w.Relay.Hook = null; // Bob's Nixie lets this key in
 		await page.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Watching)); // chosen again: tried now
-		Assert.Equal("Bob is set to What I'm watching.", page.Notice);
-		await Until(() => row.Sharing == "Sees when you're online and what you're watching");
+		await Until(() => row.Sharing == "Bob can see when you're online and what you're watching.");
+		await Until(() => page.Notice == row.Sharing);
 		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
 
 		_w.Relay.Hook = Refuse; // and no longer: the card stops saying so with the next write
 		_w.Skew += TimeSpan.FromMinutes(3);
-		await Until(() => row.Sharing == "Shared once Bob's Nixie allows it");
+		await Until(() => row.Sharing == "Shared once Bob's Nixie allows it.");
 	}
 
 	/// <summary>
@@ -448,15 +447,13 @@ public sealed class FriendPresenceTests : IDisposable
 		Assert.Equal((0, 0), (_w.Relay.Count("PUT grant", sam.Me), _w.Relay.StatusCallsBy(sam.Me))); // no key is let in, and nothing else of it is asked
 		Assert.False(File.Exists(Path.Combine(sam.Folder, FileStatusStore.FileName)));
 		var row = page.Friends.Single();
-		Assert.Equal((false, false, "In your friend inbox", ""), (page.StatusOn, row.CanShare, row.Line, row.Sharing));
-		Assert.Equal((true, FriendsViewModel.StatusOffText), (page.ShowsSharingLine, page.StatusHint));
-		Assert.Contains("Off until you turn it on.", page.StatusSwitchLine, StringComparison.Ordinal);
-		Assert.Contains("lets each friend's key (16 at most) leave a sealed status for you on the friend inbox's server", page.StatusSwitchLine, StringComparison.Ordinal);
-		Assert.Contains("off until you turn it on", FriendInbox.WhatItDoes, StringComparison.Ordinal);
+		Assert.Equal((true, true, false, "You're friends", ""), (page.FriendsOn, page.StatusIsOff, row.CanShare, row.Line, row.Sharing));
+		Assert.Contains("each friend (16 at most) may leave their status for you on Nixie's small server", page.StatusOffLine, StringComparison.Ordinal);
 
-		page.StatusOn = true; // knowingly: the line by the switch says what it sends
+		await page.TurnOnStatusCommand.ExecuteAsync(null); // knowingly: the line by the button says what it sends
+		Assert.Equal("", page.Notice); // nothing had been chosen to share
 		await Until(() => _w.Relay.Count("PUT grant", sam.Me) == 1);
-		await Until(() => page.Friends.Single().CanShare && page.StatusHint == FriendsViewModel.SharingText);
+		await Until(() => page.Friends.Single().CanShare);
 		Assert.Equal(ShareLevel.Nothing, page.Friends.Single().Share); // reading is on; sharing is still each friend's own choice
 		_w.Skew += FriendSync.RefusedWait; // Bob's Nixie was turned away until now, and tries again
 		await Until(() => page.Friends.Single().Line == "Online");
@@ -492,9 +489,9 @@ public sealed class FriendPresenceTests : IDisposable
 		// said where the choice is made: in the menu, in the notice and on the card
 		var sams = sam.Page();
 		await Until(() => sams.Friends.Single().Reaches);
-		Assert.Equal((FriendShare.NoTitlesText, "Sees when you're online and that you're watching, never the title"), (sams.ShareNote, sams.Friends.Single().Sharing));
+		Assert.Equal((true, "Bob can see when you're online and that you're watching, never the title."), (sams.Friends.Single().NoTitles, sams.Friends.Single().Sharing));
 		await sams.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Watching));
-		Assert.Equal("Bob is set to What I'm watching. " + FriendShare.NoTitlesText, sams.Notice);
+		await Until(() => sams.Notice == "Bob can see when you're online and that you're watching, never the title. " + FriendShare.NoTitlesText);
 		// the sentence is about friend status, and true of it. It does not say "titles are never sent": a Watch together invite made from a
 		// title carries that title's ids from any profile, as the person's own act for one chosen friend
 		Assert.Contains("Friend status never sends a title from a profile with an age limit", sams.Notice, StringComparison.Ordinal);
@@ -509,7 +506,7 @@ public sealed class FriendPresenceTests : IDisposable
 		limited = false; // the limit is taken off: the title goes from here on
 		sam.Status.ProfileChanged();
 		await Until(() => row.Line == "Watching Heat");
-		await Until(() => sams.ShareNote is null && sams.Friends.Single().Sharing == "Sees when you're online and what you're watching");
+		await Until(() => !sams.Friends.Single().NoTitles && sams.Friends.Single().Sharing == "Bob can see when you're online and what you're watching.");
 		Assert.Equal(1, reads);
 	}
 
@@ -531,13 +528,13 @@ public sealed class FriendPresenceTests : IDisposable
 			return answer.Task; // the server takes its time
 		};
 		var page = sam.Page(); // the Friends page, with friend status off
-		Assert.Equal((0, false), (asked, page.StatusOn));
+		Assert.Equal((0, true), (asked, page.StatusIsOff));
 
-		page.StatusOn = true;
+		await page.TurnOnStatusCommand.ExecuteAsync(null);
 		await Until(() => asked >= 1); // asked when it is turned on, not at the first title
 		await Until(() => page.Friends.Single().CanShare);
 		await page.SetShareCommand.ExecuteAsync(new FriendShare(bob.Me.Id, ShareLevel.Watching));
-		Assert.Equal(("Bob is set to What I'm watching.", null, false), (page.Notice, page.ShareNote, sam.Status.TitlesLimited)); // not known yet: nothing about a limit
+		Assert.Equal((false, false), (page.Friends.Single().NoTitles, sam.Status.TitlesLimited)); // not known yet: nothing about a limit
 		var whats = new ConcurrentBag<WatchedTitle?>();
 		bob.Status.Changed += () => whats.Add(bob.Status.Of(sam.Me).Presence.What);
 		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
@@ -545,12 +542,13 @@ public sealed class FriendPresenceTests : IDisposable
 		await Until(() => bobs.Friends.Single().Line == "Online");
 		await Until(() => page.Friends.Single().Reaches);
 		await Task.Delay(300);
-		Assert.Equal(("Online", "Sees when you're online and what you're watching"), (bobs.Friends.Single().Line, page.Friends.Single().Sharing));
+		await Until(() => page.HasNotice);
+		Assert.Equal(("Online", "Bob can see when you're online and what you're watching.", page.Notice), (bobs.Friends.Single().Line, page.Friends.Single().Sharing, page.Friends.Single().Sharing));
 		Assert.All(whats, what => Assert.Null(what)); // and no title until it is known that there is no limit
 
 		answer.SetResult(true);
 		await Until(() => bobs.Friends.Single().Line == "Watching Heat");
-		Assert.Equal((null, "Sees when you're online and what you're watching"), (page.ShareNote, page.Friends.Single().Sharing));
+		Assert.Equal((false, "Bob can see when you're online and what you're watching."), (page.Friends.Single().NoTitles, page.Friends.Single().Sharing));
 	}
 
 	/// <summary>The same when it is the inbox that comes on, with friend status on from before.</summary>
@@ -591,7 +589,7 @@ public sealed class FriendPresenceTests : IDisposable
 		sam.Status.Playing("film", false, () => Task.FromResult<WatchedTitle?>(new WatchedTitle(Heat)));
 		var before = asked;
 		await Until(() => asked >= before + 2); // asked for the title, and again
-		Assert.Equal(("Online", null, false), (bobs.Friends.Single().Line, page.ShareNote, sam.Status.TitlesLimited)); // no title, and nothing said about a limit
+		Assert.Equal(("Online", false, false), (bobs.Friends.Single().Line, page.Friends.Single().NoTitles, sam.Status.TitlesLimited)); // no title, and nothing said about a limit
 		Assert.All(whats, what => Assert.Null(what));
 
 		answer = true; // it answers again: the same film, not paused, nothing else done
@@ -716,7 +714,7 @@ public sealed class FriendPresenceTests : IDisposable
 		var (sam, bob) = await Sharing(ShareLevel.Online);
 		var page = sam.Page();
 		var row = page.Friends.Single();
-		await Until(() => row.Sharing == "Sees when you're online");
+		await Until(() => row.Sharing == "Bob can see when you're online.");
 		// The page is told (Changed) and reads again. In the app that is one thread; here each reload runs on the thread that raised it, and
 		// one that began earlier can finish later with what it read then. So: that it was told, and then what a read says.
 		var told = 0;
@@ -724,7 +722,7 @@ public sealed class FriendPresenceTests : IDisposable
 		_w.Relay.Hook = r => r.RequestUri!.AbsolutePath.StartsWith("/box", StringComparison.Ordinal) ? null : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
 		await Until(() => sam.Status.NoLine && told > 0);
 		page.Load();
-		Assert.Equal("Not shared right now: Nixie can't reach the friend inbox's server", row.Sharing);
+		Assert.Equal("Not shared right now: Nixie can't reach its server for friends.", row.Sharing);
 		_w.Skew += TimeSpan.FromMinutes(20); // what Bob's Nixie held has run out by now
 		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Offline);
 		await Task.Delay(300);
@@ -736,7 +734,7 @@ public sealed class FriendPresenceTests : IDisposable
 		_w.Skew += TimeSpan.FromMinutes(20);
 		await Until(() => !sam.Status.NoLine && sam.Status.Reaches(bob.Me) && told > 0);
 		page.Load();
-		Assert.Equal("Sees when you're online", row.Sharing);
+		Assert.Equal("Bob can see when you're online.", row.Sharing);
 	}
 
 	/// <summary>The check on the limit was on its way when another profile signed in (or the limits changed): its answer, "no limit", named the new profile's title.</summary>
@@ -929,19 +927,95 @@ public sealed class FriendPresenceTests : IDisposable
 	}
 
 	[Fact]
+	public async Task One_switch_turns_on_the_inbox_and_friend_status_shares_nothing_and_takes_both_back()
+	{
+		var sam = _w.Make("Sam", turnStatusOn: false);
+		var bob = _w.Make("Bob");
+		await bob.Inbox.SetEnabledAsync(true);
+		var page = sam.Page();
+		Assert.Equal((false, false, false), (page.FriendsOn, sam.Inbox.Enabled, sam.Status.Enabled));
+
+		page.FriendsOn = true;
+		Assert.True(page.FriendsOn); // at once: the switch doesn't jump back
+		await Until(() => sam.Inbox.State == InboxLiveState.Live && sam.Status.IsOn);
+		await _w.Befriend(sam, bob);
+		Assert.Equal((ShareLevel.Nothing, false, ""), (sam.Status.ShareWith(bob.Me.Id), sam.Status.SharesAnything, page.Notice));
+		await Task.Delay(200);
+		Assert.Equal(0, _w.Relay.SlotsFrom(sam.Me)); // on for reading; nobody is told anything
+
+		Assert.Null(await sam.Status.ShareAsync(bob.Me, ShareLevel.Online));
+		await Until(() => bob.Status.Of(sam.Me).Presence.State == PresenceState.Online);
+		var sams = sam.Me;
+		page.FriendsOn = false;
+		Assert.False(page.FriendsOn);
+		await Until(() => bob.Status.Of(sams).Presence.State == PresenceState.Offline && _w.Relay.GrantsOf(sams) == 0);
+		await Until(() => !sam.Status.Enabled && sam.Inbox.Book is null);
+
+		page.FriendsOn = true; // the choice made for Bob is this PC's own and stays: that it counts again is said
+		Assert.Equal(FriendsViewModel.SharedAgainText, page.Notice);
+		await Until(() => bob.Status.Of(sams).Presence.State == PresenceState.Online);
+	}
+
+	/// <summary>Off, and on again before the first press had finished: the late half of "off" must not turn status off under a switch that says on.</summary>
+	[Fact]
+	public async Task The_last_press_of_the_switch_wins()
+	{
+		var sam = _w.Make("Sam");
+		var both = new FriendsSwitch(sam.Inbox, sam.Status);
+		await both.SetAsync(true);
+		var leaving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		sam.Inbox.LeavingWatch = _ => leaving.Task; // closing takes its time
+		var off = both.SetAsync(false);
+		var on = both.SetAsync(true);
+		leaving.SetResult();
+		await off;
+		await on;
+		Assert.Equal((true, true, true, false), (both.IsOn, sam.Inbox.Enabled, sam.Status.Enabled, both.StatusIsOff));
+	}
+
+	[Theory]
+	[InlineData(true, false)] // on 1.23 with only the inbox on
+	[InlineData(false, true)] // status chosen, and the inbox turned off since
+	[InlineData(false, false)]
+	public async Task An_upgrade_turns_nothing_on(bool inbox, bool status)
+	{
+		var settings = new FriendInboxAppTests.Memory();
+		settings.SaveSetting(SettingKeys.FriendInbox, inbox);
+		settings.SaveSetting(SettingKeys.FriendStatus, status);
+		var sam = _w.Make("Sam", settings: settings, turnStatusOn: false);
+		if (inbox)
+		{
+			await sam.Inbox.StartAsync();
+		}
+
+		var page = sam.Page();
+		await Task.Delay(200);
+		page.Leave();
+		Assert.Equal((inbox, status), (settings.ReadSetting(SettingKeys.FriendInbox), settings.ReadSetting(SettingKeys.FriendStatus)));
+		Assert.Equal((inbox, inbox && !status), (page.FriendsOn, page.StatusIsOff));
+	}
+
+	[Fact]
 	public async Task The_inbox_switch_on_the_page_turns_it_on_and_the_add_panel_closes_on_leaving()
 	{
 		var sam = _w.Make("Sam");
 		var page = sam.Page();
-		Assert.Equal((true, false, false, true), (page.InboxIsOff, page.InboxOn, page.HasLink, page.HasInbox));
-		Assert.Equal(FriendInbox.PrivacyLine, page.InboxPrivacyLine);
-		Assert.Equal("No friends yet. Add one with their link or code.", page.FriendsEmpty);
+		Assert.Equal((true, false, false, true), (page.InboxIsOff, page.FriendsOn, page.HasLink, page.HasInbox));
+		foreach (var seen in new[] { "your IP address", "when your Nixie is", "never names or titles" })
+		{
+			Assert.Contains(seen, page.SwitchLine, StringComparison.Ordinal); // beside the switch, before it is pressed
+		}
+
+		foreach (var seen in new[] { "your IP address", "when your Nixie is connected", "one PC wrote to another and when", "after 30 days", "16 at most", "Nobody sees your status until you choose it", "takes back what was shared" })
+		{
+			Assert.Contains(seen, page.SwitchDetails, StringComparison.Ordinal);
+		}
+		Assert.Equal(("The friends you add show here while Friends is on.", "What friends send shows here while Friends is on."), (page.FriendsEmpty, page.SuggestionsEmpty)); // never "No friends yet": off, they aren't read
 		Assert.Equal(0, _w.Relay.Calls);
 
-		page.InboxOn = true;
+		page.FriendsOn = true;
 		await Until(() => page.HasLink);
-		Assert.Equal((false, true, "No friends yet. Send a friend your link, or paste theirs."), (page.InboxIsOff, page.InboxOn, page.FriendsEmpty));
-		Assert.False(page.ShowsSharingLine); // nobody to share with yet
+		Assert.Equal((false, true, "No friends yet. Send a friend your link, or paste theirs."), (page.InboxIsOff, page.FriendsOn, page.FriendsEmpty));
 
 		page.ToggleAddCommand.Execute(null);
 		Assert.True(page.IsAdding);
@@ -966,6 +1040,7 @@ public sealed class FriendPresenceTests : IDisposable
 		var file = Path.Combine(sam.Folder, FileStatusStore.FileName);
 		Assert.Equal(FriendPresence.MaxFriends, new FileStatusStore(file).Load()!.Shares.Count);
 		File.WriteAllText(file, "{ not json");
+		File.Delete(file + ".bak");
 		Assert.Null(new FileStatusStore(file).Load());
 		Assert.False(_w.Make("Sam again", sam.Folder).Status.SharesAnything);
 	}
@@ -1028,14 +1103,18 @@ internal sealed class StatusWorld : IDisposable
 	/// <summary>For the PCs made from here on: the waits after a write is turned away, in place of 20 seconds and 2 minutes.</summary>
 	public TimeSpan[]? RetrySooner { get; set; }
 
+	/// <summary>For the PCs made from here on: the first wait before a status file in use is tried again, in place of 2 seconds.</summary>
+	public TimeSpan FileRetry { get; set; } = TimeSpan.FromSeconds(2);
+
 	/// <summary>Added to every PC's clock and the relay's.</summary>
 	public TimeSpan Skew { get; set; }
 
 	public DateTimeOffset Now => DateTimeOffset.UtcNow + Skew;
 
 	/// <param name="realPace">Steps come when the app's own pace says so (30 seconds to 15 minutes, and what is due before that), not every 40 ms: for what must not happen in between.</param>
+	/// <param name="ahead">How far this PC's clock is ahead of the others'.</param>
 	/// <param name="turnStatusOn">Friend status is on, as after its switch was turned on; false leaves the setting as it is (off, on a PC nobody touched it on).</param>
-	public StatusPc Make(string name, string? folder = null, FriendInboxAppTests.Memory? settings = null, bool realPace = false, bool turnStatusOn = true)
+	public StatusPc Make(string name, string? folder = null, FriendInboxAppTests.Memory? settings = null, bool realPace = false, bool turnStatusOn = true, TimeSpan ahead = default)
 	{
 		folder ??= Path.Combine(_dir, name);
 		settings ??= new FriendInboxAppTests.Memory();
@@ -1051,12 +1130,13 @@ internal sealed class StatusWorld : IDisposable
 		{
 			NewHttp = () => new HttpClient(Relay, false),
 			NewSocket = (_, me) => Relay.SocketFor(me.Me),
-			Now = () => Now,
+			Now = () => Now + ahead,
 		};
 		var status = new FriendPresence(inbox, new FileStatusStore(Path.Combine(folder, FileStatusStore.FileName)), settings)
 		{
 			Every = realPace ? null : TimeSpan.FromMilliseconds(40),
 			RetrySooner = RetrySooner,
+			FileRetry = FileRetry,
 			IdleCheck = TimeSpan.FromMilliseconds(200), // 20 seconds in the app
 			TitleRetry = TimeSpan.FromMilliseconds(100), // 30 seconds in the app
 			Gather = TimeSpan.FromMilliseconds(10),

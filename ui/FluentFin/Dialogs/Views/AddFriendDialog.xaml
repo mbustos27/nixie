@@ -13,7 +13,7 @@
 
     <!--
         Nixie 1.21 (friend inbox): "Add Sam?" A web page can open this, so the key that says who it really is stands beside the name anyone can type,
-        and Enter is the no. With the inbox off, the yes turns it on: what its relay sees is said here first.
+        and Enter is the no. With Friends off, the yes turns it on: what its server sees is said here first.
     -->
     <StackPanel
         MinWidth="420"
@@ -47,11 +47,11 @@
             x:Name="TurnOnPanel"
             Spacing="4"
             Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.TurnsOn), Mode=OneWay}">
-            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="This turns on the friend inbox" />
+            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="This turns on Friends" />
             <TextBlock
                 x:Name="PrivacyText"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                Text="{x:Bind ViewModel.PrivacyLineText}"
+                Text="{x:Bind ViewModel.TurnsOnDetails}"
                 TextWrapping="WrapWholeWords" />
         </StackPanel>
 

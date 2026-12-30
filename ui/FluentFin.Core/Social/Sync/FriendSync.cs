@@ -30,7 +30,9 @@ public sealed record FriendSyncSave(
 	IReadOnlyList<SharedListSave> Lists,
 	IReadOnlyList<string> Granted,
 	IReadOnlyList<SentSlot> Sent,
-	IReadOnlyDictionary<string, long> Seen);
+	IReadOnlyDictionary<string, long> Seen,
+	IReadOnlyList<ListLeft>? Left = null,
+	IReadOnlyList<(InboxAddress From, string Id, ListCopy Copy)>? Asked = null);
 
 /// <summary>A list a friend shared that the user hasn't accepted yet.</summary>
 public sealed record ListInvitation(InboxAddress From, string Id, string Name, int Titles);
@@ -44,7 +46,7 @@ public sealed record SyncTick(bool Changed, int Written, InboxFailure Failure, T
 /// when <see cref="SyncTick.NextIn"/> has passed; a step sends only what changed or is about to run out, then reads what others changed.
 /// Off by default: while <c>enabled</c> says no, a step contacts nobody.
 /// </summary>
-public sealed class FriendSync
+public sealed partial class FriendSync
 {
 	/// <summary>A write that was turned away (they haven't let this key in yet) is tried again after this long.</summary>
 	public static readonly TimeSpan RefusedWait = TimeSpan.FromMinutes(10);
@@ -147,6 +149,19 @@ public sealed class FriendSync
 		{
 			_lists[list.Id] = SharedList.Load(list, _me.Me.Id);
 		}
+
+		foreach (var left in save?.Left ?? [])
+		{
+			_left[left.Id] = left;
+		}
+
+		foreach (var (from, id, copy) in save?.Asked ?? [])
+		{
+			if (!_lists.ContainsKey(id))
+			{
+				_invitations[(from.Id, id)] = (from, copy);
+			}
+		}
 	}
 
 	/// <summary>Something a page shows changed. Raised on the thread that ran the step.</summary>
@@ -162,7 +177,8 @@ public sealed class FriendSync
 	{
 		lock (_lock)
 		{
-			return new(_stamp, _history, [.. _lists.Values.Select(l => l.Save())], [.. _granted], [.. _sent.Values], new Dictionary<string, long>(_seen));
+			return new(_stamp, _history, [.. _lists.Values.Select(l => l.Save())], [.. _granted], [.. _sent.Values], new Dictionary<string, long>(_seen), [.. _left.Values],
+				[.. _invitations.Where(i => i.Key.Id == OursId(i.Value.From)).Select(i => (i.Value.From, i.Key.Id, i.Value.Copy))]);
 		}
 	}
 
@@ -423,7 +439,12 @@ public sealed class FriendSync
 					_refusals.Clear();
 					_histories.Clear();
 					_presences.Clear();
-					_invitations.Clear();
+					// a friend's question about "our list" stays: it isn't answered, and their Nixie writes it again only after days
+					foreach (var other in _invitations.Where(i => i.Key.Id != OursId(i.Value.From)).Select(i => i.Key).ToList())
+					{
+						_invitations.Remove(other);
+					}
+
 					_cursor = 0;
 				}
 			}
@@ -508,7 +529,8 @@ public sealed class FriendSync
 				run.Changed |= _histories.Remove(gone) | _presences.Remove(gone);
 			}
 
-			foreach (var gone in _invitations.Keys.Where(k => !ids.Contains(k.From)).ToList())
+			// but a question about "our list": Friends off and on, or an Undo of Remove, brings it back. ForgetOurs drops it with the friend
+			foreach (var gone in _invitations.Where(i => !ids.Contains(i.Key.From) && i.Key.Id != OursId(i.Value.From)).Select(i => i.Key).ToList())
 			{
 				run.Changed |= _invitations.Remove(gone);
 			}
@@ -544,9 +566,14 @@ public sealed class FriendSync
 					Add(c.Address, ValueKind.Watch, "", c.IsMine ? _history : new WatchHistory([.. _history.Entries.Take(WatchHistory.ForFriends)]), Keep);
 				}
 
-				foreach (var list in _lists.Values.Where(l => l.Members.Contains(c.Address.Id)))
+				foreach (var list in _lists.Values.Where(l => l.Members.Contains(c.Address.Id) && !l.HasLeft(c.Address.Id)))
 				{
-					Add(c.Address, ValueKind.List, list.Id, list.Copy(), Keep);
+					Add(c.Address, ValueKind.List, list.Id, list.CopyToSend(), Keep);
+				}
+
+				foreach (var left in _left.Values.Where(l => l.Friend == c.Address.Id && l.Tell && !_lists.ContainsKey(l.Id) && l.At > (_now() - Keep).ToUnixTimeMilliseconds()))
+				{
+					Add(c.Address, ValueKind.List, left.Id, new ListCopy("", left.At, [], [], Left: true), Keep); // in the place of this PC's titles, which go with it
 				}
 			}
 		}
@@ -811,6 +838,12 @@ public sealed class FriendSync
 				return true;
 
 			case ValueKind.List when value.Read<ListCopy>() is { } copy:
+				if (copy.Left)
+				{
+					var noLonger = _invitations.Remove((from.Id, value.Id));
+					return (_lists.TryGetValue(value.Id, out var theirs) && theirs.MemberLeft(from.Id, Math.Min(copy.NameAt, (_now() + SharedList.MaxAhead).ToUnixTimeMilliseconds()))) || noLonger; // by the list's own times: the writer's clock can be behind the one that asked
+				}
+
 				if (_lists.TryGetValue(value.Id, out var list))
 				{
 					if (!list.Members.Contains(from.Id))
@@ -820,6 +853,11 @@ public sealed class FriendSync
 
 					_seen[seen] = value.At;
 					return list.Merge(from.Id, copy, _now());
+				}
+
+				if (_left.TryGetValue(value.Id, out var no) && copy.StartedAt <= no.At)
+				{
+					return false; // the ask the person said no to, or the list they left; only a new one is shown
 				}
 
 				if (!_invitations.ContainsKey((from.Id, value.Id)) && _invitations.Keys.Count(k => k.From == from.Id) >= MaxInvitationsEach)

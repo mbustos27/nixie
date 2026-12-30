@@ -49,6 +49,10 @@ internal static class SealedEnvelope
 		return use.Prefix + Base64Url.Encode([.. header, .. nonce, .. tag, .. cipher]);
 	}
 
+	/// <summary>How long the text of <paramref name="data"/> would be, sealed to anybody.</summary>
+	public static int LengthOf(EnvelopeUse use, byte[] data) =>
+		use.Prefix.Length + ((((Head + 12 + 16 + Inner + 8 + Pad(Brotli(data), use.PadTo).Length) * 4) + 2) / 3);
+
 	/// <summary>
 	/// Decrypts what was sealed to <paramref name="me"/> and checks that the sender named inside signed it; null otherwise. It doesn't say whether
 	/// that sender is anyone the user knows. Never throws.

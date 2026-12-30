@@ -170,7 +170,7 @@ public sealed class FriendInboxAppTests : IDisposable
 		var page = new FriendsViewModel(sam.Social, inbox: sam.Inbox);
 		page.Load();
 		Assert.Equal("From Bob", page.Suggestions.Single().Heading);
-		Assert.Equal(("Bob", "In your friend inbox"), (page.Friends.Single().Name, page.Friends.Single().Note));
+		Assert.Equal(("Bob", "You're friends"), (page.Friends.Single().Name, page.Friends.Single().Note));
 
 		// the same again, put away: a friend can't push it back
 		sam.Social.Dismiss(item.PackId);
@@ -424,8 +424,8 @@ public sealed class FriendInboxAppTests : IDisposable
 		var pat = page.Friends[1];
 		var told = new List<string?>();
 		pat.PropertyChanged += (_, e) => told.Add(e.PropertyName);
-		RowsInPlace.Update(page.Friends, [new FriendRow(pat.Id, pat.Name, "In your friend inbox"), new FriendRow(row.Id, row.Name, row.Note)], r => r.Id, (old, now) => { old.Note = now.Note; return true; });
-		Assert.Equal((pat, row, "In your friend inbox"), (page.Friends[0], page.Friends[1], pat.Note));
+		RowsInPlace.Update(page.Friends, [new FriendRow(pat.Id, pat.Name, "You're friends"), new FriendRow(row.Id, row.Name, row.Note)], r => r.Id, (old, now) => { old.Note = now.Note; return true; });
+		Assert.Equal((pat, row, "You're friends"), (page.Friends[0], page.Friends[1], pat.Note));
 		Assert.Contains(nameof(FriendRow.Note), told);
 		page.Leave();
 	}

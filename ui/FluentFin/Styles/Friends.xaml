@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    The Friends page's parts (FluentFin.Plugins, Social/Views/FriendsPage.xaml), Classic's look as the default. A layout theme gives its own of
+    the same key in its dictionary (ThemeContract.OptionalKeys); SharedPageDress swaps them on a page that stays through a theme switch.
+    Its brushes are the app's own keys, so a palette and high contrast reach them.
+-->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:fv="using:FluentFin.Plugins.Social.Views">
+
+    <!--  around the page's title: nothing (Drive-in: its marquee)  -->
+    <Style x:Key="FriendsPageTitleStyle" TargetType="fv:FriendFrame">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <ContentPresenter Content="{TemplateBinding Content}" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  behind the page's top: nothing in Classic (the window's own glass shows)  -->
+    <Style x:Key="FriendsStageStyle" TargetType="fv:FriendFrame">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <Grid />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  a friend: a glass panel; while they watch, the title's picture across it under the item pages' shade, the words light on it  -->
+    <Style x:Key="FriendsHeroStyle" TargetType="fv:FriendFrame">
+        <Setter Property="IsDarkOverArt" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <Grid CornerRadius="{StaticResource GlassPanelCornerRadius}">
+                        <Border Background="{ThemeResource GlassPanelBrush}" Visibility="{TemplateBinding NoArtVisibility}" />
+                        <Grid
+                            AutomationProperties.AccessibilityView="Raw"
+                            Background="{ThemeResource GlassPanelSolidBrush}"
+                            Visibility="{TemplateBinding ArtVisibility}">
+                            <Border>
+                                <Border.Background>
+                                    <ImageBrush ImageSource="{Binding Art, RelativeSource={RelativeSource TemplatedParent}}" Stretch="UniformToFill" />
+                                </Border.Background>
+                            </Border>
+                            <Border Background="{ThemeResource ItemHeroSideScrimBrush}" />
+                            <Border Background="{ThemeResource GlassImageScrimBrush}" />
+                        </Grid>
+                        <ContentPresenter Margin="{TemplateBinding Inside}" Content="{TemplateBinding Content}" />
+                        <Border
+                            BorderBrush="{ThemeResource GlassStrokeBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource GlassPanelCornerRadius}"
+                            IsHitTestVisible="False" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  a section: its heading as Home's rows have it, what is in it under that  -->
+    <Style x:Key="FriendsBoardStyle" TargetType="fv:FriendFrame">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <StackPanel Spacing="12">
+                        <TextBlock
+                            AutomationProperties.HeadingLevel="Level2"
+                            Style="{StaticResource GlassSectionTitleTextBlockStyle}"
+                            Text="{TemplateBinding Heading}" />
+                        <ContentPresenter Content="{TemplateBinding Content}" />
+                    </StackPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!--  the lines: a friend's name, where they are, what they watch, and every quiet line  -->
+    <Style x:Key="FriendsNameStyle" BasedOn="{StaticResource GlassSectionTitleTextBlockStyle}" TargetType="TextBlock" />
+    <Style x:Key="FriendsTitleStyle" BasedOn="{StaticResource GlassPageTitleTextBlockStyle}" TargetType="TextBlock" />
+    <Style x:Key="FriendsKickerStyle" BasedOn="{StaticResource GlassMetaTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="15" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="FriendsLineStyle" BasedOn="{StaticResource GlassMetaTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <!--  one of the three choices of what a friend sees: flat in its row; the one that holds has the chips' chosen plate and a check  -->
+    <Style x:Key="FriendsChoiceStyle" TargetType="fv:FriendChoice">
+        <Setter Property="FontFamily" Value="{StaticResource GlassTextFontFamily}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Padding" Value="10,0" />
+        <Setter Property="CornerRadius" Value="{StaticResource GlassButtonCornerRadius}" />
+        <Setter Property="Foreground" Value="{ThemeResource NixieButtonForegroundBrush}" />
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="FocusVisualMargin" Value="-1" />
+        <Setter Property="FocusVisualPrimaryThickness" Value="2" />
+        <Setter Property="FocusVisualSecondaryThickness" Value="1" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendChoice">
+                    <Grid Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}">
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal" />
+                                <VisualState x:Name="PointerOver">
+                                    <VisualState.Setters>
+                                        <Setter Target="Overlay.Background" Value="{ThemeResource NixieHoverOverlayBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Pressed">
+                                    <VisualState.Setters>
+                                        <Setter Target="Overlay.Background" Value="{ThemeResource NixiePressedOverlayBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                                <VisualState x:Name="Disabled" />
+                            </VisualStateGroup>
+                            <VisualStateGroup x:Name="ChosenStates">
+                                <VisualState x:Name="NotChosen" />
+                                <VisualState x:Name="Chosen">
+                                    <VisualState.Setters>
+                                        <Setter Target="Plate.Visibility" Value="Visible" />
+                                        <Setter Target="Check.Visibility" Value="Visible" />
+                                        <Setter Target="Words.Foreground" Value="{ThemeResource NixieChipSelectedForegroundBrush}" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border
+                            x:Name="Plate"
+                            Background="{ThemeResource NixieChipSelectedFillBrush}"
+                            BorderBrush="{ThemeResource NixieChipSelectedBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="{TemplateBinding CornerRadius}"
+                            Visibility="Collapsed" />
+                        <Border x:Name="Overlay" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}" />
+                        <StackPanel
+                            Padding="{TemplateBinding Padding}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="6">
+                            <FontIcon
+                                x:Name="Check"
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="12"
+                                Foreground="{ThemeResource NixieChipSelectedForegroundBrush}"
+                                Glyph="&#xE73E;"
+                                Visibility="Collapsed" />
+                            <ContentPresenter
+                                x:Name="Words"
+                                CharacterSpacing="{TemplateBinding CharacterSpacing}"
+                                Content="{TemplateBinding Content}"
+                                FontFamily="{TemplateBinding FontFamily}"
+                                FontSize="{TemplateBinding FontSize}"
+                                FontWeight="{TemplateBinding FontWeight}"
+                                Foreground="{TemplateBinding Foreground}" />
+                        </StackPanel>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

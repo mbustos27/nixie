@@ -12,7 +12,7 @@ namespace FluentFin.Core.Social;
 public sealed partial class WatchTogetherViewModel
 {
 	public const string AdvancedHeader = "Connect another way";
-	public const string AdvancedDetail = "For a friend who doesn't use the friend inbox: an address and a port, or codes you send each other.";
+	public const string AdvancedDetail = "For a friend who doesn't have Friends turned on: an address and a port, or codes you send each other.";
 	public const string PickHeader = "Watch with";
 
 	/// <summary>Set by the app: opens the invite screen for a friend (their id; null: whoever is picked) and from a title (null: none), 1.23.</summary>
@@ -23,6 +23,8 @@ public sealed partial class WatchTogetherViewModel
 
 	private Task<WatchTitleRef?>? _title;
 	private IReadOnlyList<InboxRecipient> _inviteFriends = [];
+	private readonly FriendsSwitch? _both;
+	private string? _wanted; // the friend the screen was opened for, while they can't be invited yet
 	private bool _pickedNobody; // opened for a friend who can't be invited: the picker stays empty until the user picks
 
 	/// <summary>Set by the screen: closes it (a joined party's title opens behind it).</summary>
@@ -76,7 +78,10 @@ public sealed partial class WatchTogetherViewModel
 
 	public string InboxOffText => WatchFlow.InboxOffText;
 
-	public string WhatInboxDoes => FriendInbox.WhatItDoes;
+	/// <summary>What the Friends page says by its switch, before anything is turned on; <see cref="FriendsDetails"/> is the rest, under Details as there.</summary>
+	public string WhatInboxDoes => FriendsSwitch.ShortText;
+
+	public string FriendsDetails => _both?.Details ?? FriendsSwitch.DetailsText;
 
 	/// <summary>Why nobody is listed: nobody was added on both sides; or the inbox can't run here (it is another Nixie window's, or its key's file is damaged), which is not "nobody to invite".</summary>
 	public string NoFriendsText => _inbox?.Problem is { Length: > 0 } problem ? problem : WatchFlow.NoFriendsText;
@@ -118,10 +123,13 @@ public sealed partial class WatchTogetherViewModel
 		else if (friendId is not null && _flow is not null && !_session.IsActive)
 		{
 			_pickedNobody = true;
+			_wanted = friendId; // picked once they can be: Friends turned on here, or they added this PC
 			InviteTo = null; // never the first friend in their place: one press of Invite would reach the wrong person
-			Notice = _flow.InboxOn ? "That friend hasn't added you yet, so an invite wouldn't reach them. Once they add you, they are listed here." : "";
+			Notice = _flow.InboxOn ? NotAddedYetText : "";
 		}
 	}
+
+	private const string NotAddedYetText = "That friend hasn't added you yet, so an invite wouldn't reach them. Once they add you, they are listed here.";
 
 	private void OnFlow() => OnScreen(RefreshOneClick);
 
@@ -131,7 +139,12 @@ public sealed partial class WatchTogetherViewModel
 		var friends = InviteFriends;
 		var same = InviteTo is { } picked ? friends.FirstOrDefault(f => f.Address.Id == picked.Address.Id) : null;
 		OnPropertyChanged(nameof(InviteFriends)); // the picker needs the list before what is picked in it
-		InviteTo = same ?? (InviteTo is null && _pickedNobody ? null : friends.FirstOrDefault()); // removed meanwhile: never an invite to somebody who isn't listed
+		InviteTo = same ?? (InviteTo is null && _pickedNobody ? friends.FirstOrDefault(f => f.Address.Id == _wanted) : friends.FirstOrDefault()); // removed meanwhile: never an invite to somebody who isn't listed
+		if (InviteTo is not null && Notice.StartsWith(NotAddedYetText, StringComparison.Ordinal))
+		{
+			Notice = Notice[NotAddedYetText.Length..].TrimStart(); // not so any more; what else was said stays
+		}
+
 		OnPropertyChanged(nameof(ShowInvite));
 		OnPropertyChanged(nameof(ShowAdvanced));
 		OnPropertyChanged(nameof(ShowInboxOff));
@@ -184,15 +197,19 @@ public sealed partial class WatchTogetherViewModel
 		}
 	}
 
-	/// <summary>The friend inbox's switch, with what it does said beside it (<see cref="WhatInboxDoes"/>), as "Add Sam?" has it.</summary>
+	/// <summary>
+	/// "Turn on Friends": the switch of the Friends page (<see cref="FriendsSwitch"/>), with the same words by it. It shares nothing: each friend stays on
+	/// what was chosen for them, Nothing until then. The invite being made stays: the title, and the friend the screen was opened for.
+	/// </summary>
 	[RelayCommand]
 	private async Task TurnOnInbox()
 	{
-		if (_inbox is not null)
+		if (_both is not null && _inbox is not null)
 		{
-			await _inbox.SetEnabledAsync(true);
-			Notice = _inbox.Problem;
+			var says = _both.SaysWhenOn;
+			await _both.SetAsync(true);
 			Refresh();
+			Notice = _inbox.Problem is { Length: > 0 } problem ? problem : _wanted is not null && InviteTo is null ? $"{NotAddedYetText} {says}".Trim() : says;
 		}
 	}
 

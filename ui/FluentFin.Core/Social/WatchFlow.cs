@@ -25,7 +25,7 @@ public sealed record PendingWatch(string From, string Text, string Detail)
 /// </summary>
 public sealed class WatchFlow : IDisposable
 {
-	public const string InboxOffText = "Inviting a friend with one click uses the friend inbox, which is off.";
+	public const string InboxOffText = "Inviting a friend with one click needs Friends, which is off.";
 	public const string NoFriendsText = "Nobody to invite yet. Give a friend your link on the Friends page. Once you have added each other, they are listed here.";
 	public const string TitleMissingText = "The title they picked wasn't found on the server you use. You can still join.";
 	public const string GoneText = "That invite isn't there any more. It ran out, or was taken back.";
@@ -42,10 +42,10 @@ public sealed class WatchFlow : IDisposable
 	public const string RelaySees = "It sees that two keys share a room, when, how much is sent and your IP address. The position, pause state, speed, title id and both names are encrypted between the two PCs: the relay can't read or change them.";
 
 	/// <summary>With Settings' Direct link on: the relay is the way when the direct one fails, or the friend has Direct link off.</summary>
-	public const string RelayFacts = "If your two PCs can't connect directly, or your friend has Direct link off, the party goes through Nixie's relay, the small server the friend inbox uses. " + RelaySees;
+	public const string RelayFacts = "If your two PCs can't connect directly, or your friend has Direct link off, the party goes through Nixie's relay, the small server Friends uses. " + RelaySees;
 
 	/// <summary>With Direct link off (as installed): every party started here goes through the relay, and the paragraph says so.</summary>
-	public const string RelayFactsDirectOff = "Direct link is off in Settings, so the party goes through Nixie's relay, the small server the friend inbox uses. " + RelaySees;
+	public const string RelayFactsDirectOff = "Direct link is off in Settings, so the party goes through Nixie's relay, the small server Friends uses. " + RelaySees;
 
 	/// <summary>The paragraph for this PC's setting, now.</summary>
 	public string RelayFactsNow => _session.Punch is { Enabled: true } ? RelayFacts : RelayFactsDirectOff;

@@ -238,7 +238,7 @@ public sealed class SocialMergeTests : IDisposable
 		var card = bobs.Flow.Pending;
 
 		await sam.Inbox.SetEnabledAsync(false);
-		Assert.Equal((false, false, "The invite to Bob was taken back: you turned the friend inbox off."), (sams.Session.IsActive, sams.Flow.HostsOneClick, sams.Session.Status)); // as the switch's own call returns
+		Assert.Equal((false, false, "The invite to Bob was taken back: you turned Friends off."), (sams.Session.IsActive, sams.Flow.HostsOneClick, sams.Session.Status)); // as the switch's own call returns
 		Assert.Null(sam.Inbox.Book); // and the inbox did close
 
 		await Until(() => bobs.Flow.Pending is null); // Bob's card goes with it
@@ -266,7 +266,7 @@ public sealed class SocialMergeTests : IDisposable
 		var (pc, mine, others) = hostTurnsOff ? (sam, sams, bobs) : (bob, bobs, sams);
 
 		await pc.Inbox.SetEnabledAsync(false);
-		Assert.Equal((false, "The watch party ended: you turned the friend inbox off."), (mine.Session.IsActive, mine.Session.Status)); // as the switch's own call returns
+		Assert.Equal((false, "The watch party ended: you turned Friends off."), (mine.Session.IsActive, mine.Session.Status)); // as the switch's own call returns
 		await Ticking(() => !others.Session.IsActive && others.Session.Status.Contains("left", StringComparison.Ordinal), sams, bobs); // 1.23.6: over and its line, together
 		Assert.False(others.Session.IsActive);
 		Assert.Contains("left", others.Session.Status, StringComparison.Ordinal);

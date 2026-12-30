@@ -3,7 +3,7 @@
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Setting FriendInboxRelay=<it> -Then offscreen\then-123-watchflow.ps1   (NIXIE_WATCH_PEER=<folder>)
 #   1. the inbox off: the screen says what one-click needs and has the switch; the older ways are folded under "Connect another way", whole;
 #   2. Sam and this PC add each other (this PC's link is in the "Add a friend" panel, Sam asks as a card with Add); Sam's card has "Watch together"
-#      in front of its "..." menu, and says nothing of a status (Friend status is off until turned on);
+#      in front of its "..." menu, and says nothing of a status (Turn on Friends turned it on, and nobody chose to share one);
 #   3. host: Enter on the card's button opens the screen with Sam picked, and Esc gives the keyboard back to that button; Invite; Sam joins; "Watching with Sam." with nothing pasted; Sam leaves: the window says why;
 #   4. guest: Sam's invite is a card with Join and Not now, and nothing is joined; Not now tells Sam;
 #      then with the Friends page open and the keyboard on Sam's card: the invite's card takes no keyboard as it comes, and gives it back as it goes;
@@ -46,9 +46,12 @@ function Wf-Chosen($Box) {
     try { return $Box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { 'not read' }
 }
 function Wf-Value([string]$Name) { $b = Find-Ui -Name $Name -Type 'Edit' -OffscreenToo; if ($b) { $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } else { '' } }
-function Wf-Screen {
+function Wf-Screen([switch]$Party) {
     Open-Nav 'Friends'
-    [void](Wf-Press 'Watch together (Beta)' 15)
+    # during a party the page's "Watch party" and nothing else; without one the page's own button while there is no friend, else the friend's card's
+    $ways = if ($Party) { @('Watch party') } else { @('Watch together with Sam', 'Watch together (Beta)') }
+    $way = Wait-Until { foreach ($n in $ways) { $b = Find-Ui -Name $n -Type 'Button' -OffscreenToo; if ($b -and $b.Current.IsEnabled) { return $n } } } -Seconds 15 -PollMs 300
+    if ($way) { [void](Wf-Press $way 15) }
     [void](Wait-Until { (Find-Ui -Name 'Connect another way' -Type 'Button') -or (Find-Ui -Name 'Leave the watch party' -Type 'Button') } -Seconds 10 -PollMs 200)
     Start-Sleep -Milliseconds 600
 }
@@ -80,8 +83,8 @@ function Wf-OldShown { @($wfOld | Where-Object { Find-Ui -Name $_ -Type 'Edit' }
 
 # ---- 1. the inbox off
 Wf-Screen
-Check "watch123 [$wfTag]: inbox off: the screen says what one-click invites need, with the switch" ((Wf-Has 'Inviting a friend with one click uses the friend inbox, which is off.' 8) -and [bool](Wf-Button 'Turn on the friend inbox')) ''
-Check "watch123 [$wfTag]: and what turning it on does" (Wf-Has 'your IP address') ''
+Check "watch123 [$wfTag]: inbox off: the screen says what one-click invites need, with the switch" ((Wf-Has 'Inviting a friend with one click needs Friends, which is off.' 8) -and [bool](Wf-Button 'Turn on Friends')) ''
+Check "watch123 [$wfTag]: and what the Friends page says by its switch, before it is pressed" ((Wf-Has 'your IP address') -and (Wf-Has 'never names or titles')) ''
 Check "watch123 [$wfTag]: nothing to paste or type is on the screen: the older ways are folded away" ([bool](Wf-Button 'Connect another way') -and (Wf-OldShown) -eq 0) "boxes shown: $(Wf-OldShown)"
 Check "watch123 [$wfTag]: opening the screen made no key and asked the relay nothing" (-not (Test-Path -LiteralPath (Join-Path $DataDir 'inbox.json'))) ''
 Shot 'watch-inbox-off'
@@ -92,7 +95,7 @@ Start-Sleep -Milliseconds 500
 Shot 'watch-another-way'
 Wf-Fold $wfMore $false
 Check "watch123 [$wfTag]: and folds again" ((Wf-OldShown) -eq 0) ''
-Check "watch123 [$wfTag]: 'Turn on the friend inbox' turns it on, and says nobody can be invited yet" ((Wf-Press 'Turn on the friend inbox') -and (Wf-Has 'Nobody to invite yet.' 20) -and (Test-Path -LiteralPath (Join-Path $DataDir 'inbox.json'))) ''
+Check "watch123 [$wfTag]: 'Turn on Friends' turns it on, and says nobody can be invited yet" ((Wf-Press 'Turn on Friends') -and (Wf-Has 'Nobody to invite yet.' 20) -and (Test-Path -LiteralPath (Join-Path $DataDir 'inbox.json'))) ''
 Start-Sleep -Milliseconds 500
 Shot 'watch-nobody-yet'
 Wf-Close
@@ -119,7 +122,7 @@ if ($wfRow -and $wfMenu) {
     $wfRowOk = $wfA.Width -gt 80 -and $wfA.Height -ge 30 -and $wfB.Width -ge 30 -and $wfA.Right -le $wfB.Left -and [Math]::Abs(($wfA.Top + $wfA.Bottom) - ($wfB.Top + $wfB.Bottom)) -lt 12
 }
 Check "watch123 [$wfTag]: Sam's card has Watch together, named for Sam, drawn whole in front of its '...' menu" $wfRowOk $wfDrawn
-Check "watch123 [$wfTag]: the card says Sam is in the friend inbox, and nothing of a status: Friend status is off until turned on" ((Wf-Has 'In your friend inbox' 5) -and -not (Find-Ui -Name 'Online' -Type 'Text' -OffscreenToo) -and -not (Find-Ui -Name 'Sees when you' -Contains -OffscreenToo)) ''
+Check "watch123 [$wfTag]: the card says they are friends, and nothing of a status: nobody shares one until they choose it" ((Wf-Has "You're friends" 5) -and -not (Find-Ui -Name 'Online' -Type 'Text' -OffscreenToo) -and -not (Find-Ui -Name "can see when you" -Contains -OffscreenToo)) ''
 if ($wfRow) { try { $wfRow.GetCurrentPattern([System.Windows.Automation.ScrollItemPattern]::Pattern).ScrollIntoView() } catch { } }
 Start-Sleep -Milliseconds 900
 Shot 'watch-friends-row'
@@ -148,16 +151,22 @@ $wfDid = Wf-Sam 'join'
 $wfIn = Wf-Has 'Waiting for Sam to start something.' 40
 Shot 'watch-bar'
 Check "watch123 [$wfTag]: the bar on the page says Sam is in" $wfIn ''
-Wf-Screen
+# the screen closed onto Sam's Watch together, which is off during a party: the keyboard goes to the one button that opens the party
+$wfAt = Wf-Lands 'Watch party' 3
+Check "watch123 [$wfTag]: with a party on, the keyboard is on Watch party, not nowhere" ($wfAt -eq 'Watch party') "the keyboard is on: $wfAt"
+Wf-Screen -Party
 Check "watch123 [$wfTag]: Sam pressed Join: 'Watching with Sam.' with nothing pasted or pressed here" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40)) "Sam's join: $wfDid; Sam's state: $(Wf-SamState)"
 Check "watch123 [$wfTag]: one line says how it travels, with no address or port" (Wf-Has "Connected through Nixie's relay. It can't read or change what is sent." 5) ''
 Start-Sleep -Milliseconds 400
 Shot 'watch-watching'
 Wf-Close
+$wfOnParty = Wf-Focus 'Watch party'
 $null = Wf-Sam 'leave'
 Check "watch123 [$wfTag]: Sam left: the window says why, with the screen closed" (Wf-Has 'The watch party ended: Sam left.' 30) ''
 Start-Sleep -Milliseconds 400
 Shot 'watch-ended'
+$wfAt = Wf-Lands 'Watch together with Sam' 3
+Check "watch123 [$wfTag]: and the keyboard, on Watch party until it went, is on Sam's Watch together" ($wfOnParty -and $wfAt -eq 'Watch together with Sam') "on Watch party: $wfOnParty; the keyboard is on: $wfAt"
 
 # ---- 4. guest: the card, and Not now
 Open-Nav 'Home'
@@ -197,7 +206,7 @@ Check "watch123 [$wfTag]: Join opens the title Sam picked" ((Wf-Press "Join Sam'
 Check "watch123 [$wfTag]: and the party is on, through the relay's room" ([bool](Wait-Until { (Wf-SamState) -like 'True|True|True|*' } -Seconds 40 -PollMs 200) -and (Wf-Gone "Join Sam's watch party" 5)) "Sam's state: $(Wf-SamState)"
 Start-Sleep -Milliseconds 1200
 Shot 'watch-joined'
-Wf-Screen
+Wf-Screen -Party
 Check "watch123 [$wfTag]: the screen says whose party it is and how it travels, and has Leave" ((Wf-Has "Sam" 5) -and (Wf-Has "Connected through Nixie's relay" 10) -and [bool](Wf-Button 'Leave the watch party') -and (Wf-OldShown) -eq 0) ''
 Shot 'watch-guest-screen'
 $wfBefore = Wf-SamCount '*ended: * left.'
@@ -210,7 +219,7 @@ Open-Nav 'Friends'
 [void](Wf-Press 'Invite Sam to watch together' 10)
 [void](Wf-Has 'Waiting for Sam to join' 15)
 $wfDid = Wf-Sam 'join'
-[void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen
+[void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen -Party
 Check "watch123 [$wfTag]: a second party with Sam" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40)) "Sam's join: $wfDid"
 Wf-Close
 $script:page = 'friends'
@@ -271,7 +280,7 @@ if ($env:NIXIE_WATCH_DIRECT -eq '1') {
     [void](Wf-Press 'Invite Sam to watch together' 10)
     Check "watch123 [$wfTag] direct: Invite: 'Waiting for Sam to join' (the address lookup first)" (Wf-Has 'Waiting for Sam to join' 30) "Sam's Direct link: $wfOn"
     $wfDid = Wf-Sam 'join'
-    [void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen
+    [void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen -Party
     Check "watch123 [$wfTag] direct: Sam pressed Join: 'Watching with Sam.', directly between the two" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40) -and (Wf-Has 'Connected directly between your two PCs.' 5)) "Sam's join: $wfDid; Sam's state: $(Wf-SamState)"
     Check "watch123 [$wfTag] direct: and Sam's side is connected, not through the relay" ([bool](Wait-Until { (Wf-SamState) -like 'True|True|False|*' } -Seconds 10 -PollMs 300)) "Sam's state: $(Wf-SamState)"
     Start-Sleep -Milliseconds 400
@@ -283,7 +292,7 @@ if ($env:NIXIE_WATCH_DIRECT -eq '1') {
     [void](Wf-Press 'Invite Sam to watch together' 10)
     [void](Wf-Has 'Waiting for Sam to join' 30)
     $wfDid = Wf-Sam 'join'
-    [void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen
+    [void](Wf-Has 'Waiting for Sam to start something.' 40); Wf-Screen -Party
     Check "watch123 [$wfTag] direct: Sam's Direct link is off: this Nixie follows into the room, with nothing pressed here" ($wfDid -eq 'ok' -and (Wf-Has 'Watching with Sam.' 40) -and (Wf-Has "Connected through Nixie's relay. It can't read or change what is sent." 5)) "Sam's join: $wfDid; Sam's Direct link: $wfOff; Sam's state: $(Wf-SamState)"
     Start-Sleep -Milliseconds 400
     Shot 'watch-direct-then-room'
@@ -323,10 +332,10 @@ Open-Nav 'Friends'
 Wf-Close
 $wfCard = [bool](Wait-Until { (Wf-SamState) -like '*|True' } -Seconds 30 -PollMs 200)
 Open-Nav 'Settings'
-$wfSwitch = Wait-Until { Find-Ui -Name 'Friend inbox' -Id 'FriendInboxSwitch' -OffscreenToo } -Seconds 15 -PollMs 250
+$wfSwitch = Wait-Until { Find-Ui -Name 'Friends' -Id 'FriendInboxSwitch' -OffscreenToo } -Seconds 15 -PollMs 250
 $wfBefore = Wf-SamCount '*took the invite back*'
 if ($wfSwitch) { $wfSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
-Check "watch123 [$wfTag]: the friend inbox turned off with an invite out: the window says the invite was taken back, and why" ([bool]$wfSwitch -and (Wf-Has 'The invite to Sam was taken back: you turned the friend inbox off.' 10)) ''
+Check "watch123 [$wfTag]: the friend inbox turned off with an invite out: the window says the invite was taken back, and why" ([bool]$wfSwitch -and (Wf-Has 'The invite to Sam was taken back: you turned Friends off.' 10)) ''
 Check "watch123 [$wfTag]: and Sam's card goes at once, with the word that it was taken back" ($wfCard -and [bool](Wait-Until { (Wf-SamState) -like 'False|*|False' } -Seconds 10 -PollMs 200) -and [bool](Wait-Until { (Wf-SamCount '*took the invite back*') -gt $wfBefore } -Seconds 10 -PollMs 300)) "Sam had the card: $wfCard; Sam's state: $(Wf-SamState)"
 Start-Sleep -Milliseconds 400
 Shot 'watch-inbox-off-invite-out'

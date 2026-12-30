@@ -63,6 +63,9 @@ public enum ItemMenuCommand
 	SuggestToFriend,
 	WatchTogether,
 
+	/// <summary>Nixie 1.24 (friends): the title onto the list kept with a friend (<see cref="Social.OurListActions"/>); with several friends the entry asks whose.</summary>
+	AddToOurList,
+
 	/// <summary>Nixie 1.21: a show or a season played in a random order (<see cref="WhatsNew.ShuffleSource"/>).</summary>
 	Shuffle,
 }
@@ -71,7 +74,11 @@ public enum ItemMenuCommand
 /// Seaglass 1.1.3: one line of an item's More menu. 1.12 (silo, B8): <paramref name="Detail"/>, the rest of what it does when one line can't
 /// say it all (its tooltip, and what Narrator reads after the name).
 /// </summary>
-public sealed record ItemMenuEntry(ItemMenuCommand Command, string Text, string? Detail = null);
+/// <param name="Choices">1.24 (friends): the entry opens to these, one of which is picked; null: it does its one thing.</param>
+public sealed record ItemMenuEntry(ItemMenuCommand Command, string Text, string? Detail = null, IReadOnlyList<ItemMenuChoice>? Choices = null);
+
+/// <summary>1.24 (friends): one friend of <see cref="ItemMenuCommand.AddToOurList"/>.</summary>
+public sealed record ItemMenuChoice(string Id, string Name);
 
 /// <summary>Seaglass 1.1.3: what a destructive action asks before it runs; the dialog's default button is Cancel.</summary>
 public sealed record ConfirmPrompt(string Title, string Message, string ConfirmText);
@@ -116,9 +123,11 @@ public static class ItemMenu
 	/// <paramref name="includePlay"/>, its page comes first ("Details", "Episode details") in Play's place, one step away.
 	/// </param>
 	/// <param name="shuffle">Nixie 1.21: "Shuffle" on a show or a season, on its page too (no other button there has it).</param>
+	/// <param name="ourLists">Nixie 1.24 (friends): the friends a list can be kept with (<see cref="Social.OurListActions.Friends"/>); null or empty: not offered.</param>
 	/// <param name="inHistory">Nixie 1.13 (silo2, #14): the card is on the watch history page: "Remove from watch history".</param>
 	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
-		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false, bool friends = false, bool shuffle = false)
+		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false, bool friends = false, bool shuffle = false,
+		IReadOnlyList<ItemMenuChoice>? ourLists = null)
 	{
 		if (dto.Type is not { } type)
 		{
@@ -173,6 +182,10 @@ public static class ItemMenu
 		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Series) && (Social.FriendSuggest.TitleOf(dto) is not null || Services.SharedIds.Unread(dto))) // 1.21: a card without its ids has them read when chosen
 		{
 			yours.Add(new(ItemMenuCommand.SuggestToFriend, Social.FriendSuggest.MenuText, Social.FriendSuggest.DetailNow));
+			if (ourLists is { Count: > 0 })
+			{
+				yours.Add(new(ItemMenuCommand.AddToOurList, Social.OurListActions.MenuText, Social.OurListActions.DetailFor(ourLists), ourLists.Count > 1 ? ourLists : null));
+			}
 		}
 
 		// 1.19 (social, Watch together, Beta): a film or an episode can be watched in step with a friend

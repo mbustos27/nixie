@@ -73,33 +73,39 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
     at the same place; the other device keeps playing. The row is read again every 30 seconds while Home is on screen.
     Jellyfin only.
 - **Friends and Watch together** (1.19, beta).
-  - **Friends**, in the Account menu (a friends list since 1.23): **Add a friend** opens one panel with your link to copy
-    and a box for a friend's link or code. People asking to be added are cards at the top with **Add** and **Don't add**.
-    Each friend is a card: their initial, name, a status line, and a **…** menu with **Remove** (which has an Undo). Your
-    name and the 1.19 code to paste in a chat are under **More options**. A title's menu has **Suggest to a friend**. Home
-    shows the suggestions you get as **Suggested by friends**, only for titles this library has, with Find in library and
-    Dismiss.
-  - **Friend status** (1.23), with the friend inbox on: a friend's card says **Online**, **Away** or **Watching** when
-    they chose to share that with you. Nobody sees yours until you pick it for them in their menu: **Share with Sam** →
-    Nothing (the default), Online status, or What I'm watching. A title is named only when it has an id every server
-    shares, and on your side only as far as the profile's age limit goes. No position and no history are shared, and at
-    most 16 friends. Choosing Nothing, removing the friend, or turning **Friend status** (More options) or the inbox off
-    takes it back from the inbox's server. Sleep, going offline and closing Nixie stop it.
-  - **Friend inbox** (1.21), in **Settings → Other devices**, off by default: suggestions and watch invites reach a friend on
-    their own, also while they are away. The Friends page has the same switch, beside what its server sees, and your link to
-    send; opening a friend's asks "Add Sam?" and shows their key, and it takes a yes on each side. **Suggest to a friend** and **Watch together** then have a Send. What it
-    contacts: [PRIVACY.md](../PRIVACY.md).
+  - **Friends**, a tab in the top bar that says how many things wait there. One switch, off by default, turns it on, on the
+    page or in **Settings → Other devices**; a line beside it says what its server can see, and **Details** has the rest.
+    What it contacts: [PRIVACY.md](../PRIVACY.md).
+  - **Friends' cards:** each friend's initial, name, and Online, Away or Watching, with the picture, title and episode of
+    what they watch when they share it. **Watch together**, **Suggest** (find a title by typing, add a note) and a **…** menu
+    with **Remove**, which has an Undo. One or two friends are large, with the title's wide
+    picture behind them while they watch; more stand in columns. In a wide window what friends sent is beside them.
+  - **Adding:** **Add a friend** opens one panel: your name, your link to copy, and a box for a friend's link or code. A
+    friend's link asks "Add Sam?" and shows their key, and it takes a yes on each side. People asking to be added are
+    cards at the top. The 1.19 code is under **More options**.
+  - **Suggestions** come in on their own, also after you were away. On the page each title is a poster with its sender and their
+    note under it, **Play** on it, or a line that it isn't in this library; Home shows the ones this library has as **Suggested by friends**.
+    A title's menu has **Suggest to a friend**.
+  - **Our list:** films and shows you and a friend both want to see. **Add to our list** is in a title's menu and on a suggestion;
+    your friend is asked once and says yes, and then you both change it. Each poster says who added it, or that it isn't in this
+    library, and has **Watch together** (a film) and **Remove**, with an Undo. It is kept while one of you is away. With more than one
+    friend, each has a list of their own. **Leave this list** is in its **...** menu.
+  - **What a friend sees of you:** a new friend's card asks once, with nothing marked: Nothing, Online status, or What I'm
+    watching. Until you answer they see nothing, and the choice stays on the card, to change at any time. A title is named only when it has an
+    id every server shares, and on your side only as far as the profile's age limit goes. No position and no history are
+    shared, and at most 16 friends. Choosing Nothing, removing the friend, or turning Friends off takes it back from the
+    server. Sleep, going offline and closing Nixie stop it.
   - **Watch together:** **W**, the player's More menu, a title's menu or the Friends page starts a party or joins one from an
     invite. Pause, play and seek stay in step. An invite is signed, works once and runs out after 30 minutes. On Jellyfin a
     party can use the server's SyncPlay groups instead. With mpv's own controls, a party's commands aren't applied.
-  - **One-click invites** (1.23), with the friend inbox on: pick a friend and press **Invite**; each friend's card on the
+  - **One-click invites** (1.23), with Friends on: pick a friend and press **Invite**; each friend's card on the
     Friends page has **Watch together** too, in front of its **...** menu. Removing a friend takes back an invite that is out
-    to them and ends a party with them, and so does turning the friend inbox off. Your friend gets a card with **Join** and **Not now**, and nothing is joined before
+    to them and ends a party with them, and so does turning Friends off. Your friend gets a card with **Join** and **Not now**, and nothing is joined before
     Join. Nothing is copied or pasted, and Nixie picks the connection: directly between the two PCs when Direct link is on
     and works, else through Nixie's relay, which can't read what is sent. An invite made from a title or the player opens
     that title for your friend when their library has it. The player shows who you watch with, and **Leave**. The
     address, port and pasted codes are under **Connect another way**. More: [WATCH-TOGETHER.md](WATCH-TOGETHER.md).
-  - **Direct link** (1.20), in **Settings → Other devices**, off by default: you send an invite, your friend sends back an
+  - **Direct link** (1.20), in **Settings → Other devices → Friends, advanced**, off by default: you send an invite, your friend sends back an
     answer code, and the two PCs connect through both routers with no port to open. The link is encrypted, the invite lasts 10
     minutes, and both need Nixie 1.20. Some networks block it; **Test my connection** says what to expect. What it contacts:
     [PRIVACY.md](../PRIVACY.md). What it protects: [WATCH-TOGETHER.md](WATCH-TOGETHER.md).

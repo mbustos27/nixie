@@ -95,6 +95,13 @@ public sealed partial class BulbFrame : Grid
 		};
 	}
 
+	/// <summary>Takes no room of its own: what is drawn is as large as the last size, and a board has to be able to shrink again.</summary>
+	protected override Size MeasureOverride(Size availableSize)
+	{
+		base.MeasureOverride(availableSize);
+		return default;
+	}
+
 	/// <summary>One burst of the chase (the odd bulbs blink against the even ones), only while motion is allowed.</summary>
 	public void Chase()
 	{
@@ -209,6 +216,13 @@ public sealed partial class BoardLines : Grid
 		IsHitTestVisible = false;
 		AutomationProperties.SetAccessibilityView(this, AccessibilityView.Raw);
 		SizeChanged += (_, _) => Rebuild();
+	}
+
+	/// <summary>Takes no room of its own: what is drawn is as large as the last size, and a board has to be able to shrink again.</summary>
+	protected override Size MeasureOverride(Size availableSize)
+	{
+		base.MeasureOverride(availableSize);
+		return default;
 	}
 
 	private void Rebuild()

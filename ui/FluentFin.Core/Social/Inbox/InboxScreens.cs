@@ -77,7 +77,7 @@ public sealed partial class FriendInboxSettingsViewModel(FriendInbox inbox) : Ob
 /// Nixie 1.21: "Add Sam?", for a link from a page, the clipboard, or somebody who opened this PC's own. Nothing is added before the yes; the key is shown
 /// because anyone can type a name. With the inbox off, the yes turns it on, so what the relay sees is said here first.
 /// </summary>
-public sealed partial class AddFriendViewModel(FriendInbox inbox) : ObservableObject
+public sealed partial class AddFriendViewModel(FriendInbox inbox, FriendsSwitch? both = null) : ObservableObject
 {
 	/// <summary>Set by the app: shows the question and gives what came of it to say; null when it was turned down.</summary>
 	public static Func<AddQuestion, Task<string?>>? ShowScreen { get; set; }
@@ -104,11 +104,12 @@ public sealed partial class AddFriendViewModel(FriendInbox inbox) : ObservableOb
 
 	public bool HasFingerprint => Fingerprint.Length > 0;
 
-	public string FingerprintHelp => $"Anyone can write any name in a link. To be sure, ask {Question.Person?.Name ?? "them"} to read you the key on their Friends page.";
+	public string FingerprintHelp => $"Anyone can write any name in a link. To be sure, ask {Question.Person?.Name ?? "them"} to read you the key in Add a friend, on their Friends page.";
 
 	public bool TurnsOn => inbox.NeedsTurningOn(Question);
 
-	public string PrivacyLineText => FriendInbox.WhatItDoes;
+	/// <summary>Beside a yes that turns Friends on: what that does, for this person.</summary>
+	public string TurnsOnDetails => both?.Details ?? FriendsSwitch.DetailsText;
 
 	/// <summary>The yes button; empty (no button) when there is nothing to add.</summary>
 	public string AddText => !CanAdd ? "" : TurnsOn ? "Turn on and add" : "Add";
@@ -118,11 +119,27 @@ public sealed partial class AddFriendViewModel(FriendInbox inbox) : ObservableOb
 	/// <summary>What was said after a yes that worked; null until then.</summary>
 	public string? Done { get; private set; }
 
-	/// <summary>The yes. False keeps the question open, with <see cref="Problem"/>.</summary>
+	/// <summary>
+	/// The yes. False keeps the question open, with <see cref="Problem"/>. Where it has to turn Friends on it is a yes to the one switch, as the window
+	/// says: the inbox and friend status; and what was chosen for friends before then counts again, which is said with the rest.
+	/// </summary>
 	public async Task<bool> AddAsync()
 	{
 		Problem = "";
+		var turnsOn = TurnsOn;
+		var says = turnsOn ? both?.SaysWhenOn ?? "" : "";
 		var (added, text) = await inbox.AcceptAsync(Question);
+		if (turnsOn && both is not null)
+		{
+			if (added)
+			{
+				await both.TurnOnStatusAsync();
+			}
+
+			// on with status: also when the friend couldn't be added
+			text = both is { IsOn: true, StatusIsOff: false } ? $"{text} {says}".Trim() : text;
+		}
+
 		if (added)
 		{
 			Done = text;

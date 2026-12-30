@@ -342,6 +342,55 @@ public sealed class SuggestionNamesTests : IDisposable
 		screen.On(again.Leave);
 	}
 
+	/// <summary>A check that got no answer was kept as "may not be named" for the whole visit. It hides the titles, and is made again once the library is read.</summary>
+	[Fact]
+	public async Task A_lists_titles_that_couldnt_be_checked_are_hidden_and_asked_for_again_once_the_library_is_read()
+	{
+		using var window = new UiThread();
+		await window.Run(async () =>
+		{
+			using var world = new StatusWorld();
+			var (sam, bob) = await world.Friends();
+			Assert.Null(await sam.Status.Adds(bob.Me, Fine));
+			Assert.Null(await sam.Status.Adds(bob.Me, Over));
+			var page = sam.Page(await Names(index: false)); // the library isn't read yet: nothing can be told
+			await FriendInboxLiveTests.Until(() => page.Lists.Single().SomeHidden);
+			Assert.Equal((0, 2, 0), (page.Lists.Single().Shown.Count, page.Lists.Single().Count, _asked));
+
+			await _made.Single().GetAsync();
+			await FriendInboxLiveTests.Until(() => page.Lists.Single().Shown.Count == 1);
+			Assert.Equal(("Server film 1", true, 1), (page.Lists.Single().Shown.Single().Title.Name, page.Lists.Single().SomeHidden, _asked)); // the one over the limit stays hidden
+			page.Leave();
+		});
+	}
+
+	/// <summary>1.24 (our list): the same rule, asked for all of a list in one question. What may not be named isn't shown, and the page says that some are hidden.</summary>
+	[Fact]
+	public async Task A_lists_titles_are_named_only_as_far_as_the_age_limit_goes()
+	{
+		using var window = new UiThread(); // the page follows the friends' sockets on its window's thread, as in the app
+		await window.Run(async () =>
+		{
+			using var world = new StatusWorld();
+			var (sam, bob) = await world.Friends();
+			var page = sam.Page(await Names());
+			foreach (var title in new[] { Fine, Over, Elsewhere })
+			{
+				Assert.Null(await bob.Status.Adds(sam.Me, title));
+			}
+
+			await FriendInboxLiveTests.Until(() => page.Lists.Single() is { IsInvited: true, Count: 3 });
+			Assert.Equal(("Bob wants to keep a list with you, with 3 titles on it. You would both see it and change it.", 0), (page.Lists.Single().Line, page.Lists.Single().Shown.Count));
+			Assert.Equal(0, _asked); // nothing to name before the yes
+
+			await page.AcceptListCommand.ExecuteAsync(page.Lists.Single());
+			await FriendInboxLiveTests.Until(() => page.Lists.Single() is { SomeHidden: true, Shown.Count: 1 });
+			var shown = page.Lists.Single().Shown.Single();
+			Assert.Equal(("Server film 1", "Added by Bob", 1), (shown.Title.Name, shown.AddedBy, _asked)); // by the server's own name for it
+			page.Leave();
+		});
+	}
+
 	[Fact]
 	public async Task Another_profile_clears_the_names_and_an_answer_on_its_way_shows_nothing()
 	{

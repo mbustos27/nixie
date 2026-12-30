@@ -2,6 +2,8 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Collections.Specialized;
+using System.Linq;
+using System.Threading.Tasks;
 using FluentFin.Contracts.ViewModels;
 using FluentFin.Core;
 using FluentFin.Core.Social;
@@ -21,15 +23,23 @@ public sealed partial class FriendsPage : Page
 {
 	public FriendsViewModel ViewModel { get; } = Locator.GetService<FriendsViewModel>();
 
+	/// <summary>Set by the app: the page takes the layout theme's margins, its title's place and capitals, and whether its top runs under the bar.</summary>
+	public static Action<Page, FrameworkElement, TextBlock>? Dress { get; set; }
+
 	public FriendsPage()
 	{
 		InitializeComponent();
+		Dress?.Invoke(this, PageContent, PageTitle);
+		HoldTheNoticeWhileItIsUsed();
+		// what the keyboard goes to keeps clear of the top bar, where the page runs under it, and of a notice at the foot
+		PageContent.BringIntoViewRequested += (_, e) => e.TargetRect = new Windows.Foundation.Rect(e.TargetRect.X, e.TargetRect.Y - 72, e.TargetRect.Width, e.TargetRect.Height + 144);
 		// 1.23: the view model starts listening (the inbox, friend status, the names) from the page's Loaded, not from here: a page
 		// replaced before it was shown gets no Unloaded, so it never left, and the app's services kept its view model for good
 		Loaded += (_, _) => ViewModel.Load();
 		Unloaded += (_, _) => ViewModel.Leave();
 		KeepFocusInTheLists();
 		KeepFocusWhenTheInboxTurnsOn();
+		KeepFocusWhenAPartyComesOrGoes();
 	}
 
 	// ---- Nixie 1.23: the "Add a friend" panel, the inbox's switch on the page, and a friend's "..." menu
@@ -43,6 +53,11 @@ public sealed partial class FriendsPage : Page
 		if (!ViewModel.IsAdding)
 		{
 			AddFriendButton.Focus(state);
+		}
+		else if (ViewModel.ShowsNameHint)
+		{
+			NameBox.Focus(state); // the link would call them "Me": the name comes first
+			NameBox.SelectAll();
 		}
 		else if (ViewModel.HasLink)
 		{
@@ -66,20 +81,16 @@ public sealed partial class FriendsPage : Page
 		}
 	}
 
-	private void OnSetName(object sender, RoutedEventArgs e)
-	{
-		MoreOptions.IsExpanded = true;
-		UpdateLayout();
-		NameBox.Focus(FocusState.Keyboard);
-		NameBox.SelectAll();
-		NameBox.StartBringIntoView();
-	}
-
 	private void OnNameKeyDown(object sender, KeyRoutedEventArgs e)
 	{
 		if (e.Key == Windows.System.VirtualKey.Enter)
 		{
 			e.Handled = true;
+			if (e.KeyStatus.WasKeyDown)
+			{
+				return; // the repeats of the Enter that opened the panel: they would save the name it opens with
+			}
+
 			OnSaveName(sender, e);
 		}
 	}
@@ -99,6 +110,18 @@ public sealed partial class FriendsPage : Page
 	private FocusState _switchState; // how the inbox's switch on the page was pressed, until its panel goes or the user moves on
 
 	private void OnInboxToggled(object sender, RoutedEventArgs e) => _switchState = InboxSwitch.FocusState;
+
+	/// <summary>The button goes with what it offered once status is on: the keyboard that was on it goes to the page's first control.</summary>
+	private async void OnTurnOnStatus(object sender, RoutedEventArgs e)
+	{
+		var state = TurnOnStatusButton.FocusState;
+		await ViewModel.TurnOnStatusCommand.ExecuteAsync(null);
+		if (state != FocusState.Unfocused && IsLoaded && !ViewModel.StatusIsOff)
+		{
+			UpdateLayout();
+			AddFriendButton.Focus(state == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
+		}
+	}
 
 	/// <summary>The switch on the page goes with its panel once the inbox is on: the keyboard that was on it goes to the page's first control.</summary>
 	private void KeepFocusWhenTheInboxTurnsOn()
@@ -136,7 +159,7 @@ public sealed partial class FriendsPage : Page
 	}
 
 	/// <summary>
-	/// A friend's "...": what to share with them (when status can be shared), the title they watch to find, and Remove. Built when it opens, so it
+	/// A friend's "...": the title they watch to find, and Remove (what they see is chosen on the card itself). Built when it opens, so it
 	/// says what holds now. While it is open the row keeps the keyboard's place (as with "Add Sam?"), and Remove runs once it has closed, so the
 	/// keyboard goes from the row's own button to the next row's.
 	/// </summary>
@@ -149,32 +172,6 @@ public sealed partial class FriendsPage : Page
 
 		var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight, ShouldConstrainToRootBounds = true };
 		Action? afterClose = null;
-		if (row.CanShare)
-		{
-			var share = new MenuFlyoutSubItem { Text = row.ShareName };
-			AutomationProperties.SetHelpText(share, ViewModel.SharingLine);
-			foreach (var (level, text, detail) in FriendShare.Choices)
-			{
-				var choice = new RadioMenuFlyoutItem { Text = text, GroupName = "FriendShare", IsChecked = row.Share == level };
-				var says = level == FluentFin.Core.Social.Sync.ShareLevel.Watching && ViewModel.ShareNote is { } held ? held : detail;
-				AutomationProperties.SetHelpText(choice, says);
-				ToolTipService.SetToolTip(choice, says);
-				choice.Click += (_, _) => ViewModel.SetShareCommand.Execute(new FriendShare(row.Id, level));
-				share.Items.Add(OnePress(choice));
-			}
-
-			if (ViewModel.ShareNote is { } note)
-			{
-				// a profile with an age limit: one line that says "What I'm watching" sends no title. Not a choice, so it can't be pressed
-				share.Items.Add(new MenuFlyoutSeparator());
-				var said = new MenuFlyoutItem { Text = note, IsEnabled = false };
-				AutomationProperties.SetName(said, note);
-				share.Items.Add(said);
-			}
-
-			menu.Items.Add(OnePress(share));
-		}
-
 		if (row.Watching is { } title)
 		{
 			var find = new MenuFlyoutItem { Text = $"Find {title.Name}" };
@@ -192,13 +189,18 @@ public sealed partial class FriendsPage : Page
 		remove.Click += (_, _) => afterClose = () => ViewModel.RemoveFriendCommand.Execute(row.Id);
 		menu.Items.Add(OnePress(remove));
 
+		ShowMenu(menu, () => afterClose, () => menu.ShowAt(button));
+	}
+
+	/// <summary>Shows a row's menu; what <paramref name="chosen"/> gives runs once it has closed, since it takes the row away.</summary>
+	private void ShowMenu(MenuFlyout menu, Func<Action?> chosen, Action show)
+	{
 		menu.Opening += (_, _) => _answering = true; // before the keyboard goes into the menu: the row is not forgotten for it
 		menu.Closed += (_, _) =>
 		{
 			_answering = false;
-			if (afterClose is { } run)
+			if (chosen() is { } run)
 			{
-				afterClose = null;
 				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => run()); // once the keyboard is back on the row's button
 			}
 			else if (_afterAnswer is { } move)
@@ -207,7 +209,300 @@ public sealed partial class FriendsPage : Page
 				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => move());
 			}
 		};
-		menu.ShowAt(button);
+		show();
+	}
+
+	/// <summary>The Undo's line stays while the keyboard or the pointer is on it.</summary>
+	private void HoldTheNoticeWhileItIsUsed()
+	{
+		var over = false;
+		void Hold() => ViewModel.HoldNotice(over || UndoButton.FocusState != FocusState.Unfocused);
+		NoticeBar.PointerEntered += (_, _) =>
+		{
+			over = true;
+			Hold();
+		};
+		NoticeBar.PointerExited += (_, _) =>
+		{
+			over = false;
+			Hold();
+		};
+		UndoButton.GotFocus += (_, _) => Hold();
+		UndoButton.LostFocus += (_, _) => Hold();
+		NoticeBar.RegisterPropertyChangedCallback(VisibilityProperty, (_, _) =>
+		{
+			if (NoticeBar.Visibility == Visibility.Collapsed)
+			{
+				over = false; // it went from under the pointer: no PointerExited comes for that
+			}
+		});
+	}
+
+	// ---- what a friend sees, on their card: three choices, one sentence
+
+	private void OnChooseNothing(object sender, RoutedEventArgs e) => Choose(sender, FluentFin.Core.Social.Sync.ShareLevel.Nothing);
+
+	private void OnChooseOnline(object sender, RoutedEventArgs e) => Choose(sender, FluentFin.Core.Social.Sync.ShareLevel.Online);
+
+	private void OnChooseWatching(object sender, RoutedEventArgs e) => Choose(sender, FluentFin.Core.Social.Sync.ShareLevel.Watching);
+
+	/// <summary>The keyboard stays on the choice that was pressed.</summary>
+	private void Choose(object sender, FluentFin.Core.Social.Sync.ShareLevel level)
+	{
+		if (sender is FriendChoice { Tag: FriendRow row })
+		{
+			ViewModel.SetShareCommand.Execute(new FriendShare(row.Id, level));
+		}
+	}
+
+	private static FrameworkElement? Find(DependencyObject from, string name)
+	{
+		for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+		{
+			var child = VisualTreeHelper.GetChild(from, i);
+			if ((child is FrameworkElement element && element.Name == name ? element : Find(child, name)) is { } found)
+			{
+				return found;
+			}
+		}
+
+		return null;
+	}
+
+	// ---- a poster: its actions show while the pointer or the keyboard is on it, and are in its context menu (touch, the menu key)
+
+	private FrameworkElement? _hovered;
+
+	private void OnPosterPointer(object sender, PointerRoutedEventArgs e)
+	{
+		if (e.Pointer.PointerDeviceType != Microsoft.UI.Input.PointerDeviceType.Touch) // a tap opens the title; its other actions are in the menu a long press opens
+		{
+			_hovered = (FrameworkElement)sender;
+			ShowActions(_hovered, true);
+		}
+	}
+
+	private void OnPosterPointerLeft(object sender, PointerRoutedEventArgs e)
+	{
+		_hovered = null;
+		ShowActions((FrameworkElement)sender, HasKeyboard((FrameworkElement)sender));
+	}
+
+	private void OnPosterFocus(object sender, RoutedEventArgs e)
+	{
+		var poster = (FrameworkElement)sender;
+		ShowActions(poster, ReferenceEquals(sender, _hovered) || (e.OriginalSource as Control)?.FocusState == FocusState.Keyboard);
+		LinkActions(poster);
+	}
+
+	/// <summary>A gamepad's down goes from a poster to its first action, and up back: they are drawn on the poster, where the D-pad finds nothing by itself.</summary>
+	private static void LinkActions(FrameworkElement poster)
+	{
+		if (Find(poster, "PosterButton") is Button open && Find(poster, "PosterActions") is Panel actions)
+		{
+			var shown = actions.Children.OfType<Button>().Where(b => b.Visibility == Visibility.Visible).ToList();
+			open.XYFocusDown = shown.FirstOrDefault();
+			shown.ForEach(b => b.XYFocusUp = open);
+		}
+	}
+
+	private void OnPosterLeft(object sender, RoutedEventArgs e) => ShowActions((FrameworkElement)sender, ReferenceEquals(sender, _hovered));
+
+	private bool HasKeyboard(FrameworkElement poster)
+	{
+		for (var at = XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as DependencyObject : null; at is not null; at = VisualTreeHelper.GetParent(at))
+		{
+			if (ReferenceEquals(at, poster))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	private static void ShowActions(FrameworkElement poster, bool shows)
+	{
+		if (Find(poster, "PosterActions") is { } actions)
+		{
+			(actions.Opacity, actions.IsHitTestVisible) = (shows ? 1 : 0, shows);
+		}
+	}
+
+	private void OnPosterMenu(UIElement sender, ContextRequestedEventArgs e)
+	{
+		var poster = (FrameworkElement)sender;
+		var (card, listed) = (poster.Tag as SuggestedTitle, poster.Tag as OurTitle);
+		if ((card?.Title ?? listed?.Title) is not { } title)
+		{
+			return;
+		}
+
+		e.Handled = true;
+		var menu = new MenuFlyout { ShouldConstrainToRootBounds = true };
+		Action? afterClose = null;
+		void Add(string text, Action does)
+		{
+			var item = new MenuFlyoutItem { Text = text };
+			item.Click += (_, _) => does();
+			menu.Items.Add(OnePress(item));
+		}
+
+		if (title.CanPlay)
+		{
+			Add(title.PlayName, () => ViewModel.PlayCommand.Execute(title));
+		}
+
+		Add(title.OpenName, () => ViewModel.OpenCommand.Execute(title));
+		if (card is not null)
+		{
+			if (card.From.CanList)
+			{
+				Add(card.AddName, () => ViewModel.AddToListCommand.Execute(card));
+			}
+
+			Add(card.From.DismissName, () => afterClose = () => ViewModel.DismissCommand.Execute(card.From.PackId));
+		}
+		else if (listed is not null)
+		{
+			if (title.CanPlay && ViewModel.CanWatch)
+			{
+				Add(listed.WatchName, () => Watch(listed));
+			}
+
+			Add(listed.RemoveName, () => afterClose = () => ViewModel.RemoveFromListCommand.Execute(listed));
+		}
+
+		ShowMenu(menu, () => afterClose, () =>
+		{
+			if (e.TryGetPosition(poster, out var at))
+			{
+				menu.ShowAt(poster, at);
+			}
+			else
+			{
+				menu.ShowAt(poster);
+			}
+		});
+	}
+
+	// ---- 1.24: our list
+
+	private void OnAddToList(object sender, RoutedEventArgs e) => ViewModel.AddToListCommand.Execute((sender as FrameworkElement)?.Tag as SuggestedTitle);
+
+	private void OnRemoveListed(object sender, RoutedEventArgs e) => ViewModel.RemoveFromListCommand.Execute((sender as FrameworkElement)?.Tag as OurTitle);
+
+	private void OnWatchListed(object sender, RoutedEventArgs e)
+	{
+		if ((sender as FrameworkElement)?.Tag is OurTitle title)
+		{
+			Watch(title);
+		}
+	}
+
+	/// <summary>The invite screen with the friend picked and this film named.</summary>
+	private void Watch(OurTitle title) => OpenWatch(WatchTogetherViewModel.ShowFor?.Invoke(title.List.FriendId, title.Title.Item));
+
+	/// <summary>The button goes once all of them show: the keyboard goes on to the first poster that came with them.</summary>
+	private void OnShowAllListed(object sender, RoutedEventArgs e)
+	{
+		if (sender is not Button { Tag: OurListRow list } button)
+		{
+			return;
+		}
+
+		var (state, host) = (button.FocusState, button.Parent is { } part ? Find(part, "Listed") as ItemsControl : null);
+		ViewModel.ShowAllCommand.Execute(list);
+		UpdateLayout();
+		if (state != FocusState.Unfocused && host?.ContainerFromIndex(OurListRow.First) is { } next && Find(next, "PosterButton") is Control poster)
+		{
+			poster.Focus(state);
+		}
+	}
+
+	private async void OnAcceptList(object sender, RoutedEventArgs e) => await AnswerList(sender, ViewModel.AcceptListCommand);
+
+	private async void OnDeclineList(object sender, RoutedEventArgs e) => await AnswerList(sender, ViewModel.DeclineListCommand);
+
+	/// <summary>The two buttons go with the answer: the keyboard goes to the list's own menu button, else to the page's first control.</summary>
+	private async System.Threading.Tasks.Task AnswerList(object sender, CommunityToolkit.Mvvm.Input.IAsyncRelayCommand<OurListRow?> answer)
+	{
+		if (sender is not Button { Tag: OurListRow list } button)
+		{
+			return;
+		}
+
+		var state = button.FocusState;
+		var part = VisualTreeHelper.GetParent(button) is { } buttons ? VisualTreeHelper.GetParent(buttons) : null; // the list's own part of the page
+		await answer.ExecuteAsync(list);
+		if (state != FocusState.Unfocused && IsLoaded && !list.IsInvited)
+		{
+			UpdateLayout();
+			(list.CanLeave && part is not null && Find(part, "ListMenu") is Control menu ? menu : AddFriendButton).Focus(state);
+		}
+	}
+
+	/// <summary>The list's "...": leaving takes a second press, as it can't be undone (the friend is told).</summary>
+	private void OnListMenu(object sender, RoutedEventArgs e)
+	{
+		if (sender is not Button { Tag: OurListRow list } button)
+		{
+			return;
+		}
+
+		var menu = new MenuFlyout { Placement = FlyoutPlacementMode.BottomEdgeAlignedRight, ShouldConstrainToRootBounds = true };
+		Action? afterClose = null;
+		var leave = new MenuFlyoutSubItem { Text = "Leave this list" };
+		var yes = new MenuFlyoutItem { Text = list.LeaveText };
+		yes.Click += (_, _) => afterClose = async () =>
+		{
+			var state = button.FocusState;
+			await ViewModel.LeaveListCommand.ExecuteAsync(list);
+			if (state != FocusState.Unfocused && IsLoaded)
+			{
+				UpdateLayout();
+				AddFriendButton.Focus(state);
+			}
+		};
+		leave.Items.Add(OnePress(yes));
+		menu.Items.Add(OnePress(leave));
+		ShowMenu(menu, () => afterClose, () => menu.ShowAt(button));
+	}
+
+	// ---- titles
+
+	private void OnOpenNow(object sender, RoutedEventArgs e) => ViewModel.OpenCommand.Execute(((sender as FrameworkElement)?.Tag as FriendRow)?.Now);
+
+	private void OnOpenTitle(object sender, RoutedEventArgs e) => ViewModel.OpenCommand.Execute((sender as FrameworkElement)?.Tag as FriendTitle);
+
+	private void OnPlayTitle(object sender, RoutedEventArgs e) => ViewModel.PlayCommand.Execute((sender as FrameworkElement)?.Tag as FriendTitle);
+
+	/// <summary>Suggest on a friend's card: a title found by typing, for them. While the window is open the row keeps the keyboard's place.</summary>
+	private async void OnSuggest(object sender, RoutedEventArgs e)
+	{
+		if (sender is not Button { Tag: FriendRow row } || SuggestTitleViewModel.ShowScreen is not { } show)
+		{
+			return;
+		}
+
+		_answering = true;
+		try
+		{
+			var pick = new SuggestTitleViewModel(row.Name, ViewModel.SearchTitlesAsync);
+			if (await show(pick) && pick.Picked is { } picked)
+			{
+				ViewModel.SuggestTo(row, picked.Title, pick.Note);
+			}
+		}
+		finally
+		{
+			_answering = false;
+			if (_afterAnswer is { } move)
+			{
+				_afterAnswer = null;
+				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => move());
+			}
+		}
 	}
 
 	/// <summary>One press, one choice: the repeats of the Enter, Space or A that opened the menu must not also pick its first item (Remove, for a friend added by code).</summary>
@@ -224,7 +519,7 @@ public sealed partial class FriendsPage : Page
 		return item;
 	}
 
-	public Visibility NotHasSuggestions(bool has) => has ? Visibility.Collapsed : Visibility.Visible;
+	public Visibility Not(bool has) => has ? Visibility.Collapsed : Visibility.Visible;
 
 	private void OnCopyCode(object sender, RoutedEventArgs e) => Copy(ViewModel.MyCode, "Your code is copied. Send it to a friend.");
 
@@ -268,10 +563,85 @@ public sealed partial class FriendsPage : Page
 
 	private void OnDecline(object sender, RoutedEventArgs e) => ViewModel.DeclineCommand.Execute((sender as FrameworkElement)?.Tag as AddQuestion);
 
-	private void OnWatchTogether(object sender, RoutedEventArgs e) => _ = WatchTogetherViewModel.ShowScreen?.Invoke();
+	private void OnWatchTogether(object sender, RoutedEventArgs e) => OpenWatch(WatchTogetherViewModel.ShowScreen?.Invoke());
 
 	// Nixie 1.23 (one-click invites): a friend's row: the invite screen with that friend picked
-	private void OnWatchWith(object sender, RoutedEventArgs e) => _ = WatchTogetherViewModel.ShowFor?.Invoke((sender as FrameworkElement)?.Tag as string, null);
+	private void OnWatchWith(object sender, RoutedEventArgs e) => OpenWatch(WatchTogetherViewModel.ShowFor?.Invoke((sender as FrameworkElement)?.Tag as string, null));
+
+	// ---- 1.24.1: a party turns "Watch together" off on every card and poster and shows "Watch party"; its end does the opposite. The keyboard or
+	// gamepad on the button that is off or gone goes to the one that is there instead.
+
+	private Button? _watchButton; // the one of those buttons that has the keyboard, or had it as its screen opened
+	private FocusState _watchState;
+	private (Button Button, FocusState State)? _watchLeft; // had it as the party came or went
+	private bool _watchOpen;
+
+	private void KeepFocusWhenAPartyComesOrGoes()
+	{
+		GotFocus += (_, e) => (_watchButton, _watchState) = e.OriginalSource is Button { Name: nameof(WatchTogetherButton) or "WatchWith" or "WatchListed" } button ? (button, button.FocusState) : (null, FocusState.Unfocused);
+
+		// said before the cards change, so the button still has the keyboard
+		void OnChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+		{
+			if (e.PropertyName == nameof(ViewModel.CanWatch) && _watchButton is { } button)
+			{
+				_watchLeft = (button, _watchState);
+				DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, MoveFromWatch);
+			}
+		}
+
+		Loaded += (_, _) =>
+		{
+			ViewModel.PropertyChanged -= OnChanged;
+			ViewModel.PropertyChanged += OnChanged;
+		};
+		Unloaded += (_, _) =>
+		{
+			ViewModel.PropertyChanged -= OnChanged; // the view model may outlive the page
+			(_watchButton, _watchLeft) = (null, null);
+		};
+	}
+
+	/// <summary>The invite screen, or the party's; the party may come or go in it, and the keyboard moves once it has closed.</summary>
+	private async void OpenWatch(Task? screen)
+	{
+		_watchOpen = true;
+		await Task.WhenAny(screen ?? Task.CompletedTask); // closed, or it never opened: neither is this page's to throw
+		_watchOpen = false;
+		DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, MoveFromWatch);
+	}
+
+	private void MoveFromWatch()
+	{
+		if (_watchOpen || _watchLeft is not { } left)
+		{
+			return;
+		}
+
+		_watchLeft = null;
+		if (!IsLoaded)
+		{
+			return;
+		}
+
+		UpdateLayout();
+		if (left.Button is { IsLoaded: true, IsEnabled: true, Visibility: Visibility.Visible })
+		{
+			return;
+		}
+
+		Control target = AddFriendButton;
+		if (WatchTogetherButton.Visibility == Visibility.Visible)
+		{
+			target = WatchTogetherButton;
+		}
+		else if (ViewModel.Friends.Count > 0 && FriendsList.ContainerFromIndex(0) is { } first && Find(first, "WatchWith") is Control card)
+		{
+			target = card;
+		}
+
+		target.Focus(left.State == FocusState.Keyboard ? FocusState.Keyboard : FocusState.Programmatic);
+	}
 
 	private void OnSaveName(object sender, RoutedEventArgs e) => ViewModel.SaveNameCommand.Execute(NameBox.Text);
 
@@ -288,6 +658,11 @@ public sealed partial class FriendsPage : Page
 		if (e.Key == Windows.System.VirtualKey.Enter)
 		{
 			e.Handled = true;
+			if (e.KeyStatus.WasKeyDown)
+			{
+				return;
+			}
+
 			OnAdd(sender, e);
 		}
 	}
@@ -306,8 +681,6 @@ public sealed partial class FriendsPage : Page
 		}
 	}
 
-	private void OnFind(object sender, RoutedEventArgs e) => ViewModel.FindCommand.Execute((sender as FrameworkElement)?.Tag as PackTitle);
-
 	private void OnDismiss(object sender, RoutedEventArgs e) => ViewModel.DismissCommand.Execute((sender as FrameworkElement)?.Tag as string);
 
 	// ---- Nixie 1.21.1 (accessibility): Add, Don't add, Dismiss and Remove (1.23: in the row's "..." menu) take their own row out of its list, and the
@@ -320,6 +693,7 @@ public sealed partial class FriendsPage : Page
 	private object? _rowItem;
 	private Button? _rowButton;
 	private int _rowOrdinal;
+	private string _rowButtonName = "";
 	private FocusState _rowState;
 	private bool _answering;
 	private Action? _afterAnswer; // a move that waits for "Add Sam?" to close: nothing takes the keyboard from an open window
@@ -327,8 +701,21 @@ public sealed partial class FriendsPage : Page
 	private void KeepFocusInTheLists()
 	{
 		_lists = [ViewModel.Asking, ViewModel.Suggestions, ViewModel.Friends];
+		// 1.24: each list kept with a friend has its own titles
+		void Follow(object? sender, NotifyCollectionChangedEventArgs? e)
+		{
+			foreach (var list in ViewModel.Lists)
+			{
+				list.Shown.CollectionChanged -= OnRowsChanged;
+				list.Shown.CollectionChanged += OnRowsChanged;
+			}
+		}
+
 		Loaded += (_, _) =>
 		{
+			ViewModel.Lists.CollectionChanged -= Follow;
+			ViewModel.Lists.CollectionChanged += Follow;
+			Follow(null, null);
 			foreach (var list in _lists)
 			{
 				list.CollectionChanged -= OnRowsChanged;
@@ -340,6 +727,12 @@ public sealed partial class FriendsPage : Page
 		};
 		Unloaded += (_, _) =>
 		{
+			ViewModel.Lists.CollectionChanged -= Follow;
+			foreach (var list in ViewModel.Lists)
+			{
+				list.Shown.CollectionChanged -= OnRowsChanged;
+			}
+
 			foreach (var list in _lists)
 			{
 				list.CollectionChanged -= OnRowsChanged; // the view model outlives the page
@@ -359,7 +752,7 @@ public sealed partial class FriendsPage : Page
 	{
 		if (e.OriginalSource is Button button && RowOf(button) is { } row)
 		{
-			(_rowHost, _rowItem, _rowButton, _rowOrdinal, _rowState) = (row.Host, row.Item, button, row.Ordinal, button.FocusState);
+			(_rowHost, _rowItem, _rowButton, _rowOrdinal, _rowState, _rowButtonName) = (row.Host, row.Item, button, row.Ordinal, button.FocusState, button.Name);
 		}
 		else if (_rowButton is not null && IsWithin(_rowButton))
 		{
@@ -374,6 +767,11 @@ public sealed partial class FriendsPage : Page
 	/// </summary>
 	private void OnWindowGotFocus(object? sender, FocusManagerGotFocusEventArgs e)
 	{
+		if (!_watchOpen && e.NewFocusedElement is DependencyObject other && !IsWithin(other))
+		{
+			_watchButton = null; // the top bar, a notice, an invite's card: a party that begins from there moves nothing
+		}
+
 		if (_rowButton is { } button && e.NewFocusedElement is DependencyObject now && !IsWithin(now)
 			&& RowFocus.UserMovedOn(rowButtonIsStillOnThePage: IsWithin(button), answering: _answering))
 		{
@@ -395,7 +793,7 @@ public sealed partial class FriendsPage : Page
 		}
 	}
 
-	/// <summary>"Add a friend" itself, and the buttons of its panel (Copy, Set your name, Add, Paste, Done).</summary>
+	/// <summary>"Add a friend" itself, and the buttons of its panel (Save name, Copy, Add, Paste, Done).</summary>
 	private bool IsAddFlow(Button button)
 	{
 		for (DependencyObject? at = button; at is not null && !ReferenceEquals(at, this); at = VisualTreeHelper.GetParent(at))
@@ -425,7 +823,7 @@ public sealed partial class FriendsPage : Page
 			focusedElementHasLeft: focused is FrameworkElement { IsLoaded: false },
 			answering: _answering,
 			rowHeldItUntilItWent: true); // a move away while the row was there forgot it (OnPageGotFocus, OnWindowGotFocus)
-		var (index, ordinal, state) = (e.OldStartingIndex, _rowOrdinal, _rowState);
+		var (index, ordinal, state, name) = (e.OldStartingIndex, _rowOrdinal, _rowState, _rowButtonName);
 		ForgetRow();
 		if (!may)
 		{
@@ -453,7 +851,11 @@ public sealed partial class FriendsPage : Page
 			{
 				var buttons = new List<Button>();
 				Buttons(container, buttons);
-				if (RowFocus.Button(ordinal, buttons.Count) is var which && which != RowFocus.FirstControl)
+				if (name.Length > 0 && buttons.Find(b => b.Name == name) is { } same)
+				{
+					target = same; // the cards don't all show the same buttons: "..." goes to "..."
+				}
+				else if (RowFocus.Button(ordinal, buttons.Count) is var which && which != RowFocus.FirstControl)
 				{
 					target = buttons[which];
 				}
@@ -476,7 +878,7 @@ public sealed partial class FriendsPage : Page
 			{
 				presenters.Add(presenter);
 			}
-			else if (at is ItemsControl host && Array.IndexOf(_lists, host.ItemsSource as INotifyCollectionChanged) >= 0)
+			else if (at is ItemsControl host && (Array.IndexOf(_lists, host.ItemsSource as INotifyCollectionChanged) >= 0 || IsOurs(host.ItemsSource)))
 			{
 				for (var i = presenters.Count - 1; i >= 0; i--)
 				{
@@ -493,6 +895,19 @@ public sealed partial class FriendsPage : Page
 		}
 
 		return null;
+	}
+
+	private bool IsOurs(object? rows)
+	{
+		foreach (var list in ViewModel.Lists)
+		{
+			if (ReferenceEquals(list.Shown, rows))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private bool IsWithin(DependencyObject element)
@@ -513,6 +928,11 @@ public sealed partial class FriendsPage : Page
 		for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
 		{
 			var child = VisualTreeHelper.GetChild(from, i);
+			if (child is UIElement { Visibility: Visibility.Collapsed })
+			{
+				continue; // it can't take the keyboard
+			}
+
 			if (child is Button button)
 			{
 				into.Add(button);

@@ -230,6 +230,18 @@ public partial class DialogCommands(IContentDialogService dialogService)
 		return vm.Done;
 	}
 
+	/// <summary>Suggest on a friend's card: true when Send was pressed.</summary>
+	public async Task<bool> SuggestTitleAsync(Core.Social.SuggestTitleViewModel vm)
+	{
+		if (IsDialogOpen() || App.MainWindow.Content?.XamlRoot is not { } root)
+		{
+			return false;
+		}
+
+		var dialog = new Views.SuggestTitleDialog(vm) { XamlRoot = root, RequestedTheme = (App.MainWindow.Content as Microsoft.UI.Xaml.FrameworkElement)?.ActualTheme ?? Microsoft.UI.Xaml.ElementTheme.Default };
+		return await dialog.ShowAsync() == ContentDialogResult.Primary && vm.Picked is not null;
+	}
+
 	/// <summary>Nixie 1.21 (friend inbox): "Suggest to a friend": sent to one when the inbox has somebody to send to, else copied as in 1.19.</summary>
 	[RelayCommand]
 	private async Task SuggestToFriend(BaseItemDto? dto)

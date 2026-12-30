@@ -129,7 +129,10 @@ public sealed partial class SettingsPage : Page
 		new(App.GetService<Core.Contracts.Services.ILocalSettingsService>(), App.GetService<Core.Social.Punch.PunchService>(), App.GetService<Core.Social.WatchTogetherSession>());
 	// end 1.20
 
-	/// <summary>Nixie 1.21 (friend inbox): Settings &gt; Other devices &gt; Friend inbox: off until turned on.</summary>
+	/// <summary>Settings &gt; Other devices &gt; Friends: the one switch, the same as on the Friends page.</summary>
+	public Core.Social.FriendsSwitchViewModel FriendsSwitch { get; } = new(App.GetService<Core.Social.FriendsSwitch>(), App.GetService<Core.Social.Inbox.FriendInbox>());
+
+	/// <summary>Nixie 1.21 (friend inbox): under it: how the connection is going, and the way on when the key can't be read.</summary>
 	public Core.Social.Inbox.FriendInboxSettingsViewModel FriendInbox { get; } = new(App.GetService<Core.Social.Inbox.FriendInbox>());
 
 	// 1.10 trailer (B11)
@@ -189,6 +192,8 @@ public sealed partial class SettingsPage : Page
 		// 1.21 (friend inbox): and its connection
 		Loaded += (_, _) => FriendInbox.Attach();
 		Unloaded += (_, _) => FriendInbox.Detach();
+		Loaded += (_, _) => FriendsSwitch.Attach();
+		Unloaded += (_, _) => FriendsSwitch.Detach();
 		// end 1.7 trending
 
 		// 1.14.1 (BH-1141-M2): what the view model calls back on the page (a Glass pick, removing asks first, Silo's sign-in and the
@@ -235,6 +240,9 @@ public sealed partial class SettingsPage : Page
 		// kept every Settings page left alive (1.22.0: 4 pages after 4 visits, 24 to 37 MB a visit).
 		DirectLink.PropertyChanged -= OnDirectLinkChanged;
 		DirectLink.PropertyChanged += OnDirectLinkChanged;
+		FriendInbox.PropertyChanged -= OnFriendInboxChanged;
+		FriendInbox.PropertyChanged += OnFriendInboxChanged;
+		OpenAdvancedForANewKey();
 		// 1.23: the skip rules' rows, for Find a setting (OnSkipRulesRowsChanged)
 		ViewModel.SkipRules.Rows.CollectionChanged -= OnSkipRulesRowsChanged;
 		ViewModel.SkipRules.Rows.CollectionChanged += OnSkipRulesRowsChanged;
@@ -251,7 +259,25 @@ public sealed partial class SettingsPage : Page
 		ThemePicker.PropertyChanged -= OnThemePickerChanged;
 		ThemePicker.Detach();
 		DirectLink.PropertyChanged -= OnDirectLinkChanged;
+		FriendInbox.PropertyChanged -= OnFriendInboxChanged;
 		ViewModel.SkipRules.Rows.CollectionChanged -= OnSkipRulesRowsChanged;
+	}
+
+	private void OnFriendInboxChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+	{
+		if (e.PropertyName == nameof(FriendInbox.NeedsNewKey))
+		{
+			OpenAdvancedForANewKey();
+		}
+	}
+
+	/// <summary>Make a new key is in Friends, advanced: opened when it is needed. Not a binding: each word from the connection would shut what the person opened.</summary>
+	private void OpenAdvancedForANewKey()
+	{
+		if (FriendInbox.NeedsNewKey)
+		{
+			FriendsAdvancedExpander.IsExpanded = true;
+		}
 	}
 
 	private void OnDirectLinkChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)

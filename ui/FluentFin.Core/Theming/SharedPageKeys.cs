@@ -2,7 +2,7 @@
 
 /// <summary>
 /// 1.6 colpage: the optional keys a theme dictionary gives to dress the shared pages (the Collection page, the Libraries page,
-/// a library's presets strip) without a view of its own. Each is asked for by name and has a fallback (today's look) when a
+/// a library's presets strip, the Friends page) without a view of its own. Each is asked for by name and has a fallback (today's look) when a
 /// theme gives none, so they are contract keys like PageHeaderStyle, not one theme's own (no theme prefix).
 /// </summary>
 public static class SharedPageKeys
@@ -17,5 +17,8 @@ public static class SharedPageKeys
 		"LibrariesStageTemplate", "LibrariesStageUnderBar", "LibrariesGroupHeadingStyle",
 		// a library's presets strip (Controls\LibraryPresetStrip)
 		"LibraryPresetChipStyle", "LibraryPresetUppercase",
+		// the Friends page (Social\Views\FriendsPage; the shared look is Styles\Friends.xaml): its parts and lines, and its top under the bar
+		"FriendsPageTitleStyle", "FriendsStageStyle", "FriendsHeroStyle", "FriendsBoardStyle", "FriendsNameStyle", "FriendsTitleStyle",
+		"FriendsKickerStyle", "FriendsLineStyle", "FriendsChoiceStyle", "FriendsStageUnderBar",
 	];
 }

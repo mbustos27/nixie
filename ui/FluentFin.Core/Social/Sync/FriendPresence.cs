@@ -19,55 +19,24 @@ public enum ShareLevel
 	Watching = 2,
 }
 
-/// <summary>What friend status keeps on this PC: who gets what, and what the relay still holds, so it can be taken back after a restart. No key is in it.</summary>
+/// <summary>
+/// What friend status keeps on this PC: who gets what, and what the relay still holds, so it can be taken back after a restart; and the lists shared
+/// with friends, with the ones left and the ones a friend asks for. No key is in it. A file from Nixie 1.23 has no lists.
+/// </summary>
 public sealed record StatusSaved(
 	string Box,
 	IReadOnlyDictionary<string, int> Shares,
 	long Stamp,
 	IReadOnlyList<string> Granted,
-	IReadOnlyList<SentSlot> Sent);
-
-/// <summary>Where <see cref="StatusSaved"/> is kept. Neither call throws.</summary>
-public interface IStatusStore
+	IReadOnlyList<SentSlot> Sent,
+	IReadOnlyList<SharedListSave>? Lists = null,
+	IReadOnlyList<ListLeft>? Left = null,
+	IReadOnlyList<ListAsk>? Asked = null)
 {
-	/// <summary>Null when there is nothing, or it can't be read: everyone then gets nothing, which is the least shared.</summary>
-	StatusSaved? Load();
+	/// <summary>The shape of the file. One with a higher number is a newer Nixie's: it isn't used and nothing is written over it.</summary>
+	public int Format { get; init; } = CurrentFormat;
 
-	bool Save(StatusSaved saved);
-}
-
-/// <summary><see cref="IStatusStore"/> as one small file in Nixie's data folder (<c>friend-status.json</c>), written whole and then moved into place.</summary>
-public sealed class FileStatusStore(string path) : IStatusStore
-{
-	public const string FileName = "friend-status.json";
-
-	public StatusSaved? Load()
-	{
-		try
-		{
-			return File.Exists(path) && JsonSerializer.Deserialize<StatusSaved>(File.ReadAllText(path)) is { Box: not null, Shares: not null, Granted: not null, Sent: not null } saved ? saved : null;
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
-		{
-			return null;
-		}
-	}
-
-	public bool Save(StatusSaved saved)
-	{
-		var temp = path + ".tmp";
-		try
-		{
-			Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-			File.WriteAllText(temp, JsonSerializer.Serialize(saved));
-			File.Move(temp, path, true);
-			return true;
-		}
-		catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-		{
-			return false;
-		}
-	}
+	public const int CurrentFormat = 1;
 }
 
 /// <summary>What a friend's row says: where they are, and whether they ever shared it in this run.</summary>
@@ -80,13 +49,13 @@ public sealed record FriendPresenceNow(Presence Presence, bool Known);
 /// <item><b>Sharing is per friend and off</b> (<see cref="ShareLevel"/>). Taking a choice back, removing a friend, turning status or the inbox off:
 /// each deletes what the relay held of it (design rule 9).</item>
 /// <item><b>Friends' status is read</b> as soon as the inbox is on: each mutual friend's key is let in to leave a sealed status in this PC's box.
-/// The relay takes 16 such keys a box, so status works with the first <see cref="MaxFriends"/> friends: those shared with, then by name.</item>
+/// The relay takes 16 such keys a box, so status works with the first <see cref="MaxFriends"/> friends: those shared with, those with a list, then by name.</item>
 /// <item><b>What this PC says:</b> Online while Nixie is in front or something plays, Away once it has been behind for <see cref="AwayAfter"/>, and
 /// the title that plays for a friend at <see cref="ShareLevel.Watching"/>. Never a position: it would be a write a second.</item>
 /// </list>
 /// Events come on any thread, and none of the calls throws.
 /// </summary>
-public sealed class FriendPresence : IAsyncDisposable
+public sealed partial class FriendPresence : IAsyncDisposable
 {
 	/// <summary>The relay's limit of keys let into one box (tools/friend-inbox, MAX_GRANTS).</summary>
 	public const int MaxFriends = 16;
@@ -110,6 +79,11 @@ public sealed class FriendPresence : IAsyncDisposable
 
 	private Dictionary<string, int>? _shares; // under _lock; read again when this window takes the inbox, and before a window without it changes a choice
 	private StatusSaved? _loaded;
+	private bool _unread; // under _lock: the file is there and couldn't be read (in use, or a newer Nixie's): nothing is written until it can be
+	private bool _newer; // under _lock: it is a newer Nixie's, so trying again doesn't help
+	private long _triedAt; // under _lock: when it was last tried
+	private int _tries; // how often in a row, for the wait before the next
+	private int _trying; // 1: the next try is under way
 	private string _kept = "";
 	private long _keptStamp;
 	private FriendRequests? _book;
@@ -157,6 +131,9 @@ public sealed class FriendPresence : IAsyncDisposable
 
 	/// <summary>Tests: <see cref="FriendSync.RefusedSooner"/>, sooner still.</summary>
 	internal TimeSpan[]? RetrySooner { get; init; }
+
+	/// <summary>The wait before the file is tried again while another program has it; twice as long each time, a minute at most.</summary>
+	internal TimeSpan FileRetry { get; init; } = TimeSpan.FromSeconds(2);
 
 	internal TimeSpan GoodbyeWithin { get; init; } = TimeSpan.FromSeconds(2);
 
@@ -221,7 +198,7 @@ public sealed class FriendPresence : IAsyncDisposable
 	{
 		lock (_lock)
 		{
-			return Level(Shares().GetValueOrDefault(friendId));
+			return Level(Known().GetValueOrDefault(friendId));
 		}
 	}
 
@@ -232,10 +209,27 @@ public sealed class FriendPresence : IAsyncDisposable
 		{
 			lock (_lock)
 			{
-				return Shares().Values.Any(v => Level(v) != ShareLevel.Nothing);
+				return Known().Values.Any(v => Level(v) != ShareLevel.Nothing);
 			}
 		}
 	}
+
+	/// <summary>Why nobody sees anything and no list shows, said on the Friends page; empty when the file was read, or there is none.</summary>
+	public string FileProblem
+	{
+		get
+		{
+			lock (_lock)
+			{
+				_ = Known();
+				return !_unread ? "" : _newer ? NewerFileText : BusyFileText;
+			}
+		}
+	}
+
+	public const string NewerFileText = "What you share with friends and your lists were saved by a newer Nixie, and this one can't read them. Nobody sees your status until you update Nixie.";
+
+	public const string BusyFileText = "Nixie can't read what you share with friends and your lists right now: another program has the file. Nobody sees your status until it can.";
 
 	/// <summary>Why <see cref="ShareAsync"/> said no.</summary>
 	public const string TooManyText = "Status can be shared with 16 friends at most. Choose Nothing for someone else first.";
@@ -277,6 +271,14 @@ public sealed class FriendPresence : IAsyncDisposable
 					return null;
 				}
 
+				if (_unread)
+				{
+					// the file may say more than this: once it is read, this friend gets no more than was chosen now
+					_unsaved[friend.Id] = (int)level;
+					shares.Remove(friend.Id);
+					return level == ShareLevel.Nothing ? NotKeptText : FriendRequests.NotSavedText;
+				}
+
 				if ((int)level < (int)Level(before))
 				{
 					// less than before counts at once, kept or not; each step tries the file again. Until one is written, the choice also
@@ -314,7 +316,13 @@ public sealed class FriendPresence : IAsyncDisposable
 		lock (_lock)
 		{
 			ReadAgainUnlessHeld();
-			if (Shares().Remove(friendId))
+			var had = Shares().Remove(friendId);
+			_sync?.ForgetOurs(friendId);
+			if (_unread)
+			{
+				_unsaved[friendId] = (int)ShareLevel.Nothing;
+			}
+			else if (had || _sync is not null)
 			{
 				Keep(force: true);
 			}
@@ -694,7 +702,13 @@ public sealed class FriendPresence : IAsyncDisposable
 	{
 		if (_shares is null)
 		{
-			_loaded = _store.Load();
+			var read = _store.Read();
+			(_loaded, _unread, _newer, _triedAt) = (read.Saved, read.Busy || read.Newer, read.Newer, Environment.TickCount64);
+			if (read.SetAside)
+			{
+				_log?.LogWarning("[status] the file was damaged and was moved aside; {What}", read.Saved is null ? "it starts empty" : "the rest of it, or its copy, is used");
+			}
+
 			_shares = new(_loaded?.Shares ?? new Dictionary<string, int>());
 			foreach (var (id, less) in _unsaved)
 			{
@@ -721,6 +735,36 @@ public sealed class FriendPresence : IAsyncDisposable
 	/// can have written a choice since this one read it. What this window last wrote counts as unknown too, so its next save is a real one.
 	/// </summary>
 	private void ReadAgain() => (_shares, _loaded, _kept, _keptStamp) = (null, null, "", 0);
+
+	/// <summary>Under <see cref="_lock"/>, for a page: who gets what, the file tried again when it couldn't be read a second ago.</summary>
+	private Dictionary<string, int> Known()
+	{
+		if (_unread && !_newer && _book is null && Environment.TickCount64 - _triedAt > 1000)
+		{
+			ReadAgain();
+		}
+
+		return Shares();
+	}
+
+	/// <summary>The file couldn't be read: friend status and the lists wait for it, and it is tried again by itself.</summary>
+	private void TryTheFileAgain()
+	{
+		if (Interlocked.Exchange(ref _trying, 1) == 0)
+		{
+			_ = LaterAsync();
+		}
+
+		async Task LaterAsync()
+		{
+			var wait = FileRetry * Math.Pow(2, Math.Min(_tries++, 5));
+			await Task.Delay(wait < LongestFileRetry ? wait : LongestFileRetry).ConfigureAwait(false);
+			Volatile.Write(ref _trying, 0);
+			await ApplyAsync().ConfigureAwait(false);
+		}
+	}
+
+	private static readonly TimeSpan LongestFileRetry = TimeSpan.FromMinutes(1);
 
 	/// <summary>Under <see cref="_lock"/>. A window without the inbox changes a choice on top of what the file says now, never on top of what it read earlier.</summary>
 	private void ReadAgainUnlessHeld()
@@ -750,9 +794,10 @@ public sealed class FriendPresence : IAsyncDisposable
 			shares = new(Shares());
 		}
 
+		var lists = _sync?.OursFriends;
 		return [.. book.CanSuggestTo()
 			.Select(f => (Friend: f, Level: Level(shares.GetValueOrDefault(f.Id))))
-			.OrderByDescending(f => f.Level != ShareLevel.Nothing).ThenBy(f => f.Friend.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Friend.Id, StringComparer.Ordinal)
+			.OrderByDescending(f => f.Level != ShareLevel.Nothing).ThenByDescending(f => lists?.Contains(f.Friend.Id) == true).ThenBy(f => f.Friend.Name, StringComparer.OrdinalIgnoreCase).ThenBy(f => f.Friend.Id, StringComparer.Ordinal)
 			.Take(MaxFriends)
 			.Select(f => new SyncContact(f.Friend, false, f.Level switch
 			{
@@ -782,8 +827,25 @@ public sealed class FriendPresence : IAsyncDisposable
 			if (!ReferenceEquals(book, _book))
 			{
 				await StopLoopAsync(goodbye: _closed).ConfigureAwait(false);
-				(_book, _sync) = (book, book is not null && _inbox.Relay is { } relay ? await Task.Run(() => Build(book, relay)).ConfigureAwait(false) : null);
-				swapped = true;
+				var had = _sync is not null;
+				var built = book is not null && _inbox.Relay is { } relay ? await Task.Run(() => Build(book, relay)).ConfigureAwait(false) : null;
+				bool unread, newer;
+				lock (_lock)
+				{
+					(unread, newer) = (book is not null && _unread, _newer);
+				}
+
+				// with the file unread there is no engine: one without its lists would write a file without them
+				(_book, _sync) = (unread ? null : book, built);
+				swapped = had || !unread || _tries == 0;
+				if (!unread)
+				{
+					_tries = 0;
+				}
+				else if (!newer)
+				{
+					TryTheFileAgain();
+				}
 			}
 
 			if (_sync is not { } sync)
@@ -834,15 +896,22 @@ public sealed class FriendPresence : IAsyncDisposable
 		}
 	}
 
-	private FriendSync Build(FriendRequests book, InboxClient relay)
+	/// <summary>The engine for this key; null while the file couldn't be read.</summary>
+	private FriendSync? Build(FriendRequests book, InboxClient relay)
 	{
 		StatusSaved? saved;
+		HashSet<string> friends;
 		lock (_lock)
 		{
 			ReadAgain(); // this window has the inbox from here on: what the window before it chose is in the file, not in what this one read at its start
 			var shares = Shares();
+			if (_unread)
+			{
+				return null;
+			}
+
 			saved = _loaded is { } loaded && loaded.Box == book.Me.Me.BoxHash ? loaded : null;
-			var friends = book.Friends().Select(f => f.Id).ToHashSet();
+			friends = book.Friends().Select(f => f.Id).ToHashSet();
 			// another key's choices, or those of people removed since (an Undo that was never taken): nobody gets them
 			foreach (var id in shares.Keys.Where(id => saved is null || !friends.Contains(id)).ToList())
 			{
@@ -853,7 +922,9 @@ public sealed class FriendPresence : IAsyncDisposable
 		// a slot may have been renewed after the file was written: it is taken back as if it had been
 		var sent = (saved?.Sent ?? []).Select(s => s with { Until = s.Until + LongestKeep }).ToList();
 		var sync = new FriendSync(new FriendSyncClient(relay, book.Me), book.Me, Contacts, () => _mayContact, _inbox.Now,
-			saved is null ? null : new FriendSyncSave(saved.Stamp, WatchHistory.Empty, [], saved.Granted, sent, new Dictionary<string, long>()))
+			saved is null ? null : new FriendSyncSave(saved.Stamp, WatchHistory.Empty, ListsOf(saved, friends), saved.Granted, sent, new Dictionary<string, long>(),
+				[.. (saved.Left ?? []).Where(l => friends.Contains(l.Friend))],
+				[.. (saved.Asked ?? []).Select(a => (From: book.Friends().FirstOrDefault(f => f.Id == a.Friend), a.Id, a.Copy)).Where(a => a.From is not null).Select(a => (a.From!, a.Id, a.Copy))]))
 		{
 			Sooner = RetrySooner ?? FriendSync.RefusedSooner,
 		};
@@ -1118,24 +1189,33 @@ public sealed class FriendPresence : IAsyncDisposable
 
 	/// <summary>
 	/// Writes the file when who gets what, who is let in or which slots are out changed; with <paramref name="force"/>, when anything did. A renewed
-	/// slot alone is not worth a write every two minutes. Under <see cref="_lock"/>. False when it couldn't be written.
+	/// slot alone is not worth a write every two minutes. Under <see cref="_lock"/>. False when it couldn't be written, or the one there couldn't be read.
 	/// </summary>
 	private bool Keep(bool force)
 	{
 		var shares = Shares();
+		if (_unread)
+		{
+			return false; // what is in it isn't known here, so nothing takes its place
+		}
+
 		var save = _sync?.Save();
 		var box = _book?.Me.Me.BoxHash ?? _loaded?.Box ?? "";
 		var now = save is null
-			? new StatusSaved(box, new Dictionary<string, int>(shares), _loaded?.Stamp ?? 0, _loaded?.Granted ?? [], _loaded?.Sent ?? [])
-			: new StatusSaved(box, new Dictionary<string, int>(shares), save.Stamp, save.Granted, save.Sent);
+			? new StatusSaved(box, new Dictionary<string, int>(shares), _loaded?.Stamp ?? 0, _loaded?.Granted ?? [], _loaded?.Sent ?? [], _loaded?.Lists, _loaded?.Left, _loaded?.Asked)
+			: new StatusSaved(box, new Dictionary<string, int>(shares), save.Stamp, save.Granted, save.Sent, save.Lists.Count > 0 ? save.Lists : null, save.Left is { Count: > 0 } left ? left : null,
+				save.Asked is { Count: > 0 } asked ? [.. asked.Select(a => new ListAsk(a.From.Id, a.Id, a.Copy))] : null);
 		var shape = JsonSerializer.Serialize(new
 		{
 			now.Box,
 			Shares = now.Shares.OrderBy(s => s.Key, StringComparer.Ordinal),
 			Granted = now.Granted.Order(StringComparer.Ordinal),
 			Sent = now.Sent.Select(s => s.Box + s.Tag).Order(StringComparer.Ordinal),
+			now.Lists,
+			now.Left,
+			now.Asked,
 		});
-		if ((shape == _kept && (!force || now.Stamp == _keptStamp)) || (_loaded is null && now.Shares.Count == 0 && now.Granted.Count == 0 && now.Sent.Count == 0))
+		if ((shape == _kept && (!force || now.Stamp == _keptStamp)) || (_loaded is null && now.Shares.Count == 0 && now.Granted.Count == 0 && now.Sent.Count == 0 && now.Lists is null && now.Left is null && now.Asked is null))
 		{
 			return true; // nothing new, or nothing at all: no file is made for someone who never used it
 		}

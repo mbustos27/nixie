@@ -1,4 +1,4 @@
-# Nixie 1.20 (hole punching): Settings > Other devices > Direct link (advanced), and the invite screen's direct invite, as drawn in the current
+# Nixie 1.20 (hole punching): Settings > Other devices > Friends, advanced > Direct link, and the invite screen's direct invite, as drawn in the current
 # NIXIE_LAYOUT theme. Nothing leaves this PC to a real STUN server: the list is set to 192.0.2.1 (TEST-NET-1, nobody answers), so the test says
 # "blocked" and a direct invite is made for the same network only.
 # Covers: the card is there with the switch OFF and its plain line (a STUN server sees this PC's IP); "Test my connection" is disabled while it is off;
@@ -25,7 +25,7 @@ function C120-Expand {
     $root = [OffscreenUi]::Root($script:hwnd, $script:ui.Id)
     $cond = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsExpandCollapsePatternAvailableProperty, $true)
     foreach ($x in $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)) {
-        if ($x.Current.Name -like 'Direct link*') {
+        if ($x.Current.Name -like 'Friends, advanced*') { # the direct link's cards are in it
             C120-Into $x
             $p = C120-Pattern $x ([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
             if ($p -and $p.Current.ExpandCollapseState -ne 'Expanded') { try { $p.Expand() } catch { } }
@@ -34,7 +34,7 @@ function C120-Expand {
     }
     Start-Sleep -Milliseconds 700
 }
-function C120-OpenSettings { Open-Nav 'Settings'; $script:page = 'nav:Settings'; Start-Sleep -Milliseconds 1500 }
+function C120-OpenSettings { Open-Nav 'Settings'; $script:page = 'nav:Settings'; Start-Sleep -Milliseconds 1500; C120-Expand }
 function C120-OpenScreen {
     Open-Nav 'Friends'
     [void](Wait-Ui -Name 'Friends' -Type 'Text' -Seconds 15)
@@ -129,7 +129,7 @@ if ($c120Direct) {
 }
 Key 0x1B
 Start-Sleep -Milliseconds 800
-Check "direct link ($c120Tag): Esc closes the screen and Friends is still there" (-not (Find-Ui -Name 'Make an invite' -OffscreenToo) -and [bool](Find-Ui -Name 'Your friend code' -OffscreenToo)) ''
+Check "direct link ($c120Tag): Esc closes the screen and Friends is still there" (-not (Find-Ui -Name 'Make an invite' -OffscreenToo) -and [bool](Find-Ui -Name 'Add a friend' -Type 'Button' -OffscreenToo)) "screen gone: $(-not (Find-Ui -Name 'Make an invite' -OffscreenToo)); Add a friend there: $([bool](Find-Ui -Name 'Add a friend' -Type 'Button' -OffscreenToo))"
 
 # leave the switch as a new install has it
 C120-OpenSettings

@@ -116,7 +116,7 @@
             </Grid>
         </StackPanel>
 
-        <!--  the friend inbox is off: what turning it on does, and the switch  -->
+        <!--  Friends is off: what turning it on does, and the switch (the same one as on the Friends page)  -->
         <StackPanel
             x:Name="InboxOffPanel"
             Spacing="8"
@@ -130,11 +130,21 @@
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                 Text="{x:Bind ViewModel.WhatInboxDoes}"
                 TextWrapping="WrapWholeWords" />
+            <!--  the rest of what the server sees, as under the Friends page's Details  -->
+            <Expander
+                x:Name="FriendsDetails"
+                HorizontalAlignment="Stretch"
+                HorizontalContentAlignment="Stretch"
+                AutomationProperties.Name="Details of what the server can see"
+                Header="Details">
+                <TextBlock x:Name="FriendsDetailsText" Text="{x:Bind ViewModel.FriendsDetails}" TextWrapping="WrapWholeWords" />
+            </Expander>
             <Button
                 x:Name="TurnOnInboxButton"
                 MinHeight="40"
+                AutomationProperties.HelpText="{x:Bind ViewModel.WhatInboxDoes}"
                 Command="{x:Bind ViewModel.TurnOnInboxCommand}"
-                Content="Turn on the friend inbox" />
+                Content="Turn on Friends" />
         </StackPanel>
 
         <TextBlock
@@ -313,7 +323,7 @@
             x:Name="SendToFriendPanel"
             Spacing="8"
             Visibility="{x:Bind c:Converters.BooleanToVisibility(ViewModel.CanSendToFriend), Mode=OneWay}">
-            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Or send it through the friend inbox" />
+            <TextBlock Style="{ThemeResource BodyStrongTextBlockStyle}" Text="Or send it to a friend in Nixie" />
             <Grid ColumnSpacing="8">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

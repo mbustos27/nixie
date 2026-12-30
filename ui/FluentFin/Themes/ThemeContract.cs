@@ -52,6 +52,17 @@ public static class ThemeContract
 		("PartyBarStyle", "Style"),
 		// Nixie 1.3.1: the theatre window's frame (a ControlTemplate for Controls.TrailerFrame); without it, the shared glass frame
 		(TrailerFrameKey, "ControlTemplate"),
+		// Friends: its parts and lines (Styles\Friends.xaml has the shared look), and whether the page's top runs under the bar
+		("FriendsPageTitleStyle", "Style"),
+		("FriendsStageStyle", "Style"),
+		("FriendsHeroStyle", "Style"),
+		("FriendsBoardStyle", "Style"),
+		("FriendsNameStyle", "Style"),
+		("FriendsTitleStyle", "Style"),
+		("FriendsKickerStyle", "Style"),
+		("FriendsLineStyle", "Style"),
+		("FriendsChoiceStyle", "Style"),
+		("FriendsStageUnderBar", "Boolean"),
 	];
 
 	/// <summary>The optional ControlTemplate the theatre window's frame takes (<see cref="Controls.TrailerFrame"/>).</summary>

@@ -13,7 +13,7 @@ namespace FluentFin.Plugins.Social;
 
 /// <summary>
 /// Nixie 1.19 (social): the Friends page, in the same place the Journal is. Friends, suggestions and the person's key are one
-/// file on this PC (<c>social.json</c>); nothing about them goes to a server.
+/// file on this PC (<c>social.json</c>); what goes to Nixie's small server while Friends is on is in docs/FRIEND-INBOX.md.
 /// </summary>
 public sealed class SocialPlugin : IPlugin
 {
@@ -22,6 +22,10 @@ public sealed class SocialPlugin : IPlugin
 	public void ConfigureServices(IServiceCollection services)
 	{
 		services.AddSingleton(sp => SocialStore.ForApp(sp.GetRequiredService<KnownFolders>().ApplicationData));
+		services.AddSingleton<FriendsSwitch>(); // the page's switch and Settings' are one
+		services.AddSingleton(sp => new FriendsAsked(Path.Combine(sp.GetRequiredService<KnownFolders>().ApplicationData, FriendsAsked.FileName)));
+		services.AddSingleton(sp => new FriendTitles(sp.GetRequiredService<FluentFin.Core.SmartCollections.LibraryIndex>().SavedAsync));
+		services.AddSingleton<FriendsWaiting>();
 		services.AddTransient<FriendsViewModel>();
 	}
 
@@ -39,6 +43,7 @@ public sealed class SocialPlugin : IPlugin
 			Key = typeof(FriendsViewModel).FullName!,
 			Name = "Friends",
 			Glyph = "\uE716",
+			InBar = true, // beside Home and the libraries, with how many things wait there
 		});
 	}
 }

@@ -76,7 +76,9 @@ public sealed class PrivacyPolicyTests
 		// friend status: off by default, per friend, what the server sees, the age limit, and that an invite is another matter
 		Assert.Contains("### Friend status", policy, StringComparison.Ordinal);
 		Assert.Contains("Friend status is off until you turn it on", policy, StringComparison.Ordinal);
-		Assert.Contains("**Nothing** (the default), **Online status**, or\n  **What I'm watching**", policy, StringComparison.Ordinal);
+		Assert.Contains("**A friend sees your status only if you choose it** on their card: **Nothing**, **Online status**, or **What I'm watching**.", policy, StringComparison.Ordinal);
+		Assert.Contains("until you answer that friend sees nothing", policy, StringComparison.Ordinal);
+		Assert.Contains("An update never turns\nit on", policy, StringComparison.Ordinal);
 		Assert.Contains("A profile with an age limit never sends a title", policy, StringComparison.Ordinal);
 		Assert.Contains("it sends no title until it can", policy, StringComparison.Ordinal);
 		Assert.Contains("a Watch together invite is something you send yourself, and it does carry the title's public ids", policy, StringComparison.Ordinal);

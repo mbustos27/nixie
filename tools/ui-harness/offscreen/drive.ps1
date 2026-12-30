@@ -429,8 +429,18 @@ function Open-NavMenuItem([string]$Name) {
     $mi
 }
 function Open-Nav([string]$Name) {
+    # Friends is a tab of its own, last, named with how many things wait there ("Friends (2)"); the sections menu in a narrow window has the same name
+    if ($Name -eq 'Friends') {
+        $f = Wait-Until {
+            if (Find-Ui -Id 'TopTabsMenu') { [void](Invoke-Element (Find-Ui -Id 'TopTabsMenu')); Start-Sleep -Milliseconds 400; return (Find-Ui -Name 'Friends' -Type 'MenuItem' -Contains) }
+            Find-Ui -Name 'Friends' -Type 'TabItem' -Contains
+        } -Seconds 15 -PollMs 300
+        if (-not $f) { throw 'no Friends tab' }
+        Say "nav 'Friends' ($($f.Current.Name): $(Invoke-Element $f))"
+        return
+    }
     # 1.6 topbar: the plugins' sections (Journal, Playback reports) are in the Account menu with Settings (the review's T4)
-    if ($Name -in @('Settings', 'Journal', 'Friends', 'Calendar', 'Playback reports')) {
+    if ($Name -in @('Settings', 'Journal', 'Calendar', 'Playback reports')) {
         $acct = Wait-Until { Find-Ui -Name 'Account, ' -Type 'Button' -Contains } -Seconds 15 -PollMs 150
         if (-not $acct) { throw "no Account button ($Name is in the Account menu)" }
         [void](Invoke-Element $acct)

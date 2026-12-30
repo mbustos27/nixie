@@ -155,13 +155,15 @@ function Wp-PlayMovie {
 }
 function Wp-Name([string]$Name) {
     Open-Nav 'Friends'
-    $more = Wp-Button 'More options' 15
-    if (-not $more) { throw 'no More options on the Friends page' }
-    try { $more.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { [void](Invoke-Element $more) }
+    # the name is in the Add a friend panel, over the link that carries it
+    if (-not (Wp-Press 'Add a friend' 15)) { throw 'no Add a friend on the Friends page' }
     $box = Wait-Ui -Name 'Your name for friends' -Type 'Edit' -OffscreenToo -Seconds 8
+    if (-not $box) { throw 'no name box in the Add a friend panel' }
     Set-ElementValue $box $Name
     Start-Sleep -Milliseconds 300
     [void](Wp-Press 'Save your name')
+    Start-Sleep -Milliseconds 500
+    [void](Wp-Press 'Close Add a friend' 5)
     Start-Sleep -Milliseconds 500
 }
 
@@ -195,7 +197,7 @@ foreach ($wpWho in 'A', 'B') {
     Wp-Use $wpWho
     Open-Nav 'Friends'
     [void](Wp-Press 'Watch together (Beta)' 15)
-    [void](Wp-Press 'Turn on the friend inbox' 10)
+    [void](Wp-Press 'Turn on Friends' 10)
     [void](Wp-Has 'Nobody to invite yet.' 20)
     Key 0x1B; Start-Sleep -Milliseconds 800
     Wp-Name $(if ($wpWho -eq 'A') { 'Alex' } else { 'Sam' })
@@ -471,7 +473,7 @@ if ($wpPart -eq 'cases') {
     Wp-Use 'A'; [void](Wp-LeavePlayer); Wp-Use 'B'; [void](Wp-LeavePlayer)
 
     # ---- the watch screen is open as the leader's film comes: the player is not under it
-    Wp-Use 'B'; Open-Nav 'Friends'; [void](Wp-Press 'Watch together (Beta)' 15); Start-Sleep -Milliseconds 800
+    Wp-Use 'B'; Open-Nav 'Friends'; [void](Wp-Press 'Watch party' 15); Start-Sleep -Milliseconds 800
     $wpOpen = @([OffscreenUi]::All($script:hwnd, $script:ui.Id) | Where-Object { try { $_.Current.Name -eq 'Leave the watch party' -and -not $_.Current.AutomationId.StartsWith('PartyBar') } catch { $false } }).Count
     Wp-Use 'A'; Wp-PlayMovie
     Wp-Use 'B' -Behind

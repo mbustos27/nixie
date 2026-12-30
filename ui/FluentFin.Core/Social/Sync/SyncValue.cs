@@ -26,6 +26,13 @@ public sealed record SyncValue(
 
 	public static SyncValue Of<T>(ValueKind kind, string id, long at, T data) => new(kind, id, at, JsonSerializer.SerializeToElement(data, Options));
 
+	/// <summary><paramref name="data"/> goes into one value: what <see cref="Seal"/> adds to it is the same for every value.</summary>
+	internal static bool Fits<T>(T data)
+	{
+		var plain = JsonSerializer.SerializeToUtf8Bytes(new SyncValue(ValueKind.List, new string('0', 32), long.MaxValue, JsonSerializer.SerializeToElement(data, Options)), Options);
+		return plain.Length < MaxText / 2 || SealedEnvelope.LengthOf(Envelope, plain) <= MaxText; // half of it can't be too long: most are, and none is packed twice
+	}
+
 	/// <summary>The sealed text for <paramref name="to"/>; null when it is over the relay's size.</summary>
 	public string? Seal(InboxIdentity from, InboxAddress to) =>
 		SealedEnvelope.Seal(Envelope, State, JsonSerializer.SerializeToUtf8Bytes(this, Options), from, to) is { Length: <= MaxText } text ? text : null;

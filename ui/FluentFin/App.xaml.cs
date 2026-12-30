@@ -178,6 +178,20 @@ public partial class App : Application
 		inbox.Names = GetService<Core.Social.SuggestionNames>();
 		inbox.CanSay = () => Services.FriendLinks.CanTell; // a request isn't said over a film or on the sign-in screen: it waits (1.21.1)
 		Core.Social.Inbox.AddFriendViewModel.ShowScreen = commands.AddFriendAsync;
+		Core.Social.SuggestTitleViewModel.ShowScreen = commands.SuggestTitleAsync;
+		FluentFin.Plugins.Social.Views.FriendPictures.Draw = Converters.BaseItemDtoConverters.GetImage;
+		FluentFin.Plugins.Social.Views.FriendsPage.Dress = Services.FriendsPageDress.Apply;
+		var waiting = GetService<Core.Social.FriendsWaiting>();
+		void ShowWaiting() => MainWindow.DispatcherQueue.TryEnqueue(() =>
+		{
+			if (!IsClosing)
+			{
+				GetService<Core.ViewModels.TopNavigation>().SetCount(typeof(Core.Social.FriendsViewModel).FullName!, waiting.Count);
+			}
+		});
+		waiting.Changed += ShowWaiting;
+		ShowWaiting();
+		waiting.Refresh();
 		// Nixie 1.23 (friend status): follows the inbox from here on: nothing while it is off, stopped with it for sleep, offline and close
 		var status = GetService<Core.Social.Sync.FriendPresence>();
 		Core.Social.Sync.FriendPresence.App = status;

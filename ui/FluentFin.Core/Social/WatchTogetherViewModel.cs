@@ -30,8 +30,10 @@ public sealed partial class WatchTogetherViewModel : ObservableObject, IDisposab
 	private string? _filledAnswer; // the answer the inbox put in the box: a newer one takes its place, one the user pasted stays
 
 	/// <param name="flow">1.23: the one-click invites (the app's). Without it the screen is 1.22's: codes, and what the inbox brings is filled in.</param>
-	public WatchTogetherViewModel(WatchTogetherSession session, SocialStore store, FriendInbox? inbox = null, WatchFlow? flow = null)
+	/// <param name="both">The app's one switch for Friends. Without it (a test with no friend status) the switch has the inbox alone.</param>
+	public WatchTogetherViewModel(WatchTogetherSession session, SocialStore store, FriendInbox? inbox = null, WatchFlow? flow = null, FriendsSwitch? both = null)
 	{
+		_both = both ?? (inbox is null ? null : new FriendsSwitch(inbox));
 		_session = session;
 		_store = store;
 		_inbox = inbox;

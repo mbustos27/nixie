@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.25.0 - 2026-12-30
+
+Friends, redone as one page, with a list you and a friend share.
+
+- **Friends**
+  - Friends has its own place in the top bar, with a count of what is waiting.
+  - The page is new in all four themes: your friend large, with the poster and backdrop of what they watch.
+  - One switch turns on Friends. What the server sees is said beside it. When something you shared before is shared again,
+    Nixie says so.
+  - A new friend's card asks once what they see. Nothing is shared until you choose.
+  - Suggestions show the poster and the note, and say when a title isn't in this library.
+  - During a watch party, "Watch party" on the Friends page opens it.
+- **Our list**
+  - Titles you and a friend both want to see. Your friend is asked once, and either of you can add and remove.
+  - "Add to our list" is in a title's menu and on a suggestion.
+- **Kept safe**
+  - What you share and your lists are kept when their file is damaged or in use by another program.
+  - A friend's question about a list waits for your answer, also after turning Friends off and on.
+- **Fixed**
+  - After Dismiss, Enter no longer opens the next suggestion.
+- **Good to know**
+  - Our list needs 1.25.0 on both PCs.
+  - Going back to an older Nixie loses the lists on that PC.
+
+Not checked: two homes through the real friend server, a copy of an older Nixie on the other side, a real gamepad, 150%
+scaling, the light theme, a screen reader. The TV app does not have the new Friends page.
+
 ## 1.24.1 - 2026-12-30
 
 Fixes from a review of Home and of the film, show, season and episode pages.

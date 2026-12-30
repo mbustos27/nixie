@@ -753,6 +753,29 @@ public sealed class TopNavigationTests
 		Assert.Single(top.Sections);
 	}
 
+	/// <summary>Friends has a tab of its own, last, that says how many things wait there and stays lit while the number changes.</summary>
+	[Fact]
+	public void Friends_IsATab_WithWhatWaitsThere_NotInTheAccountMenu()
+	{
+		var friends = new CustomNavigationViewItem { Key = "Friends page", Name = "Friends", Glyph = "", InBar = true };
+		var top = Create();
+		top.AddNavigationItem(Diary);
+		top.AddNavigationItem(friends);
+		top.SetLibraries([Library("Movies", BaseItemDto_CollectionType.Movies)]);
+		Assert.Equal("Friends", top.Tabs[^1].Title);
+		Assert.Equal(["Diary"], top.Sections.Select(t => t.Title));
+		Assert.Contains(TopMenus.Sections(top.AllTabs), t => t?.Title == "Friends"); // a narrow window's menu has it too
+
+		top.SetCount(friends.Key, 2);
+		Assert.Equal("Friends (2)", top.Tabs[^1].Title);
+		top.OnPageShown(friends.Key, null);
+		Assert.Equal(("Friends (2)", false), (top.SelectedTab?.Title, top.IsAccountLit)); // one destination is lit
+		top.SetCount(friends.Key, 0);
+		Assert.Equal("Friends", top.SelectedTab?.Title);
+		top.SetCount("another page", 5);
+		Assert.Equal(["Diary"], top.Sections.Select(t => t.Title));
+	}
+
 	[Fact]
 	public void TheLitDestination_FollowsThePage_AndSurvivesTheLibrariesArriving()
 	{

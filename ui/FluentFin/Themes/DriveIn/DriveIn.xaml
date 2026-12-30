@@ -11,6 +11,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:dc="using:FluentFin.Themes.DriveIn.Controls"
+    xmlns:fv="using:FluentFin.Plugins.Social.Views"
     xmlns:lc="using:FluentFin.Controls">
 
     <ResourceDictionary.ThemeDictionaries>
@@ -935,5 +936,167 @@
         <Setter Property="Foreground" Value="{ThemeResource DriveInKickerBrush}" />
     </Style>
     <!--  /1.6 colpage  -->
+
+    <!--
+        The Friends page (Styles/Friends.xaml has the shared look): the strip of the lot's sky behind its top, its name on a marquee, a friend on
+        the outdoor screen (what they watch projected on it; a dark letter board while nothing plays), what they sent on the bulb-framed board.
+        All of it lit objects, dark in both themes.
+    -->
+    <x:Boolean x:Key="FriendsStageUnderBar">True</x:Boolean>
+    <Style x:Key="FriendsStageStyle" TargetType="fv:FriendFrame">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <dc:SkyStrip Height="440" VerticalAlignment="Top" />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FriendsPageTitleStyle" TargetType="fv:FriendFrame">
+        <Setter Property="RequestedTheme" Value="Dark" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <Grid>
+                        <Border
+                            Background="{ThemeResource DriveInBoardBrush}"
+                            BorderBrush="{ThemeResource DriveInBoardRimBrush}"
+                            BorderThickness="2"
+                            CornerRadius="8">
+                            <Border
+                                Margin="3"
+                                BorderBrush="{ThemeResource DriveInBoardHairlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                                <dc:BoardLines Pitch="7" />
+                            </Border>
+                        </Border>
+                        <dc:BulbFrame
+                            Inset="12"
+                            Offset="8"
+                            Pitch="16"
+                            Radius="1.8"
+                            SideOpacity="0.6"
+                            Sides="True" />
+                        <ContentPresenter Margin="36,14,32,14" Content="{TemplateBinding Content}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FriendsHeroStyle" TargetType="fv:FriendFrame">
+        <Setter Property="RequestedTheme" Value="Dark" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <Grid>
+                        <!--  the projector's warm spill on the sky around the screen  -->
+                        <Border
+                            Margin="-48"
+                            Background="{ThemeResource DriveInScreenSpillBrush}"
+                            IsHitTestVisible="False"
+                            Visibility="{TemplateBinding ArtVisibility}" />
+                        <Border
+                            Padding="7"
+                            Background="{ThemeResource DriveInScreenFrameBrush}"
+                            BorderBrush="{ThemeResource DriveInScreenFrameEdgeBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8">
+                            <Grid Background="{ThemeResource DriveInBoardBrush}" CornerRadius="4">
+                                <dc:BoardLines Pitch="8" Visibility="{TemplateBinding NoArtVisibility}" />
+                                <Grid AutomationProperties.AccessibilityView="Raw" Visibility="{TemplateBinding ArtVisibility}">
+                                    <Border>
+                                        <Border.Background>
+                                            <ImageBrush ImageSource="{Binding Art, RelativeSource={RelativeSource TemplatedParent}}" Stretch="UniformToFill" />
+                                        </Border.Background>
+                                    </Border>
+                                    <Border Background="{ThemeResource ItemHeroSideScrimBrush}" />
+                                    <Border Background="{ThemeResource GlassImageScrimBrush}" />
+                                </Grid>
+                                <ContentPresenter Margin="{TemplateBinding Inside}" Content="{TemplateBinding Content}" />
+                                <Border
+                                    BorderBrush="{ThemeResource DriveInScreenEdgeBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4"
+                                    IsHitTestVisible="False" />
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FriendsBoardStyle" TargetType="fv:FriendFrame">
+        <Setter Property="RequestedTheme" Value="Dark" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <Grid>
+                        <Border
+                            Background="{ThemeResource DriveInBoardBrush}"
+                            BorderBrush="{ThemeResource DriveInBoardRimBrush}"
+                            BorderThickness="2"
+                            CornerRadius="8">
+                            <Border
+                                Margin="3"
+                                BorderBrush="{ThemeResource DriveInBoardHairlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="6">
+                                <dc:BoardLines Pitch="8" />
+                            </Border>
+                        </Border>
+                        <dc:BulbFrame
+                            Inset="14"
+                            Offset="12"
+                            Pitch="18"
+                            Radius="2" />
+                        <StackPanel Margin="36,32,36,36" Spacing="16">
+                            <TextBlock
+                                HorizontalAlignment="Center"
+                                fv:FriendText.Text="{TemplateBinding Heading}"
+                                fv:FriendText.Upper="True"
+                                AutomationProperties.HeadingLevel="Level2"
+                                CharacterSpacing="170"
+                                FontFamily="{StaticResource DriveInDisplayFontFamily}"
+                                FontSize="24"
+                                FontStretch="Condensed"
+                                FontWeight="SemiBold"
+                                Foreground="{ThemeResource DriveInBoardTextBrush}"
+                                TextWrapping="Wrap" />
+                            <Rectangle Height="1" Fill="{ThemeResource DriveInBoardRuleBrush}" />
+                            <ContentPresenter Content="{TemplateBinding Content}" />
+                        </StackPanel>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FriendsNameStyle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DriveInDisplayFontFamily}" />
+        <Setter Property="FontStretch" Value="Condensed" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="FontSize" Value="26" />
+        <Setter Property="CharacterSpacing" Value="90" />
+        <Setter Property="Foreground" Value="{ThemeResource DriveInScreenTextBrush}" />
+        <Setter Property="fv:FriendText.Upper" Value="True" />
+    </Style>
+
+    <Style x:Key="FriendsTitleStyle" BasedOn="{StaticResource FriendsNameStyle}" TargetType="TextBlock">
+        <Setter Property="CharacterSpacing" Value="60" />
+        <Setter Property="Foreground" Value="{ThemeResource DriveInBoardTextBrush}" />
+    </Style>
+
+    <Style x:Key="FriendsKickerStyle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="CharacterSpacing" Value="220" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{ThemeResource DriveInKickerBrush}" />
+        <Setter Property="fv:FriendText.Upper" Value="True" />
+    </Style>
 
 </ResourceDictionary>

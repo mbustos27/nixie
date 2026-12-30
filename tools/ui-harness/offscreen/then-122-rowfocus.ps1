@@ -95,7 +95,7 @@ Check "rowfocus122 [$rfTag]: a held Enter on Add a friend opens the panel and pr
 $rfMine = Wait-Until { $b = Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo; if ($b) { $v = $b.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value; if ($v) { $v } } } -Seconds 10 -PollMs 200
 [IO.File]::WriteAllText((Rf-File 'app-link.txt'), "$rfMine")
 $rfF = Focused-Element
-Check "rowfocus122 [$rfTag]: the add panel opens with the keyboard on Copy, beside this PC's link" ($rfMine -and $rfF -and $rfF.name -eq 'Copy your friend link') "the keyboard is on: $(if ($rfF) { $rfF.name } else { 'nothing' })"
+Check "rowfocus122 [$rfTag]: the add panel opens with the keyboard on the name, which the link would give as 'Me', and the held Enter saved none" ($rfMine -and $rfF -and $rfF.name -eq 'Your name for friends' -and -not (Rf-Has 'Name saved' 0.3)) "the keyboard is on: $(if ($rfF) { $rfF.name } else { 'nothing' })"
 Start-Sleep -Milliseconds 500
 Shot 'friends-add-panel'
 Key 0x1B
@@ -103,7 +103,8 @@ $rfGot = Rf-Lands $rfFirst
 Check "rowfocus122 [$rfTag]: Esc closes it and the keyboard is back on Add a friend" ($rfGot -eq $rfFirst -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo)) "the keyboard is on: $rfGot"
 [void](Rf-Read 'asked.txt' 60)
 [void](Rf-Read 'suggested.txt' 60)
-function Rf-Asking { @(Rf-Rows 'Add ' | Where-Object { $_ -ne 'Add a friend' -and $_ -notlike 'Add or read*' }) }
+# (a suggestion's "Add <title> to our list" is not a person asking)
+function Rf-Asking { @(Rf-Rows 'Add ' | Where-Object { $_ -ne 'Add a friend' -and $_ -notlike 'Add or read*' -and $_ -notlike 'Add * to our list' }) }
 $rfAsking = Wait-Until { $r = @(Rf-Asking); if ($r.Count -ge 4) { , $r } } -Seconds 40 -PollMs 300
 Check "rowfocus122 [$rfTag]: four people ask, with the page open" ($rfAsking -and $rfAsking.Count -eq 4) "$($rfAsking -join ' | ')"
 $rfSuggest = Wait-Until { $r = @(Rf-Rows 'Dismiss the suggestion'); if ($r.Count -ge 3) { , $r } } -Seconds 40 -PollMs 300
@@ -150,57 +151,36 @@ if ($rfSuggest.Count -ge 3) {
 # ---- 6b. Nixie 1.23 (friend status): what friends chose to share shows on their cards, and this PC's own choice for a friend arrives at
 # the friend's end of the relay and is taken back there. Before the friends are removed.
 function Rf-Share([string]$Friend, [string]$Choice) {
-    if (-not (Rf-Focus "More for $Friend")) { return $false }
-    Key 0x0D
-    $m = Wait-Ui -Name "Share with $Friend" -Seconds 8
-    if (-not $m) { return $false }
-    Start-Sleep -Milliseconds 400
-    [void][OffscreenUi]::SetFocus($m); Start-Sleep -Milliseconds 300
-    Key 0x0D
-    $c = Wait-Ui -Name $Choice -Seconds 8
+    # the three choices are always on the card, the one that holds marked
+    $c = Wait-Ui -Name "$Friend sees: $Choice" -Type 'Button' -Contains -OffscreenToo -Seconds 8
     if (-not $c) { return $false }
-    Start-Sleep -Milliseconds 500
-    if ($Choice -eq 'Online status') { Shot 'friends-share-menu' }
-    [void][OffscreenUi]::SetFocus($c); Start-Sleep -Milliseconds 300
+    [void][OffscreenUi]::SetFocus($c); Start-Sleep -Milliseconds 400
+    if ($Choice -eq 'Online status') { Shot 'friends-share-choices' }
     Key 0x0D
-    [void](Wait-Until { -not (Find-Ui -Name "Share with $Friend") } -Seconds 8 -PollMs 150)
-    $true
+    [bool](Wait-Ui -Name "$Friend sees: $Choice, chosen" -Contains -OffscreenToo -Seconds 8)
 }
-# Friend status is off until the person turns it on (More options): until then the page says so, no card says where a friend is though
-# Robin's Nixie shares it, and no friend has a Share with menu
-Check "rowfocus122 [$rfTag]: status: off until turned on: the page says so and where the switch is" ((Rf-Has 'Friend status is off' 5) -and (Rf-Has 'Its switch is under More options')) ''
-Check "rowfocus122 [$rfTag]: status: off: no card says where a friend is" (-not (Rf-Has 'Robin, Watching') -and -not (Rf-Has ', Online') -and -not (Rf-Has ', Away')) ''
-Shot 'friends-status-off'
-$rfMore = Find-Ui -Name 'More options' -OffscreenToo
-if ($rfMore) { try { $rfMore.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { try { $rfMore.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } } }
-$rfSwitch = Wait-Ui -Name 'Friend status' -Id 'StatusSwitch' -OffscreenToo -Seconds 8
-$rfWasOff = $rfSwitch -and $rfSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'Off'
-Check "rowfocus122 [$rfTag]: status: its switch is under More options, off, beside what turning it on sends" ($rfWasOff -and (Rf-Has 'Off until you turn it on' 3) -and (Rf-Has 'leave a sealed status for you')) ''
-Start-Sleep -Milliseconds 400
-Shot 'friends-status-switch'
-if ($rfSwitch) { $rfSwitch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
-Check "rowfocus122 [$rfTag]: status: turned on: the page no longer says it is off" ([bool](Wait-Until { if (-not (Rf-Has 'Friend status is off' 0.2)) { $true } } -Seconds 10 -PollMs 200)) ''
-if ($rfMore) { try { $rfMore.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse() } catch { } }
-Start-Sleep -Milliseconds 500
+# one switch: the yes to Robin's link turned on friend status with the inbox, so nothing here offers it. (Status off from before the update is in
+# then-124-friends.ps1.)
+Check "rowfocus122 [$rfTag]: status: the yes to Robin's link turned it on too: the page doesn't say it is off" (-not (Rf-Has 'Friend status is off')) ''
 Check "rowfocus122 [$rfTag]: status: Robin's card says what Robin is watching" ([bool](Wait-Ui -Name 'Robin, Watching Electric Ravenmoor' -Contains -OffscreenToo -Seconds 90)) ''
 Check "rowfocus122 [$rfTag]: status: a friend who shares it is Online" ([bool](Wait-Ui -Name ', Online' -Contains -OffscreenToo -Seconds 60)) ''
 if ($rfWho -and $rfWho[0] -ne 'Ben') {
     Check "rowfocus122 [$rfTag]: status: Ben, behind for a while, is Away" ([bool](Wait-Ui -Name 'Ben, Away' -Contains -OffscreenToo -Seconds 60)) ''
 }
-Check "rowfocus122 [$rfTag]: status: the page says nobody sees this PC until picked, and what the relay sees" ((Rf-Has 'nobody does until then') -and (Rf-Has 'sees which keys share')) ''
-Check "rowfocus122 [$rfTag]: status: nobody was picked: no card says they see anything" (-not (Rf-Has "Sees when you're online") -and -not (Rf-Has 'and what you')) ''
+Check "rowfocus122 [$rfTag]: status: each card asks what that friend sees, with nothing chosen" ((Rf-Has 'What does Robin see?') -and (Rf-Has 'Robin sees: Online status.') -and -not (Rf-Has ', chosen.')) ''
+Check "rowfocus122 [$rfTag]: status: nobody was picked: no card says they see anything" ((Rf-Has 'Nothing is shared until you choose.') -and -not (Rf-Has "can see when you're online") -and -not (Rf-Has 'and what you')) ''
 Start-Sleep -Milliseconds 500
 Shot 'friends-status'
 $rfOk = Rf-Share 'Robin' 'Online status'
 # the notice says what was chosen; that Robin sees it is said on the card, and only once Robin's Nixie took it
-Check "rowfocus122 [$rfTag]: status: Share with Robin, Online status, by keyboard: it says what was chosen, and the card says Robin sees it once Robin's Nixie took it" ($rfOk -and (Rf-Has 'Robin is set to Online status.' 8) -and (Rf-Has "Sees when you're online" 30)) ''
-$rfGot = Rf-Lands 'More for Robin'
-Check "rowfocus122 [$rfTag]: status: and the keyboard is back on Robin's menu button" ($rfGot -eq 'More for Robin') "the keyboard is on: $rfGot"
+Check "rowfocus122 [$rfTag]: status: Online status for Robin, on the card, by keyboard: it says Robin can see it once Robin's Nixie took it" ($rfOk -and (Rf-Has "Robin can see when you're online." 30)) ''
+$rfGot = "$((Focused-Element).name)"
+Check "rowfocus122 [$rfTag]: status: and the keyboard stays on that choice" ($rfGot -like 'Robin sees: Online status, chosen*') "the keyboard is on: $rfGot"
 $rfSees = "$(Rf-Read 'robin-sees.txt' 60)"
 Check "rowfocus122 [$rfTag]: status: Robin's Nixie is told this PC is online, and no title" ($rfSees -eq 'Online|') "'$rfSees'"
 Shot 'friends-sharing'
 $rfOk = Rf-Share 'Robin' 'Nothing'
-Check "rowfocus122 [$rfTag]: status: Nothing again: it says so, and the card no longer says Robin sees anything" ($rfOk -and (Rf-Has 'Robin sees nothing of your status now.' 8) -and -not (Rf-Has "Sees when you're online" 0.5)) ''
+Check "rowfocus122 [$rfTag]: status: Nothing again: it says so, and the card no longer says Robin sees anything" ($rfOk -and (Rf-Has "Robin can't see your status." 8) -and -not (Rf-Has "Robin can see when you're online" 0.5)) ''
 Check "rowfocus122 [$rfTag]: status: and Robin's Nixie is told so at once" ("$(Rf-Read 'robin-sees-off.txt' 60)" -eq 'Offline') ''
 
 # ---- 7. Remove, in the friend's "..." menu
@@ -213,8 +193,8 @@ if ($rfFriends -and $rfFriends.Count -eq 4) {
     if (Rf-Focus $rfFriends[0]) {
         Key 0x0D
         $rfItem = Wait-Ui -Name "Remove $($rfName[0])" -Type 'MenuItem' -Seconds 8
-        $rfShare = Find-Ui -Name "Share with $($rfName[0])" -Type 'MenuItem'
-        Check "rowfocus122 [$rfTag]: a friend's menu has Share with and Remove, by name" ([bool]$rfItem -and [bool]$rfShare) ''
+        # what a friend sees is chosen on their card, the one place for it: the menu had "Share with" for it before
+        Check "rowfocus122 [$rfTag]: a friend's menu has Remove, by name, and no second way to choose what they see" ([bool]$rfItem -and -not (Find-Ui -Name 'Share with' -Type 'MenuItem' -Contains)) ''
         Start-Sleep -Milliseconds 500
         Shot 'friends-menu'
         Key 0x1B
@@ -249,7 +229,7 @@ if ($rfFriends -and $rfFriends.Count -eq 4) {
         Start-Sleep -Milliseconds 1500
         $rfLeft = @(Rf-Rows 'More for ')
         Check "rowfocus122 [$rfTag]: a held Enter on a friend's menu button removes nobody" ($rfLeft.Count -eq 2) "left: $($rfLeft -join ' | ')"
-        Check "rowfocus122 [$rfTag]: and changes nobody's sharing" (-not (Rf-Has 'is set to' 0.3) -and -not (Rf-Has 'sees nothing' 0.3)) ''
+        Check "rowfocus122 [$rfTag]: and changes nobody's sharing" (-not (Rf-Has ', chosen.' 0.3)) ''
         Key 0x1B; Start-Sleep -Milliseconds 400
         if (Find-Ui -Name "Remove $($rfName[1])" -Type 'MenuItem') { Key 0x1B; Start-Sleep -Milliseconds 400 }   # a submenu was open: once more for the menu
         $rfGot = Rf-Lands $rfFriends[1]

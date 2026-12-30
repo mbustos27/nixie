@@ -151,16 +151,16 @@ if ($c119Row) {
 }
 Shot "$c113Tag-journal-1920"
 
-# Nixie 1.19 (social): the Friends page opens from the account menu and has its named controls, and says what to do with no friends yet.
+# Nixie 1.19 (social): the Friends page opens from its tab and has its named controls, and says what to do with no friends yet.
 # Home shows no "Suggested by friends" row with an empty inbox.
 # Nixie 1.23 (friends, modern): one "Add a friend" button opens the panel with the box and the add buttons; the 1.19 code is under More options;
 # the inbox's switch is on the page beside what its server sees. Esc closes the panel and gives the keyboard back to the button.
 $c119Friends = $true
-try { Open-Nav 'Friends' } catch { $c119Friends = $false; Say "social: the account menu has no Friends: $($_.Exception.Message)" }
+try { Open-Nav 'Friends' } catch { $c119Friends = $false; Say "social: the top bar has no Friends: $($_.Exception.Message)" }
 $c119Head = if ($c119Friends) { Wait-Ui -Name 'Friends' -Type 'Text' -Seconds 15 }
-Check "social ($c113Tag): the account menu's Friends opens the page" ($c119Friends -and [bool]$c119Head) ''
-Check "social ($c113Tag): Friends says what to do with no friends" ([bool](Find-Ui -Name 'No friends yet' -Contains -OffscreenToo)) ''
-Check "social ($c113Tag): Friends says the inbox is off, with its switch and what its server sees" ([bool](Find-Ui -Name 'The friend inbox is off' -Contains -OffscreenToo) -and [bool](Find-Ui -Name 'Friend inbox' -Type 'Button' -OffscreenToo) -and [bool](Find-Ui -Name 'your IP address' -Contains -OffscreenToo)) ''
+Check "social ($c113Tag): the top bar's Friends opens the page" ($c119Friends -and [bool]$c119Head) ''
+Check "social ($c113Tag): Friends says what shows there once it is on" ([bool](Find-Ui -Name 'The friends you add show here' -Contains -OffscreenToo)) ''
+Check "social ($c113Tag): Friends says it is off, with its switch and what its server sees" ([bool](Find-Ui -Name 'Turn on Friends to see' -Contains -OffscreenToo) -and [bool](Find-Ui -Name 'Friends' -Id 'InboxSwitch' -OffscreenToo) -and [bool](Find-Ui -Name 'your IP address' -Contains -OffscreenToo)) ''
 Check "social ($c113Tag): the add panel is closed until asked for" (-not (Find-Ui -Name 'Add or read what is in the box' -OffscreenToo)) ''
 # keyboard first: Tab alone reaches Add a friend with no click, Enter opens the panel with the keyboard in it, Tab reaches its controls, and Esc
 # closes it with the keyboard back on the button; the Back in the top bar is a way up (it returns to the page the user came from, the Journal)
@@ -176,7 +176,7 @@ Key 0x0D
 Start-Sleep -Milliseconds 700
 $c119f = C113-Focus
 Check "social ($c113Tag): Enter opens the panel with the keyboard in its box" ($c119f -and $c119f.name -eq 'Paste a friend link, a friend code or a suggestion') "the keyboard is on: $(if ($c119f) { $c119f.name } else { 'nothing' })"
-foreach ($c119Name in @('Paste a friend link, a friend code or a suggestion', 'Add or read what is in the box', 'Paste from the clipboard and add', 'Close Add a friend')) {
+foreach ($c119Name in @('Your name for friends', 'Save your name', 'Paste a friend link, a friend code or a suggestion', 'Add or read what is in the box', 'Paste from the clipboard and add', 'Close Add a friend')) {
     Check "social ($c113Tag): the add panel has '$c119Name'" ([bool](Find-Ui -Name $c119Name -OffscreenToo)) ''
 }
 for ($c119i = 0; $c119i -lt 6 -and $c119Seen.Count -lt 4; $c119i++) {
@@ -192,12 +192,12 @@ Key 0x1B
 Start-Sleep -Milliseconds 700
 $c119f = C113-Focus
 Check "social ($c113Tag): Esc closes the panel and the keyboard is back on Add a friend" (-not (Find-Ui -Name 'Add or read what is in the box' -OffscreenToo) -and $c119f -and $c119f.name -eq 'Add a friend') "the keyboard is on: $(if ($c119f) { $c119f.name } else { 'nothing' })"
-# More options holds the 1.19 code and the name, closed until asked for
+# More options holds the 1.19 code (the name is in the add panel), closed until asked for
 $c119More = Find-Ui -Name 'More options' -OffscreenToo
 Check "social ($c113Tag): More options is there, closed" ([bool]$c119More -and -not (Find-Ui -Name 'Your friend code' -OffscreenToo)) ''
 if ($c119More) { try { $c119More.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch { try { $c119More.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch { } } }
 Start-Sleep -Milliseconds 700
-foreach ($c119Name in @('Your name for friends', 'Save your name', 'Your friend code', 'Copy your friend code')) {
+foreach ($c119Name in @('Your friend code', 'Copy your friend code')) {
     Check "social ($c113Tag): More options has '$c119Name'" ([bool](Find-Ui -Name $c119Name -OffscreenToo)) ''
 }
 $c119Back = Find-Ui -Name 'Back' -Type 'Button'

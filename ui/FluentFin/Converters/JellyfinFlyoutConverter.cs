@@ -128,13 +128,29 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			pressPlays: includePlay && CardPresses.Of(dto) == CardPress.Play, // 1.12.2 (F1): Continue watching's card plays; its page first
 			inHistory: includePlay && Core.ViewModels.WatchHistoryGrid.Of(dto) is not null, // 1.13 (silo2, #14)
 			shuffle: true, // 1.21
+			ourLists: Core.Social.OurListActions.Friends(Core.Social.Sync.FriendPresence.App, Core.Social.Inbox.FriendInbox.App), // 1.24 (friends)
 			friends: true); // 1.19 (social); 1.13 (silo2, #14): inHistory is a card of the watch history page
 
 	// an administrator signed in before the server's plugins were read has no list yet
 	private static bool CanEditSegments() => SessionInfo.CurrentUser?.Policy?.IsAdministrator == true && SessionInfo.Plugins is not null && SessionInfo.CanEditMediaSegments();
 
-	private static MenuFlyoutItem Make(ItemMenuEntry entry, BaseItemDto dto)
+	private static MenuFlyoutItemBase Make(ItemMenuEntry entry, BaseItemDto dto)
 	{
+		// 1.24 (friends): more than one friend to keep a list with: the entry opens to their names
+		if (entry.Choices is { } choices)
+		{
+			var more = new MenuFlyoutSubItem { Text = entry.Text, Icon = IconFor(entry.Command, dto) };
+			foreach (var choice in choices)
+			{
+				var one = new MenuFlyoutItem { Text = choice.Name };
+				Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(one, $"{entry.Text}, with {choice.Name}");
+				OnPress(one, entry, dto, choice);
+				more.Items.Add(one);
+			}
+
+			return more;
+		}
+
 		var item = new MenuFlyoutItem { Text = entry.Text, Icon = IconFor(entry.Command, dto) };
 		// 1.12 (silo, B8): what one line can't say (Hide show's "until you watch it again" and the watch service), on hover and to Narrator
 		if (entry.Detail is { Length: > 0 } detail)
@@ -148,13 +164,19 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		{
 			item.Foreground = ink;
 		}
+		OnPress(item, entry, dto);
+		return item;
+	}
+
+	/// <param name="choice">1.24 (friends): the one of the entry's choices this item is.</param>
+	private static void OnPress(MenuFlyoutItem item, ItemMenuEntry entry, BaseItemDto dto, ItemMenuChoice? choice = null)
+	{
+		Task Run(ItemMenuCommand command, BaseItemDto title) => choice is null ? JellyfinFlyoutConverter.Run(command, title) : AddToOurList(title, choice.Id);
 		item.Click += async (sender, _) =>
 		{
 			var root = (sender as UIElement)?.XamlRoot;
 			await ItemMenu.RunAsync(entry, dto, prompt => ConfirmDialog.AskAsync(root, prompt), Run);
 		};
-
-		return item;
 	}
 
 	internal static string? GlyphFor(ItemMenuCommand command, BaseItemDto? dto) => command switch
@@ -187,6 +209,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		ItemMenuCommand.RemoveFromHistory => new FontIcon { Glyph = "" }, // 1.13 (silo2, #14): Segoe's "History"
 		ItemMenuCommand.SuggestToFriend => new FontIcon { Glyph = "\uE72D" }, // 1.19 (social): Segoe's "Share"
 		ItemMenuCommand.WatchTogether => new FontIcon { Glyph = "\uE716" }, // 1.19 (social): Segoe's "Group"
+		ItemMenuCommand.AddToOurList => new FontIcon { Glyph = "\uE8FD" }, // 1.24 (friends): Segoe's "BulletedList"
 		ItemMenuCommand.Shuffle => new FontIcon { Glyph = "\uE8B1" }, // 1.21: Segoe's "Shuffle"
 		_ => new FontIcon { Glyph = "" },
 	};
@@ -215,6 +238,12 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	// 1.19 (social): copies a signed one-title suggestion; the window's notice says what was copied
 	// 1.21 (friend inbox): or sends it to a friend, asked in a window
 	private static readonly AsyncRelayCommand<BaseItemDto> s_suggestToFriend = new(dto => App.Dialogs.SuggestToFriendCommand.ExecuteAsync(dto));
+
+	// 1.24 (friends): onto the list kept with a friend; no friend named: the only one there is
+	private static Task AddToOurList(BaseItemDto? dto, string? friendId) =>
+		Core.Social.OurListActions.RunAsync(dto, friendId, Core.Social.Sync.FriendPresence.App, Core.Social.Inbox.FriendInbox.App, id => App.GetService<Core.Contracts.Services.IJellyfinClient>().GetItem(id));
+
+	private static readonly AsyncRelayCommand<BaseItemDto> s_addToOurList = new(dto => AddToOurList(dto, null));
 
 	// 1.19 (social, Watch together, Beta): the invite screen (the party takes the title the player has)
 	private static readonly AsyncRelayCommand<BaseItemDto> s_watchTogether =
@@ -269,6 +298,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.RemoveFromHistory => (s_removeFromHistory, dto), // 1.13 (silo2, #14)
 			ItemMenuCommand.SuggestToFriend => (s_suggestToFriend, dto), // 1.19 (social)
 			ItemMenuCommand.WatchTogether => (s_watchTogether, dto), // 1.19 (social)
+			ItemMenuCommand.AddToOurList => (s_addToOurList, dto), // 1.24 (friends)
 			ItemMenuCommand.Shuffle => (App.Commands.ShuffleCommand, dto), // 1.21
 			_ => (null, null),
 		};

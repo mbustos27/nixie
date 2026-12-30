@@ -3,6 +3,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:c="using:FluentFin.Converters"
     xmlns:cc="using:FluentFin.Themes.Cinematic.Controls"
+    xmlns:fv="using:FluentFin.Plugins.Social.Views"
     xmlns:cin="using:FluentFin.Themes.Cinematic"
     xmlns:jm="using:Jellyfin.Sdk.Generated.Models"
     xmlns:lc="using:FluentFin.Controls"
@@ -332,5 +333,88 @@
         </Grid>
     </DataTemplate>
     <!--  /1.6 colpage  -->
+
+    <!--
+        The Friends page (Styles/Friends.xaml has the shared look): the picture of what the friend watches is the page's own, from under the top
+        bar down into the night, and the words stand on it with no card round them; one of many friends has a plate.
+    -->
+    <x:Boolean x:Key="FriendsStageUnderBar">True</x:Boolean>
+    <Style x:Key="FriendsStageStyle" TargetType="fv:FriendFrame">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <Grid
+                        Height="760"
+                        VerticalAlignment="Top"
+                        AutomationProperties.AccessibilityView="Raw"
+                        Visibility="{TemplateBinding ArtVisibility}">
+                        <Border>
+                            <Border.Background>
+                                <ImageBrush ImageSource="{Binding Art, RelativeSource={RelativeSource TemplatedParent}}" Stretch="UniformToFill" />
+                            </Border.Background>
+                        </Border>
+                        <!--  the night over all of it (the words are on it), thicker from the left and from the right, where they stand, and from the foot  -->
+                        <Rectangle Fill="{ThemeResource CinematicNightBrush}" Opacity="0.2" />
+                        <Rectangle Height="200" VerticalAlignment="Top" Fill="{ThemeResource CinematicHeroTopScrimBrush}" />
+                        <Rectangle Fill="{ThemeResource CinematicNightFromLeftBrush}">
+                            <Rectangle.RenderTransform>
+                                <ScaleTransform ScaleX="1.6" />
+                            </Rectangle.RenderTransform>
+                        </Rectangle>
+                        <Rectangle Fill="{ThemeResource CinematicNightFromLeftBrush}" RenderTransformOrigin="0.3333,0">
+                            <Rectangle.RenderTransform>
+                                <ScaleTransform ScaleX="-2" />
+                            </Rectangle.RenderTransform>
+                        </Rectangle>
+                        <Rectangle Margin="0,0,0,-2" Fill="{ThemeResource CinematicNightFromFootBrush}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FriendsHeroStyle" TargetType="fv:FriendFrame">
+        <Setter Property="HeroInside" Value="0,24,0,24" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <Grid CornerRadius="{StaticResource GlassPanelCornerRadius}">
+                        <Border Background="{ThemeResource GlassPanelBrush}" Visibility="{TemplateBinding CardVisibility}" />
+                        <ContentPresenter Margin="{TemplateBinding Inside}" Content="{TemplateBinding Content}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FriendsBoardStyle" TargetType="fv:FriendFrame">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="fv:FriendFrame">
+                    <StackPanel Spacing="16">
+                        <TextBlock
+                            AutomationProperties.HeadingLevel="Level2"
+                            Style="{StaticResource CinematicShelfTitleTextBlockStyle}"
+                            Text="{TemplateBinding Heading}"
+                            TextWrapping="Wrap" />
+                        <ContentPresenter Content="{TemplateBinding Content}" />
+                    </StackPanel>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="FriendsNameStyle" BasedOn="{StaticResource CinematicShelfTitleTextBlockStyle}" TargetType="TextBlock">
+    </Style>
+
+    <Style x:Key="FriendsTitleStyle" BasedOn="{StaticResource CinematicShelfTitleTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="CharacterSpacing" Value="140" />
+        <Setter Property="fv:FriendText.Upper" Value="True" />
+    </Style>
+
+    <Style x:Key="FriendsKickerStyle" BasedOn="{StaticResource CinematicKickerTextBlockStyle}" TargetType="TextBlock">
+        <Setter Property="fv:FriendText.Upper" Value="True" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
 
 </ResourceDictionary>

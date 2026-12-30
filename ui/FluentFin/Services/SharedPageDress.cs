@@ -24,7 +24,8 @@ public static class SharedPageDress
 	internal static readonly string[] BrushKeys = ["PageGroundBrush", "PageTitleFrameForeground"];
 
 	/// <summary>The styles a shared page takes from the layout theme by key.</summary>
-	internal static readonly string[] StyleKeys = ["PageHeaderStyle", "PageTitleFrameStyle", "LibrariesGroupHeadingStyle", "CollectionStandfirstStyle", "LibraryPresetChipStyle"];
+	internal static readonly string[] StyleKeys = ["PageHeaderStyle", "PageTitleFrameStyle", "LibrariesGroupHeadingStyle", "CollectionStandfirstStyle", "LibraryPresetChipStyle",
+		"FriendsPageTitleStyle", "FriendsStageStyle", "FriendsHeroStyle", "FriendsBoardStyle", "FriendsNameStyle", "FriendsTitleStyle", "FriendsKickerStyle", "FriendsLineStyle", "FriendsChoiceStyle"];
 
 	private static readonly DependencyProperty[] s_brushProperties =
 	[

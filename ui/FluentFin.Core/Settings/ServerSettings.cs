@@ -263,6 +263,9 @@ public record CustomNavigationViewItem
 	public string? Glyph { get; set; } = "";
 	public List<CommandModel> Commands { get; set; } = [];
 	public bool Persistent { get; set; }
+
+	/// <summary>The section has a tab of its own in the top bar (Friends), and then none in the account menu.</summary>
+	public bool InBar { get; set; }
 }
 
 public record CommandModel

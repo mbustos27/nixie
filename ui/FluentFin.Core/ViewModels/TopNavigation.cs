@@ -105,7 +105,8 @@ public static class TopTabs
 	/// server's Collections and Playlists views are no tabs: the Collections destination opens them. The plugins' sections are
 	/// in the account menu (<see cref="SectionTabs"/>).
 	/// </summary>
-	public static IReadOnlyList<TopTab> Build(IReadOnlyList<BaseItemDto> libraries, IReadOnlyList<Guid> favourites)
+	/// <param name="places">The sections with a tab of their own (<see cref="CustomNavigationViewItem.InBar"/>: Friends), last.</param>
+	public static IReadOnlyList<TopTab> Build(IReadOnlyList<BaseItemDto> libraries, IReadOnlyList<Guid> favourites, IReadOnlyList<TopTab>? places = null)
 	{
 		var media = libraries.Where(TopFavourites.IsMedia).ToList();
 		List<TopTab> tabs = [new("Home", HomeKey, Kind: TopTabKind.Home)];
@@ -119,8 +120,12 @@ public static class TopTabs
 			Views = [.. libraries.Where(IsCollectionView).Where(v => v.Id is not null).Select(v => v.Id!.Value)],
 		});
 		tabs.Add(new TopTab(LibrariesTitle, LibrariesKey, Kind: TopTabKind.Libraries) { Menu = [AllLibrariesEntry, .. media.Select(Library)] });
+		tabs.AddRange(places ?? []);
 		return tabs;
 	}
+
+	/// <summary>A tab's title with how many things wait on its page: "Friends (2)". The bar measures and Narrator reads the title, so both have it.</summary>
+	public static string WithCount(string title, int count) => count > 0 ? $"{title} ({Math.Min(count, 99)})" : title;
 
 	/// <summary>Nixie 1.6 (T4): the plugins' sections (Diary, Playback reports), in their order, for the account menu.</summary>
 	public static IReadOnlyList<TopTab> SectionTabs(IReadOnlyList<CustomNavigationViewItem> sections)
@@ -854,6 +859,18 @@ public sealed partial class TopNavigation(INavigationServiceCore navigation, ILo
 		};
 	}
 
+	private readonly Dictionary<string, int> _counts = [];
+
+	/// <summary>How many things wait on a section's page (friends' suggestions and requests); its tab says so, 0 takes it off. On the window's thread.</summary>
+	public void SetCount(string key, int count)
+	{
+		if (_counts.GetValueOrDefault(key) != count)
+		{
+			_counts[key] = count;
+			Rebuild();
+		}
+	}
+
 	private void Rebuild()
 	{
 		// 1.6 topbar: the favourites for the libraries the server lists now
@@ -864,13 +881,13 @@ public sealed partial class TopNavigation(INavigationServiceCore navigation, ILo
 			Favourites = favourites;
 		}
 
-		var sections = TopTabs.SectionTabs(_sections);
+		var sections = TopTabs.SectionTabs([.. _sections.Where(s => !s.InBar)]);
 		if (!sections.SequenceEqual(Sections))
 		{
 			Sections = sections;
 		}
 
-		AllTabs = TopTabs.Build(_libraries, Favourites);
+		AllTabs = TopTabs.Build(_libraries, Favourites, [.. TopTabs.SectionTabs([.. _sections.Where(s => s.InBar)]).Select(t => t with { Title = TopTabs.WithCount(t.Title, _counts.GetValueOrDefault(t.Key)) })]);
 		// the destination stays lit when the list changes (the libraries arrived, a plugin added a section), unless it went
 		if (Lit is { } lit && lit != TopMark.Search && lit != TopMark.Settings
 			&& !AllTabs.Any(t => t.Mark == lit) && !TopTabs.AllLibraryTabs(AllTabs).Any(t => t.Mark == lit)

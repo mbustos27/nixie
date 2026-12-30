@@ -147,8 +147,8 @@ if ($spOnly -contains 'find') {
     Sp-Clear
     Sp-Check 'find' 'Esc shows every setting again' ((Sp-There 'Glass' 'ComboBox') -and (Sp-There 'Keyboard shortcuts')) ''
     # 1.23 (the social merge): what the Friends and Watch together work keeps in Settings is found by the words a person would
-    # type. Friend status has no switch here (it is on the Friends page): the words bring the Friend inbox card, opened, whose
-    # Status line says where friends are added. Not on the Silo profile's run (groups only).
+    # type. One switch does the inbox and friend status: the words bring the Friends card, opened. The direct link is
+    # under "Friends, advanced", which the find opens. Not on the Silo profile's run (groups only).
     foreach ($spPair in @(@('friend inbox', 'FriendInboxSwitch'), @('direct link', 'Direct link'), @('friend status', 'FriendInboxStatus'))) {
         Sp-Type $spPair[0]
         $spNone = Find-Ui -Name 'No settings match' -Type 'Text' -Contains

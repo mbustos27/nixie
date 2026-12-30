@@ -105,7 +105,8 @@ public sealed class WatchOneClickWiringTests
 	public void TheScreen_LeadsWithInvite_AndKeepsTheOlderWaysWholeUnderConnectAnotherWay()
 	{
 		var xaml = Dialog;
-		var (open, close) = (xaml.IndexOf("<Expander", StringComparison.Ordinal), xaml.IndexOf("</Expander>", StringComparison.Ordinal));
+		var open = xaml.LastIndexOf("<Expander", xaml.IndexOf("x:Name=\"AdvancedExpander\"", StringComparison.Ordinal), StringComparison.Ordinal);
+		var close = xaml.IndexOf("</Expander>", open, StringComparison.Ordinal);
 		Assert.True(open > 0 && close > open, "the expander");
 		var (first, advanced, after) = (xaml[..open], xaml[open..close], xaml[close..]);
 		Assert.Matches(@"Header=""Connect another way""\s+IsExpanded=""\{x:Bind ViewModel\.AdvancedOpen, Mode=TwoWay\}""", advanced);
@@ -118,7 +119,7 @@ public sealed class WatchOneClickWiringTests
 			Assert.Matches($@"x:Name=""{name}""[^>]*AutomationProperties\.Name=""\{{x:Bind {Regex.Escape(says)}, Mode=OneWay\}}""", first);
 		}
 
-		foreach (var name in new[] { "StatusText", "RouteText", "PendingText", "InviteToBox", "TurnOnInboxButton", "WhatInboxDoesText", "NoFriendsText", "RelayFactsText", "NoticeText", "LeaveButton" })
+		foreach (var name in new[] { "StatusText", "RouteText", "PendingText", "InviteToBox", "TurnOnInboxButton", "WhatInboxDoesText", "FriendsDetailsText", "NoFriendsText", "RelayFactsText", "NoticeText", "LeaveButton" })
 		{
 			Assert.Contains($"x:Name=\"{name}\"", first); // Leave and the notice are never folded away
 		}
@@ -333,7 +334,7 @@ public sealed class WatchOneClickWiringTests
 		var xaml = Read("FluentFin.Plugins", "Social", "Views", "FriendsPage.xaml");
 		var actions = Regex.Match(xaml, @"x:Name=""FriendActions"".*?</StackPanel>", RegexOptions.Singleline);
 		Assert.True(actions.Success, "the row's buttons");
-		Assert.Matches(@"AutomationProperties\.Name=""\{x:Bind social:WatchFlow\.WatchWithName\(Name\)\}""\s+Click=""OnWatchWith""\s+Content=""Watch together""\s+Tag=""\{x:Bind Id\}""", actions.Value);
+		Assert.Matches(@"AutomationProperties\.Name=""\{x:Bind social:WatchFlow\.WatchWithName\(Name\)\}""\s+Click=""OnWatchWith""\s+Content=""Watch together""\s+IsEnabled=""\{x:Bind CanWatch, Mode=OneWay\}""\s+Style=""\{x:Bind local:FriendLook\.Button\(IsLead\), Mode=OneWay\}""\s+Tag=""\{x:Bind Id\}""", actions.Value); // no second invite while a party is on
 		// the merge with the friend cards: Remove is in the card's "..." menu, and "..." stays the last button of the row
 		var (watch, more) = (actions.Value.IndexOf("Click=\"OnWatchWith\"", StringComparison.Ordinal), actions.Value.IndexOf("Click=\"OnFriendMenu\"", StringComparison.Ordinal));
 		Assert.True(watch > 0 && more > watch, "Watch together, then the card's menu");

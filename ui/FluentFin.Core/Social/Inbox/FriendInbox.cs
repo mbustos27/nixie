@@ -18,14 +18,14 @@ public sealed class FriendInbox : IAsyncDisposable
 	public const string Offline = "offline";
 
 	/// <summary>What it does and what its server sees, for the question that turns it on. PRIVACY.md has the long form.</summary>
-	public const string WhatItDoes = "Lets friends send you suggestions and watch invites while you are offline, through a small server run for Nixie. That server sees that one key wrote to another and when, when your Nixie is connected, and your IP address. It can't see names, titles or what was sent. Messages are deleted once read, or after 30 days. Friend status is a separate switch on the Friends page, off until you turn it on.";
+	public const string WhatItDoes = "Lets friends send you suggestions and watch invites while you are offline, through a small server run for Nixie. That server sees that one key wrote to another and when, when your Nixie is connected, and your IP address. It can't see names, titles or what was sent. Messages are deleted once read, or after 30 days. Nothing about you goes to a friend until you choose it on the Friends page or send it yourself.";
 
 	/// <summary>The same by the switch.</summary>
 	public const string PrivacyLine = WhatItDoes + " Off by default.";
 
-	public const string OtherWindowText = "The friend inbox is running in another Nixie window.";
-	public const string NotStartedText = "The friend inbox couldn't start. Turn it off and on again.";
-	public const string BadRelayText = "The friend inbox's server address in Nixie's settings isn't one Nixie can use.";
+	public const string OtherWindowText = "Friends is running in another Nixie window.";
+	public const string NotStartedText = "Friends couldn't start. Turn it off and on again.";
+	public const string BadRelayText = "The server address for Friends in Nixie's settings isn't one Nixie can use.";
 
 	private readonly ILocalSettingsService _settings;
 	private readonly SocialStore _social;
@@ -591,7 +591,7 @@ public sealed class FriendInbox : IAsyncDisposable
 	{
 		true => State == InboxLiveState.Live ? $"Sending it to {to.Name}." : $"Nixie sends it to {to.Name} once it is connected. Keep Nixie open until then.",
 		false => "Nixie couldn't send that. Copy it instead.",
-		null => "The friend inbox isn't running, so nothing was sent.",
+		null => "Friends isn't running, so nothing was sent.",
 	};
 
 	/// <summary>A friend's watch invite that still works, for the Watch together screen. It is only filled in there: joining asks as for any invite.</summary>

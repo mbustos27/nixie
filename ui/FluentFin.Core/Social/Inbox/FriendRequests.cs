@@ -31,8 +31,8 @@ public sealed class FriendRequests
 	/// <summary>At most this many people asking at once: whoever has the link can ask, and a link can end up anywhere.</summary>
 	public const int MaxAsking = 10;
 
-	public const string UnreadableText = "Nixie couldn't read this PC's friend inbox key, so the friend inbox is off. Nothing was changed. You can make a new key in Settings.";
-	public const string BusyText = "Nixie can't open its friend inbox file: another program is using it, or Windows doesn't allow it. Nixie keeps trying.";
+	public const string UnreadableText = "Nixie couldn't read this PC's key for Friends, so Friends is off. Nothing was changed. You can make a new key in Settings.";
+	public const string BusyText = "Nixie can't open its file for Friends: another program is using it, or Windows doesn't allow it. Nixie keeps trying.";
 	public const string NotSavedText = "Nixie couldn't save that on this PC. Check that the disk isn't full, then try again.";
 
 	private readonly Lock _lock = new();

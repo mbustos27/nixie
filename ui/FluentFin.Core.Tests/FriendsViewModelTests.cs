@@ -127,7 +127,7 @@ public sealed class FriendsViewModelTests : IDisposable
 		vm.PasteCommand.Execute(_sam.Me.ToCode());
 		vm.PasteCommand.Execute(Pack());
 		var row = vm.Friends.Single();
-		Assert.Equal(("S", "Added by code", "Sam, Added by code", "More for Sam", "Share with Sam", false), (row.Initial, row.Line, row.FullName, row.MenuName, row.ShareName, row.CanShare));
+		Assert.Equal(("S", "Added by code", "Sam, Added by code", "More for Sam", false), (row.Initial, row.Line, row.FullName, row.MenuName, row.CanShare));
 
 		vm.RemoveFriendCommand.Execute(row.Id);
 		Assert.Equal(("Removed Sam, with what they sent.", true, "Undo remove", 0, 0), (vm.Notice, vm.HasUndo, vm.UndoName, vm.Friends.Count, vm.Suggestions.Count));
@@ -164,8 +164,8 @@ public sealed class FriendsViewModelTests : IDisposable
 		Assert.True(vm.IsAdding);
 		vm.ToggleAddCommand.Execute(null);
 		Assert.False(vm.IsAdding);
-		Assert.Equal((true, false, false, false), (vm.NameIsDefault, vm.HasInbox, vm.HasStatus, vm.ShowsSharingLine));
-		Assert.Contains("under More options", vm.NameHint, StringComparison.Ordinal);
+		Assert.Equal((true, false, false, false), (vm.NameIsDefault, vm.HasInbox, vm.FriendsOn, vm.StatusIsOff));
+		Assert.Contains("Set your name", vm.NameHint, StringComparison.Ordinal);
 		vm.SaveNameCommand.Execute("Jo");
 		Assert.False(vm.NameIsDefault);
 	}

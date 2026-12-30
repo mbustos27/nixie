@@ -55,7 +55,7 @@ Two people use this, so the budget isn't a limit; the arithmetic, from Cloudflar
 - Past the daily limit the relay answers 503. Nixie keeps its queue and tries again.
 
 ## Privacy line (opt-in, off by default)
-"Friend inbox lets friends send you suggestions while you are offline. The server can see that one key wrote to another key and when, and when your Nixie is connected, but not names, titles or what was sent. Packs are deleted after 30 days or when you read them."
+The switch is called **Friends** (docs/FEATURES.md). By it: `FriendsSwitch.ShortText`, with `FriendsSwitch.DetailsText` under Details; the invite screen's **Turn on Friends** is the same switch with the same words. "Add Sam?" shows `FriendsSwitch.DetailsText`.
 PRIVACY.md has the long form. The app says it by the switch, and in "Add Sam?" when the yes would turn the inbox on.
 
 ## Secrets and account steps (for the maintainer)
@@ -154,6 +154,29 @@ Each member publishes their whole copy; copies merge by title, newest edit wins,
 title back. An edit is always stamped later than everything it has seen, so a slow clock doesn't lose. Edits stamped over a day ahead are ignored. A vote counts only from
 the person who signed the copy it is in. At most 100 titles. A list from a friend waits as an invitation until it is accepted.
 
+### Our list (the app, `OurList.cs`, `FriendPresence.Lists.cs`)
+- **One list for each two friends.** Its id is SHA-256 over a label and both box ids, sorted, so both PCs name the same list with nothing said
+  between them: two people who each begin one while the other is away have one list. The Friends page shows no other list.
+- **Asked once.** The first title added sends the friend a copy; they see "Sam wants to keep a list with you" with the number of titles, and
+  nothing goes back until they say yes (or add a title themselves). The question is kept in their file until it is
+  answered, also over Friends off and on or a removed friend put back. A no is kept on their PC (`l.At`, the question's own time) and isn't told.
+- **Two fields more in a copy,** which Nixie 1.21 to 1.23 leave alone: `s`, when somebody last asked for the list, and `l`, "I left", with
+  `na` as the time. A copy asked for no later than a no or a leave is dropped, so neither an old copy nor the friend's next change asks again.
+- **Leaving** puts "I left" in the slot of this PC's copy for 30 days at most, so none of its titles are left on the relay. The friend's page
+  says so, keeps its titles and sends nothing more; adding a title there asks again, once.
+- **It is not status.** A list goes to its friend whatever they may see of the status, and holds only titles, who added each and when. It does
+  need Friends on. Off, the relay's copy is taken back and the list stays in `friend-status.json` (`Lists`, `Left`, `Asked`), as the choices do.
+- **Two clocks.** A leave counts by the list's own times (`na` against `s`), a day ahead at most, never by when the value was written: the
+  leaver's clock can be behind the one that asked.
+- **100 titles.** Adding stops there; two copies that hold more together keep the 100 newest on both PCs, and the page says so on a full list.
+- **16 places in a box:** friends who get a status first, then those with a list, then by name.
+- **Size:** a full list of long names can pass the 16 KB of one value. The copy sent then leaves out the oldest titles; a missing title is never a
+  removal, and every removal goes.
+- **Age limit:** a title is named here by the suggestions' rule (`SuggestionNames`). Adding one is the person's own act for one friend, as a
+  suggestion or an invite is, so it goes from any profile; it can only be done with a title that profile sees.
+- **A friend on 1.23** takes the value as an invitation no screen shows: here the list waits, and everything else works. With friend status off
+  there, the write is turned away and tried again at the pace below.
+
 ## Watch together fallback (Durable Object, `src/friends/room.js`)
 - **When (1.23):** for a one-click invite only. At once when either person has Direct link off (the invite then names the room and no address), or after
   a one-click direct invite ended in "couldn't connect". Never for an invite made by hand under "Connect another way". Only while the friend inbox is
@@ -183,12 +206,19 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
 
 ## Friend status in the app (built 2026-12-22, Nixie 1.23)
 `FriendPresence` runs `FriendSync` for presence alone, beside the friend inbox (same key, same relay, the inbox's socket for the nudges).
-- **Off until the person turns it on** (setting `FriendStatus`, default off; the switch is under More options on the Friends page, and a line
-  above the friends' cards says it is off and where the switch is). Someone who had the inbox on before 1.23 sends nothing new by upgrading:
-  no `PUT /grant`, no slot call, no file. Turned on, each mutual friend's key is let in, which the relay sees: the line by the switch says so
-  before it is turned on. The relay takes 16 keys a box, so status works with 16 friends: those shared with first, then by name.
-- **Sharing is per friend and Nothing by default:** Nothing, Online status, What I'm watching, in the friend's menu. The choices are in
+- **Off until the person turns it on.** One switch, Friends (`FriendsSwitch`), writes both settings, `FriendInbox` and `FriendStatus` (default off);
+  they stay two underneath, so what was chosen before is kept: with the inbox on and status off the switch reads on, nothing of status is
+  sent (no `PUT /grant`, no slot call, no file), and the Friends page offers "Turn on friend status". Off, the inbox closes first, which takes back
+  what was shared, and then status goes off. Turned on, each mutual friend's key is let in, which the relay sees: the Details by the switch
+  say so before it is turned on. The relay takes 16 keys a box, so status works with 16 friends: those shared with first, then those with a list, then by name.
+- **Sharing is per friend and Nothing by default:** Nothing, Online status, What I'm watching, three buttons always on the friend's card
+  with one sentence under them. It asks once, with nothing marked. That it was asked is in `friends-asked.json` (friends' ids; lost, the card asks again and shares nothing). The choices are in
   `friend-status.json` in Nixie's data folder with what the relay holds, so it can be taken back after a restart. No key is in it.
+- **The file is never written over unread** (`FileStatusStore`). In use: friend status and the lists wait and it is tried again (2 seconds, up to a
+  minute); nobody sees a status meanwhile. Damaged: it is moved aside and its copy (`.bak`, always of the last save, so nothing taken back returns)
+  is used; one damaged list costs that list alone. From a newer Nixie (`Format`): it stays, nothing is saved, and the page says to update.
+- **Turned on again with choices from before,** every way to turn it on says that they count again (`FriendsSwitch.SaysWhenOn`), and the Details
+  beside it say so before (`FriendsSwitch.Details`).
 - **What is said:** Online while Nixie is in front or something plays, Away after 5 minutes behind, and for "What I'm watching" the title that
   plays: a film by its own shared ids, an episode by its show's with the season and episode numbers. Nothing without such an id is named. Playing
   and paused read the same. **No position** (it would be a write a second) and **no watch history** go out.
@@ -205,7 +235,7 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
   not retried while the inbox is off: off means not one request. Until then the relay still lets those friends' keys write to this box,
   nothing reads what they write, and this PC's own values run out by themselves in 15 minutes at most.
 - **A friend who doesn't let this PC in** (an older Nixie, Friend status off there, or 16 friends already): the write is turned away, the
-  card says "Shared once Sam's Nixie allows it", and it is tried again after 20 seconds, 2 minutes, then every 10 minutes, and from the
+  card says "Shared once Sam's Nixie allows it." ("Sam can see when you're online." only once it is in their box), and it is tried again after 20 seconds, 2 minutes, then every 10 minutes, and from the
   fifth try once an hour, until their Nixie's status shows up here.
 - **A profile with an age limit never sends a title:** "What I'm watching" then says that something is watched, without the title, and
   the menu says so. A profile switch drops the title that was read for the profile before. The answer has three values: no limit, a
@@ -214,17 +244,18 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
   push connected, when a step otherwise comes every 90 seconds). On native Silo,
   "last known to have no limit" counts for sending only from an answer in this run (`SuggestionNames.MaySendTitlesAsync`), not from what
   the saved index was read under.
-- **The relay out of reach:** the card says "Not shared right now: Nixie can't reach the friend inbox's server" while the last step
+- **The relay out of reach:** the card says "Not shared right now: Nixie can't reach its server for friends." while the last step
   failed or the inbox has no connection. A box's own "slow down" (429) is kept apart from a turned-away write's wait: choosing again
   never shortens it. With nobody shared with, the moment of "away" runs no step.
 - **Away** also when nobody has touched the PC for 5 minutes with Nixie in front (Windows' last-input time, or Nixie's own for a gamepad);
   a film that plays is never away.
 - **Sleep, offline, another window holding the inbox, close:** the loop stops with the inbox (`FriendInbox.State`), after one "offline" when there
   is still a line; it starts again with it. Not one request while stopped.
-- **Pace:** with the socket up and nobody shared with, the box is read on a nudge and every 15 minutes; sharing renews every 2 minutes in front.
+- **Pace:** with the socket up and nobody shared with, the box is read on a nudge, when the Friends page opens, and every 15 minutes; sharing renews every 2 minutes in front.
 - **Not checked against the deployed Worker:** the slot routes are in `tools/friend-inbox` and tested on this PC. A relay without them answers
   404 and status stays empty; the inbox itself is not affected.
-- **Privacy text:** PRIVACY.md, "Friend status" and "The relay room" (1.23), and the line on the Friends page (`FriendsViewModel.SharingText`).
+- **Privacy text:** PRIVACY.md, "Friend status" and "The relay room" (1.23), and on the Friends page `FriendsSwitch.ShortText` by the switch, and `DetailsText`,
+  `FriendsViewModel.SharingText` and `TitleIdsText` under the page's one Details.
 
 ## Budget (free plan, checked 2026-12-21)
 Limits: Workers 100,000 requests a day; Durable Objects 100,000 requests and 13,000 GB-s a day, incoming socket messages counted 20 to 1, SQLite-backed objects only

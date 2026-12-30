@@ -36,7 +36,7 @@ What a peer can and can't do, and what is not promised:
 
 # Direct link without a forwarded port (1.20, hole punching)
 
-Settings > Other devices > **Direct link (advanced)**, off by default. Turn it on and the invite screen offers **Make a direct invite (no port
+Settings > Other devices > Friends, advanced > **Direct link**, off by default. Turn it on and the invite screen offers **Make a direct invite (no port
 needed)**. No address or port is typed, nothing is forwarded, no VPN and no account: the host sends an invite, the friend sends an answer back, and
 the two PCs open a path through their routers at the same time ("hole punching").
 
@@ -196,7 +196,7 @@ ended. No name, title, id or address is in any of them.
 
 # One-click invites (1.23)
 
-For two people who have added each other with the friend inbox on. Nothing is copied, pasted or typed, and no address or port is shown.
+For two people who have added each other with **Friends** on (the switch for the friend inbox and friend status). Nothing is copied, pasted or typed, and no address or port is shown.
 
 ## What a person does
 
@@ -214,9 +214,9 @@ For two people who have added each other with the friend inbox on. Nothing is co
 5. **Remove** on the Friends page, for the friend an invite is out to or a party is on with (from either side): the invite is taken back, so their
    card goes, and the party ends. This PC reads "The watch party ended: you removed Sam from your friends."; the friend reads that the other left,
    never that they were removed. An Undo of the Remove brings the friend back, not the party.
-   **The friend inbox turned off** (Settings, or the Friends page) does the same before it closes: an invite that is out is taken back ("The
-   invite to Sam was taken back: you turned the friend inbox off."), and a party started with a friend's name ends ("The watch party ended:
-   you turned the friend inbox off."; the friend reads that the other left). The switch waits two seconds at most for that word to go. A party
+   **Friends turned off** (Settings, or the Friends page) does the same before it closes: an invite that is out is taken back ("The
+   invite to Sam was taken back: you turned Friends off."), and a party started with a friend's name ends ("The watch party ended:
+   you turned Friends off."; the friend reads that the other left). The switch waits two seconds at most for that word to go. A party
    made under Connect another way that doesn't use the relay goes on.
    **Standby** ends the party first and lets the inbox's connection go after, so the word that an invite is off is sent before the PC sleeps.
 6. With friend status on (FRIEND-INBOX.md), the party's film is a film like any other: a friend set to "What I'm watching" reads "Watching" and
@@ -238,7 +238,7 @@ Chosen by Nixie, in this order:
 
 SyncPlay is not part of this: it is a separate entry (the server's groups), as before.
 
-**The relay is on while the friend inbox is on**, and off with it. 1.21 and 1.22 built the room but never gave it to the app's party, so no release
+**The relay is on while Friends is on**, and off with it. 1.21 and 1.22 built the room but never gave it to the app's party, so no release
 before 1.23 could use it. A hidden setting, `WatchRelay` (default true), turns the room off while keeping the inbox; then a party needs a direct link.
 
 ## What travels, and what changed on the wire
@@ -297,8 +297,10 @@ From the code (`RelayRoom`, `RelaySocket`, `RelayCipher`):
   counter, so a frame can't be replayed, reordered or forged. The invite's secret reaches the friend sealed to their inbox key; the relay never has it.
 - **It sees of the invite itself:** a sealed pack from one key to another, in 256-byte steps, like any suggestion.
 
-The invite screen says this in one paragraph where an invite is made or answered. With the inbox off, the screen says what turning it on does (the
-inbox's own text) beside the switch, and nothing is contacted until it is on.
+The invite screen says this in one paragraph where an invite is made or answered. With Friends off, the screen says what the Friends
+page says by its switch, with the rest under Details, and nothing is contacted until it is on. **Turn on Friends** there is that same switch
+(`FriendsSwitch`): every friend stays on what was chosen for them, Nothing until then, and the invite being made stays, its title and friend with it.
+Someone who had only the friend inbox on from 1.23 sees no such button; the Friends page offers them friend status.
 
 ## Tests
 

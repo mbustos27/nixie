@@ -42,13 +42,13 @@ function Ib-Chosen($Box) {
     try { return $Box.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()[0].Current.Name } catch { }
     try { return $Box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { 'not read' }
 }
-function Ib-Switch { Find-Ui -Name 'Friend inbox' -Id 'FriendInboxSwitch' -OffscreenToo }
+function Ib-Switch { Find-Ui -Name 'Friends' -Id 'FriendInboxSwitch' -OffscreenToo }
 function Ib-On { $s = Ib-Switch; $s -and $s.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On' }
 function Ib-Settings {
     Open-Nav 'Settings'
     [void](Wait-Until { Ib-Switch } -Seconds 20 -PollMs 200)
-    Ib-Into (Find-Ui -Name 'Direct link' -Type 'Button' -OffscreenToo) # the card under it, so the whole of the inbox's shows
-    if (-not (Find-Ui -Name 'Friend inbox' -Id 'FriendInboxSwitch')) { Ib-Into (Ib-Switch) }
+    Ib-Into (Find-Ui -Name 'Friends, advanced' -Type 'Button' -OffscreenToo) # the part under it, so the whole of the switch's shows
+    if (-not (Find-Ui -Name 'Friends' -Id 'FriendInboxSwitch')) { Ib-Into (Ib-Switch) }
 }
 # as Windows opens a nixie:// link: another Nixie.exe with --link; the exit code, or $null when it still runs after 20 s
 function Ib-OpenLink([string]$Link) {
@@ -59,7 +59,7 @@ function Ib-OpenLink([string]$Link) {
 
 # ---- 1. off
 Ib-Settings
-Check "inbox121 [$ibTag]: Settings has the Friend inbox switch, off" ([bool](Ib-Switch) -and -not (Ib-On)) ''
+Check "inbox121 [$ibTag]: Settings has the one Friends switch, off" ([bool](Ib-Switch) -and -not (Ib-On)) ''
 Check "inbox121 [$ibTag]: it says what the server for it sees" (Ib-Has 'your IP address') ''
 Shot 'inbox-settings-off'
 Check "inbox121 [$ibTag]: off, no key is made" (-not (Test-Path -LiteralPath (Join-Path $DataDir 'inbox.json'))) ''
@@ -71,7 +71,7 @@ $ibCode = Ib-OpenLink $ibRobin[0]
 Check "inbox121 [$ibTag]: the Nixie a link starts hands it over and ends" ($ibCode -eq 0) "exit code $ibCode"
 Check "inbox121 [$ibTag]: the Nixie that runs asks 'Add Robin?'" (Ib-Has 'Add Robin?' 10) ''
 Check "inbox121 [$ibTag]: with Robin's key" (Ib-Has $ibRobin[1]) $ibRobin[1]
-Check "inbox121 [$ibTag]: and what turning the inbox on means" (Ib-Has 'This turns on the friend inbox') ''
+Check "inbox121 [$ibTag]: and what turning the inbox on means" ((Ib-Has 'This turns on Friends') -and (Ib-Has 'your IP address')) ''
 Start-Sleep -Milliseconds 700
 Shot 'inbox-add-robin'
 Key 0x0D; Start-Sleep -Milliseconds 900
@@ -94,12 +94,12 @@ Open-Nav 'Friends'
 Check "inbox121 [$ibTag]: Add a friend opens the panel" ((Ib-Press 'Add a friend' 15) -and [bool](Wait-Ui -Name 'Your friend link' -Type 'Edit' -OffscreenToo -Seconds 15)) ''
 $ibLink = Wait-Until { $v = Ib-Value 'Your friend link'; if ($v) { $v } } -Seconds 10 -PollMs 200 # the box is there before its text
 Check "inbox121 [$ibTag]: Friends has this PC's link" ($ibLink -like 'https://*/f#NXI1-*') ''
-Check "inbox121 [$ibTag]: and Robin, in the friend inbox" ((Ib-Has 'More for Robin') -and (Ib-Has 'In your friend inbox')) ''
+Check "inbox121 [$ibTag]: and Robin, in the friend inbox" ((Ib-Has 'More for Robin') -and (Ib-Has 'You''re friends')) ''
 [IO.File]::WriteAllText((Ib-File 'app-link.txt'), $ibLink)
 Check "inbox121 [$ibTag]: Casey opened it and asks here, with the page open" ([bool](Wait-Ui -Name 'Add Casey' -Type 'Button' -OffscreenToo -Seconds 30)) ''
 Start-Sleep -Milliseconds 700
 Shot 'inbox-friends-asking'
-Check "inbox121 [$ibTag]: Add asks 'Add Casey?' with no word of turning on" ((Ib-Press 'Add Casey') -and (Ib-Has 'Their key' 8) -and -not (Find-Ui -Name 'This turns on the friend inbox')) ''
+Check "inbox121 [$ibTag]: Add asks 'Add Casey?' with no word of turning on" ((Ib-Press 'Add Casey') -and (Ib-Has 'Their key' 8) -and -not (Find-Ui -Name 'This turns on Friends')) ''
 Check "inbox121 [$ibTag]: Add makes them friends" ((Ib-Press 'Add') -and (Ib-Has 'You and Casey are friends now.' 10) -and (Ib-Has 'More for Casey' 5)) ''
 
 # ---- 5. a suggestion out, a watch invite in
@@ -120,7 +120,7 @@ $ibGot = "$(Ib-Read 'casey-got.txt' 30)"
 Check "inbox121 [$ibTag]: Casey gets it, with the note" ($ibFilm -and $ibGot -eq "$ibFilm|Tonight?") "$ibGot (card: $(if ($ibCard) { $ibCard.Current.Name }))"
 Check "inbox121 [$ibTag]: Casey's watch invite is said" (Ib-Has 'Casey invites you to watch together' 20) ''
 Open-Nav 'Friends'
-[void](Ib-Press 'Watch together (Beta)' 15)
+[void](Ib-Press 'Watch together with Casey' 15) # with a friend on the page, the way in is their card's
 # 1.23 (the security review's S1): Casey's invite names an address Casey typed (127.0.0.1 and a port). A friend's invite of that kind got the
 # one-click card, whose Join dialed the address. It gets no card and no Join of its own: it is filled in under "Connect another way", as in 1.22
 $ibJoin = Wait-Ui -Name "Join Casey's watch party" -Type 'Button' -OffscreenToo -Seconds 4
@@ -152,7 +152,7 @@ $ibToggle = Ib-Switch
 if ($ibToggle) { $ibToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
 Check "inbox121 [$ibTag]: turned off, it says so" ((Ib-Has 'Off.' 8) -and -not (Ib-On)) ''
 Open-Nav 'Friends'
-Check "inbox121 [$ibTag]: Friends then says it is off, with the switch right there, and offers no link" ((Wait-Ui -Name 'The friend inbox is off' -Contains -OffscreenToo -Seconds 10) -and [bool](Find-Ui -Name 'Friend inbox' -Type 'Button' -OffscreenToo) -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit')) ''
+Check "inbox121 [$ibTag]: Friends then says it is off, with the switch right there, and offers no link" ((Wait-Ui -Name 'Turn on Friends to see' -Contains -OffscreenToo -Seconds 10) -and [bool](Find-Ui -Name 'Friends' -Id 'InboxSwitch' -OffscreenToo) -and -not (Find-Ui -Name 'Your friend link' -Type 'Edit')) ''
 Shot 'inbox-friends-off'
 
 # ---- 7. two windows of one data folder
@@ -193,7 +193,7 @@ Remove-Item -LiteralPath (Join-Path $DataDir 'inbox.json.bak') -ErrorAction Sile
 $ibToggle = Ib-Switch
 if ($ibToggle) { $ibToggle.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() }
 $ibKey = Wait-Ui -Name 'Make a new key' -Type 'Button' -OffscreenToo -Seconds 10
-Check "inbox121 [$ibTag]: a damaged key file: Settings says so, offers a new key and says friends must add you again" ($ibKey -and (Ib-Has "couldn't read this PC's friend inbox key") -and (Ib-Has 'Friends must add you again')) ''
+Check "inbox121 [$ibTag]: a damaged key file: Settings says so, offers a new key and says friends must add you again" ($ibKey -and (Ib-Has "couldn't read this PC's key for Friends") -and (Ib-Has 'Friends must add you again')) ''
 Ib-Into $ibKey
 Shot 'inbox-new-key'
 Check "inbox121 [$ibTag]: the new key connects, the button goes, and the old file is kept" ((Ib-Press 'Make a new key') -and (Ib-Has 'Connected.' 15) -and -not (Find-Ui -Name 'Make a new key' -Type 'Button' -OffscreenToo) -and @(Get-ChildItem -LiteralPath $DataDir -Filter 'inbox.json.unreadable-*').Count -eq 1) ''

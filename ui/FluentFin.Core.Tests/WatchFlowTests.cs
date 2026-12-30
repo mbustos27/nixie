@@ -801,13 +801,32 @@ public sealed partial class WatchFlowTests : IDisposable
 
 	// ---- the screen
 
+	/// <summary>Opened for Bob, from a title, with Friends off: turning it on there goes on with that invite, to him and with that title.</summary>
+	[Fact]
+	public async Task Turning_Friends_on_in_the_screen_keeps_the_invite_being_made()
+	{
+		var (sam, bob, alex) = (Make("Sam"), Make("Bob"), Make("Alex"));
+		await Befriend(sam, alex); // first in the list: whoever comes first isn't who gets it
+		await Befriend(sam, bob);
+		await sam.Inbox.SetEnabledAsync(false);
+		using var screen = new WatchTogetherViewModel(sam.Session, sam.Social, sam.Inbox, sam.Flow);
+		screen.Prepare(bob.Inbox.Book!.Me.Me.Id, Task.FromResult<WatchTitleRef?>(Film));
+		Assert.Equal((true, null, ""), (screen.ShowInboxOff, screen.InviteTo?.Label, screen.Notice));
+
+		await screen.TurnOnInboxCommand.ExecuteAsync(null);
+		Assert.Equal((false, "Bob", true, ""), (screen.ShowInboxOff, screen.InviteTo?.Label, screen.CanInvite, screen.Notice));
+		await screen.InviteCommand.ExecuteAsync(null);
+		await Until(() => bob.Flow!.Pending is not null);
+		Assert.Equal(Film, bob.Titles.Asked.Single());
+	}
+
 	[Fact]
 	public async Task The_screen_says_what_is_missing_and_the_switch_is_one_press()
 	{
 		var (sam, bob) = (Make("Sam"), Make("Bob"));
 		using var screen = new WatchTogetherViewModel(sam.Session, sam.Social, sam.Inbox, sam.Flow);
 		Assert.Equal((true, false, false, false, false), (screen.ShowInboxOff, screen.ShowInvite, screen.ShowNoFriends, screen.CanInvite, screen.ShowRelayFacts));
-		Assert.Equal((WatchFlow.InboxOffText, FriendInbox.WhatItDoes), (screen.InboxOffText, screen.WhatInboxDoes));
+		Assert.Equal((WatchFlow.InboxOffText, FriendsSwitch.ShortText, FriendsSwitch.DetailsText), (screen.InboxOffText, screen.WhatInboxDoes, screen.FriendsDetails));
 		Assert.Equal(0, _relay.Calls); // off: nothing was contacted by opening the screen
 
 		await screen.TurnOnInboxCommand.ExecuteAsync(null);

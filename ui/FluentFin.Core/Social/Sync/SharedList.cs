@@ -14,15 +14,21 @@ public sealed record ListVote(
 	[property: JsonPropertyName("t")] PackTitle Title,
 	[property: JsonPropertyName("y")] bool Yes);
 
-/// <summary>One member's whole copy of a list, as they publish it: the list, and only their own votes.</summary>
+/// <summary>
+/// One member's whole copy of a list, as they publish it: the list, and only their own votes. <paramref name="Left"/>: they left it at
+/// <paramref name="NameAt"/>, and the copy holds nothing else. <paramref name="StartedAt"/>: when somebody last asked for the list; an ask from
+/// before a no, or before somebody left, isn't a new one. Nixie 1.21 to 1.23 neither write nor read these two.
+/// </summary>
 public sealed record ListCopy(
 	[property: JsonPropertyName("n")] string Name,
 	[property: JsonPropertyName("na")] long NameAt,
 	[property: JsonPropertyName("e")] IReadOnlyList<ListEntry> Entries,
-	[property: JsonPropertyName("v")] IReadOnlyList<ListVote> Votes);
+	[property: JsonPropertyName("v")] IReadOnlyList<ListVote> Votes,
+	[property: JsonPropertyName("l")] bool Left = false,
+	[property: JsonPropertyName("s")] long StartedAt = 0);
 
-/// <summary>What this PC keeps of a list.</summary>
-public sealed record SharedListSave(string Id, ListCopy Copy, IReadOnlyList<string> Members, IReadOnlyDictionary<string, IReadOnlyList<ListVote>> Votes);
+/// <summary>What this PC keeps of a list. <paramref name="Gone"/>: the members who left it, and when.</summary>
+public sealed record SharedListSave(string Id, ListCopy Copy, IReadOnlyList<string> Members, IReadOnlyDictionary<string, IReadOnlyList<ListVote>> Votes, IReadOnlyDictionary<string, long>? Gone = null);
 
 /// <summary>
 /// Nixie 1.21 (friend sync): a watchlist several people edit with no server in charge. Everyone keeps the whole list and publishes their copy; copies
@@ -42,6 +48,7 @@ public sealed class SharedList
 
 	private readonly string _me;
 	private readonly Dictionary<string, List<ListVote>> _votes = [];
+	private readonly Dictionary<string, long> _gone = [];
 	private List<ListEntry> _entries = [];
 	private long _nameAt;
 
@@ -61,6 +68,15 @@ public sealed class SharedList
 	/// <summary>The ids of the people this PC sends its copy to.</summary>
 	public IReadOnlyList<string> Members { get; }
 
+	/// <summary>When somebody last asked for this list (<see cref="ListCopy"/>).</summary>
+	public long StartedAt { get; private set; }
+
+	/// <summary><paramref name="who"/> said yes: a copy of theirs came, and they haven't left since.</summary>
+	public bool HasJoined(string who) => _votes.ContainsKey(who) && !_gone.ContainsKey(who);
+
+	/// <summary><paramref name="who"/> left. They are sent nothing more.</summary>
+	public bool HasLeft(string who) => _gone.ContainsKey(who);
+
 	/// <summary>The titles on the list, newest first.</summary>
 	public IReadOnlyList<ListEntry> Titles => [.. _entries.Where(e => !e.Removed).OrderByDescending(e => e.At).ThenBy(e => KeyOf(e.Title), StringComparer.Ordinal)];
 
@@ -68,6 +84,9 @@ public sealed class SharedList
 
 	public static SharedList Create(string name, string me, IEnumerable<string> members, DateTimeOffset now) =>
 		new(Guid.NewGuid().ToString("N"), me, CleanName(name), now.ToUnixTimeMilliseconds(), members);
+
+	/// <summary>The one list of two friends (<see cref="OurList"/>), asked for at <paramref name="startedAt"/>. It has no name of its own.</summary>
+	internal static SharedList Between(string id, string me, string friend, long startedAt) => new(id, me, CleanName(null), 0, [friend]) { StartedAt = startedAt };
 
 	/// <summary>Joins a list a friend shared: their copy, sent back to them from now on.</summary>
 	internal static SharedList Join(string id, string me, string from, ListCopy copy, DateTimeOffset now)
@@ -89,6 +108,34 @@ public sealed class SharedList
 		return true;
 	}
 
+	/// <summary>An Undo: puts a title back as it was, added by who added it. It counts as a change made now, so no older copy takes it off again.</summary>
+	public bool Restore(ListEntry was, DateTimeOffset now)
+	{
+		if (Find(was.Title) is { Removed: false } || _entries.Count(e => !e.Removed) >= MaxTitles)
+		{
+			return false;
+		}
+
+		Put(was with { At = Stamp(was.Title, now), Removed = false });
+		return true;
+	}
+
+	/// <summary><paramref name="who"/> left at <paramref name="at"/>. False when that is older than the last time somebody asked.</summary>
+	internal bool MemberLeft(string who, long at) => at >= StartedAt && Members.Contains(who) && _gone.TryAdd(who, at);
+
+	/// <summary>Asks <paramref name="who"/> again after they left; false when they hadn't.</summary>
+	internal bool AskAgain(string who, DateTimeOffset now)
+	{
+		if (!_gone.Remove(who, out var at))
+		{
+			return false;
+		}
+
+		StartedAt = Math.Max(now.ToUnixTimeMilliseconds(), at + 1);
+		_votes.Remove(who);
+		return true;
+	}
+
 	public bool Remove(PackTitle title, DateTimeOffset now)
 	{
 		if (Find(title) is not { Removed: false } there)
@@ -97,6 +144,7 @@ public sealed class SharedList
 		}
 
 		Put(new ListEntry(there.Title, _me, Stamp(there.Title, now), Removed: true));
+		Trim(now); // the marks, also while nobody else is on the list yet and no copy is merged
 		return true;
 	}
 
@@ -131,12 +179,44 @@ public sealed class SharedList
 	public IReadOnlyList<ListEntry> Matches => [.. Titles.Where(t => VotesFor(t.Title).For is { } yes && yes.Contains(_me) && Members.Count > 0 && Members.All(yes.Contains))];
 
 	/// <summary>The copy to publish.</summary>
-	public ListCopy Copy() => new(Name, _nameAt, [.. _entries.OrderBy(e => KeyOf(e.Title), StringComparer.Ordinal)], [.. VotesOf(_me)]);
+	public ListCopy Copy() => new(Name, _nameAt, [.. _entries.OrderBy(e => KeyOf(e.Title), StringComparer.Ordinal)], [.. VotesOf(_me)], StartedAt: StartedAt);
+
+	/// <summary>
+	/// The copy as it is sent. Over what one value may hold (long names), the oldest titles stay out of it: a copy never takes a title off
+	/// by leaving it out, so nothing is lost, and a removal always goes.
+	/// </summary>
+	internal ListCopy CopyToSend()
+	{
+		var copy = Copy();
+		while (!SyncValue.Fits(copy) && copy.Entries.Where(e => !e.Removed).OrderBy(e => e.At).Take(10).ToHashSet() is { Count: > 0 } oldest)
+		{
+			copy = copy with { Entries = [.. copy.Entries.Where(e => !oldest.Contains(e))] };
+		}
+
+		return copy;
+	}
 
 	/// <summary>Takes in <paramref name="from"/>'s copy. True when anything here changed.</summary>
 	internal bool Merge(string from, ListCopy copy, DateTimeOffset now)
 	{
 		var latest = (now + MaxAhead).ToUnixTimeMilliseconds();
+		var joins = !_votes.ContainsKey(from);
+		if (_gone.TryGetValue(from, out var left))
+		{
+			if (copy.StartedAt <= left || copy.StartedAt > latest)
+			{
+				return false; // a copy from before they left
+			}
+
+			_gone.Remove(from); // they asked for the list again
+			joins = true;
+		}
+
+		if (copy.StartedAt > StartedAt && copy.StartedAt <= latest)
+		{
+			StartedAt = copy.StartedAt;
+		}
+
 		var before = _entries.ToHashSet();
 		var name = Name;
 		foreach (var read in (copy.Entries ?? []).Take(MaxTitles + MaxMarks))
@@ -162,18 +242,23 @@ public sealed class SharedList
 		var votes = (copy.Votes ?? []).Take(MaxTitles).Where(v => v is not null && HasCleanIds(v.Title)).ToList();
 		var votesChanged = !votes.SequenceEqual(VotesOf(from));
 		_votes[from] = votes;
-		return votesChanged || Name != name || !before.SetEquals(_entries);
+		return joins || votesChanged || Name != name || !before.SetEquals(_entries);
 	}
 
-	internal SharedListSave Save() => new(Id, Copy(), Members, _votes.Where(p => p.Key != _me).ToDictionary(p => p.Key, p => (IReadOnlyList<ListVote>)[.. p.Value]));
+	internal SharedListSave Save() => new(Id, Copy(), Members, _votes.Where(p => p.Key != _me).ToDictionary(p => p.Key, p => (IReadOnlyList<ListVote>)[.. p.Value]), new Dictionary<string, long>(_gone));
 
 	internal static SharedList Load(SharedListSave save, string me)
 	{
-		var list = new SharedList(save.Id, me, save.Copy.Name, save.Copy.NameAt, save.Members) { _entries = [.. save.Copy.Entries] };
+		var list = new SharedList(save.Id, me, save.Copy.Name, save.Copy.NameAt, save.Members) { _entries = [.. save.Copy.Entries], StartedAt = save.Copy.StartedAt };
 		list._votes[me] = [.. save.Copy.Votes];
 		foreach (var (who, votes) in save.Votes)
 		{
 			list._votes[who] = [.. votes];
+		}
+
+		foreach (var (who, at) in save.Gone ?? new Dictionary<string, long>())
+		{
+			list._gone[who] = at;
 		}
 
 		return list;
