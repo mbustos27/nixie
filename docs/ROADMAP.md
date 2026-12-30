@@ -1,11 +1,11 @@
 # Nixie roadmap
 
-Updated 2026-12-29, 10:07 PM PT: **development resumed** by the owner. In progress, nothing released yet:
+Updated 2026-12-30, 5:01 AM PT: **1.24.0 is released** (5:00 AM PT, tag v1.24.0, built on GitHub from 80dd7799; eight files).
 
-- **Desktop 1.23.12 (fix release):** the Home review's leftovers (Back asks again after a failed read, an older refresh can't overwrite a newer one, Editorial checked), the 1.23.11 review's leftover Minors, and a bug hunt of the title pages, whose findings are fixed here or queued.
-- **Watch together, first in line (the owner, 2026-12-29: "really work on that whole system"):** the first real use between two PCs connected through the relay, and then nothing visible happened for the person who joined. Outside the player no screen shows a party, and nothing opens the leader's title for the friend. Being built: a party bar on every page in the four themes, the leader's title starting by itself on the friend's PC, pause, play and seek from either side, waiting for each other, reconnecting, a log of what a party did, and a check with two copies of the app. **It ships alone as desktop 1.24.0 as soon as it passes (the owner, 2026-12-29);** Friends and the 1.23.12 fixes follow in the releases after it.
-- **Friends, one modern system (the owner, 2026-12-29):** one switch instead of three; what a friend sees is asked once, when they are added; large friend cards with the poster of what they watch; suggestions as posters; a list two friends share, on screen for the first time; a Friends entry with a count in every theme. The relay stays as it is. It ships after 1.24.0.
-- **TV 1.5.4 (fix release with "Made by Nixie"):** a second review of the collections, subtitle and display-mode leftovers, the flaky Home test, a lint failure that came with 1.5.3, and parity with desktop 1.23.8 to 1.23.11. It needs the owner's signature.
+- **Released: Watch together, reworked (1.24.0).** What one person in a party starts opens and plays on the other's PC at the same place, and the next episode follows. Either side pauses, plays and moves. A party bar is on every page in the four themes, a question comes first when something else is playing, and the log says what a party did without names or titles. Both PCs need 1.24.0. Checked with two copies of the app on fake servers; not yet between two homes. Left for later: a leader who pauses and plays during their own stall leaves the other side paused until the stream moves.
+- **Next, the fix release (1.24.1 or later):** Home's leftovers, small fixes, and the title pages (Resume and Play from start after stopping part way, watched marks, refused season lists). The title pages are reviewed; Home's review fixes are being finished.
+- **Then Friends, one modern system:** built on its branch: one switch, a large card for the friend with the art of what they watch, suggestions as posters, and Our list, which two friends share. Being tested in the four themes.
+- **TV 1.5.4 (fix release with "Made by Nixie"):** built and reviewed; it waits for the owner's signature.
 
 Updated 2026-12-29, 1:40 AM PT: **1.23.11 is released** (1:35 AM PT, tag v1.23.11, built on GitHub from f44a4d1b; eight files). **Development from the coordinating session is paused** by the owner from this release until they say to resume; the queue below is where it picks up.
 
