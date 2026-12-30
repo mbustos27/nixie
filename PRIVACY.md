@@ -1,6 +1,6 @@
 # Nixie's privacy policy
 
-*Last updated for Nixie 1.23 (December 2026).*
+*Last updated for Nixie 1.24 (December 2026).*
 
 Nixie is a free, open-source (GPL-3.0) Windows app for watching films and shows from a Jellyfin or Silo server. It has no account of its own, no
 analytics, no telemetry and no crash reporting. **Nixie collects nothing about you.** What it keeps, it keeps on your PC,
