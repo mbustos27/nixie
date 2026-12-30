@@ -1,10 +1,14 @@
 # Nixie roadmap
 
+Updated 2026-12-30, 11:53 AM PT: **1.25.0 is released** (11:52 AM PT, tag v1.25.0, built on GitHub from 20b1f193).
+
+- **Released: Friends, one modern page (1.25.0).** One switch, a large card for the friend with the art of what they watch, suggestions as posters, and Our list, which two friends share. Our list needs 1.25.0 on both PCs. Checked with two copies of the app on fake servers; not yet between two homes.
+- **Next, the desktop fix release (1.25.1):** Play naming another title after Back from the player to Home (Classic, Cinematic), where Back lands in Editorial and Drive-in, small Friends leftovers, month-first and 12-hour texts in the last places.
+- **Next, TV 1.5.5:** what desktop 1.24.1 fixed, where the TV had it too, and 1.5.4's leftovers. Built; the review's findings are being fixed, then it waits for the owner's signature.
+
 Updated 2026-12-30, 10:26 AM PT: **1.24.1 is released** (10:25 AM PT, tag v1.24.1, built on GitHub from 95c8298d).
 
 - **Released: fixes for Home and the title pages (1.24.1).** Resume and Play from start show right after a stop and clear when a title is marked watched. Seasons that couldn't be loaded offer Try again. Back to Home reads failed rows again. A title is said gone only by the server's own answer about it. Dates are month first.
-- **Next: Friends, one modern system.** One switch, a large card for the friend with the art of what they watch, suggestions as posters, and Our list, which two friends share. Reviewed; the review's fixes are being made and tested.
-- **For a later fix release:** after Back from the player to Home, Play can name another title (Classic, Cinematic); Editorial's Back to Home can land on Full details; Drive-in's Back to a show can land a little off; collection tiles still say "until Sun 29 Nov"; update times are still 24-hour.
 
 Updated 2026-12-30, 5:01 AM PT: **1.24.0 is released** (5:00 AM PT, tag v1.24.0, built on GitHub from 80dd7799; eight files).
 
