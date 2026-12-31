@@ -1,10 +1,14 @@
 # Nixie roadmap
 
+Updated 2026-12-30, 11:41 PM PT: **1.25.2 is released** (11:39 PM PT, tag v1.25.2, built on GitHub from 79727e21).
+
+- **Released: a fix for Our list (1.25.2).** A title a friend added just before Friends was turned off is there when it is turned on again. Not checked: two homes through the real friend server.
+- **Known, minor:** if the first read after turning Friends on fails, an unanswered request to start a list can still arrive late (the friend's next change, or up to 15 days).
+
 Updated 2026-12-30, 4:10 PM PT: **1.25.1 is released** (4:08 PM PT, tag v1.25.1, built on GitHub from 40bd6e2e).
 
 - **Released: the desktop fix release (1.25.1).** A title a friend adds to Our list while Friends is off here shows within seconds of turning it on (was up to an hour); lists come back sooner when their file is busy or damaged; Home's Play names the right title after the player; Back to a show keeps the episode height; dates month first and 12-hour times in the last places.
 - **TV 1.5.5 (fix release):** released 2026-12-30 at 9:30 PM PT and installed on the box. What desktop 1.24.1 fixed, where the TV had it too, 1.5.4's leftovers, and the highlight lost in Library after a letter jump or a new sort. Checked on the emulator with stand-in servers, not yet on a TV with a real server.
-- **For a later fix release:** a title that waited unread when Friends was turned off can stay missing until the friend's next list change; one watch party test waits a fixed 40 ms and can fail on a busy PC.
 
 Updated 2026-12-30, 11:53 AM PT: **1.25.0 is released** (11:52 AM PT, tag v1.25.0, built on GitHub from 20b1f193).
 
