@@ -1,10 +1,14 @@
 # Nixie roadmap
 
+Updated 2026-12-30, 4:10 PM PT: **1.25.1 is released** (4:08 PM PT, tag v1.25.1, built on GitHub from 40bd6e2e).
+
+- **Released: the desktop fix release (1.25.1).** A title a friend adds to Our list while Friends is off here shows within seconds of turning it on (was up to an hour); lists come back sooner when their file is busy or damaged; Home's Play names the right title after the player; Back to a show keeps the episode height; dates month first and 12-hour times in the last places.
+- **Next, TV 1.5.5:** what desktop 1.24.1 fixed, where the TV had it too, and 1.5.4's leftovers. The basics check found two places in Library where the highlight was lost (a letter jump, and changing the sort); both are being fixed and rechecked, then it waits for the owner's signature.
+- **For a later fix release:** a title that waited unread when Friends was turned off can stay missing until the friend's next list change; one watch party test waits a fixed 40 ms and can fail on a busy PC.
+
 Updated 2026-12-30, 11:53 AM PT: **1.25.0 is released** (11:52 AM PT, tag v1.25.0, built on GitHub from 20b1f193).
 
 - **Released: Friends, one modern page (1.25.0).** One switch, a large card for the friend with the art of what they watch, suggestions as posters, and Our list, which two friends share. Our list needs 1.25.0 on both PCs. Checked with two copies of the app on fake servers; not yet between two homes.
-- **Next, the desktop fix release (1.25.1):** Play naming another title after Back from the player to Home (Classic, Cinematic), where Back lands in Editorial and Drive-in, small Friends leftovers, month-first and 12-hour texts in the last places.
-- **Next, TV 1.5.5:** what desktop 1.24.1 fixed, where the TV had it too, and 1.5.4's leftovers. Built; the review's findings are being fixed, then it waits for the owner's signature.
 
 Updated 2026-12-30, 10:26 AM PT: **1.24.1 is released** (10:25 AM PT, tag v1.24.1, built on GitHub from 95c8298d).
 
