@@ -240,6 +240,12 @@ address, never names or titles. Turning it off deletes what it holds." Add it to
   fifth try once an hour. Something of theirs arriving here ends the wait, and the waits start over: any copy of a shared list (it is written when it changed,
   or when Friends came on again there), and of their status the first one since a write last got in. A 429's wait is never shortened. A step lets
   friends in before it writes to them (1.25.1), so what they answer at once isn't turned away.
+- **Unread when Friends goes off (1.25.2):** revoking a grant deletes what that friend left in the box, and their Nixie takes it for delivered. So a
+  step that shuts somebody out reads the box once first, for 2 seconds at most. A read that fails or takes longer is given up: they are shut out
+  all the same, and what was unread is lost here. Who gets what is asked again after it. Nothing is read when Nixie only takes back what an
+  earlier run left, and nothing is taken in from a friend who was removed for good, until they are added again. For what still slips
+  through, a friend's copy of a shared list that lacks a title or a removal sent to them makes this PC write its copy once more, at most once an
+  hour until a copy of theirs has it all. Nothing is written while Friends is off.
 - **A profile with an age limit never sends a title:** "What I'm watching" then says that something is watched, without the title, and
   the menu says so. A profile switch drops the title that was read for the profile before. The answer has three values: no limit, a
   limit, can't be told. It is asked when status comes on and for each title. The age-limit text shows only for a known limit; while it

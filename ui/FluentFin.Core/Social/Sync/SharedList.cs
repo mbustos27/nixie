@@ -196,6 +196,13 @@ public sealed class SharedList
 		return copy;
 	}
 
+	/// <summary>1.25.2: <paramref name="theirs"/> has a title, or a removal, of <paramref name="mine"/> not at all or only as it was before.</summary>
+	internal static bool Misses(ListCopy theirs, ListCopy mine)
+	{
+		var there = (theirs.Entries ?? []).Where(e => e?.Title is not null).ToList();
+		return mine.Entries.Any(m => !there.Exists(t => WatchedTitle.SameIds(t.Title, m.Title) && t.At >= m.At));
+	}
+
 	/// <summary>Takes in <paramref name="from"/>'s copy. True when anything here changed.</summary>
 	internal bool Merge(string from, ListCopy copy, DateTimeOffset now)
 	{

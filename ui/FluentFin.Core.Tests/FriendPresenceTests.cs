@@ -1238,6 +1238,9 @@ internal sealed class StatusRelay(Func<DateTimeOffset> now) : HttpMessageHandler
 	/// <summary>Answers in the relay's place when it gives one: a relay that is out, busy, or has no such route.</summary>
 	public Func<HttpRequestMessage, HttpResponseMessage?>? Hook { get; set; }
 
+	/// <summary>Requests that get no answer at all: they wait until the caller gives up.</summary>
+	public Func<HttpRequestMessage, bool>? Hangs { get; set; }
+
 	/// <summary>Every request as it came, answered by <see cref="Hook"/> or not: who asked, what ("PUT slot"), and of which box.</summary>
 	public ConcurrentQueue<(string Who, string What, string Box, string Path)> Seen { get; } = new();
 
@@ -1251,6 +1254,11 @@ internal sealed class StatusRelay(Func<DateTimeOffset> now) : HttpMessageHandler
 		var body = request.Content is { } content ? await content.ReadAsStringAsync(ct) : "";
 		_calls.Enqueue((who, part[1] != "box"));
 		Seen.Enqueue((who, $"{request.Method.Method} {part[1]}", part.Length > 2 ? part[2] : "", request.RequestUri.AbsolutePath));
+		if (Hangs?.Invoke(request) == true)
+		{
+			await Task.Delay(Timeout.Infinite, ct);
+		}
+
 		if (Hook?.Invoke(request) is { } instead)
 		{
 			return instead;

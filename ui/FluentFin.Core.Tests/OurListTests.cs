@@ -121,6 +121,67 @@ public sealed class OurListTests : IDisposable
 		Assert.Equal(OurListState.Shared, State(again, bob.Me));
 	}
 
+	/// <summary>1.25.2: Bob's title is in Sam's box, not read yet, when Sam turns Friends off. Bob's Nixie took it for delivered, and wrote it again only with his next change.</summary>
+	[Fact]
+	public async Task A_title_not_read_yet_when_Friends_goes_off_is_on_the_list_when_it_is_on_again()
+	{
+		var (before, bob) = await Shared();
+		var sams = before.Me;
+		await before.Status.DisposeAsync();
+		await before.Inbox.DisposeAsync();
+		var refused = 0;
+		_w.Relay.Hook = r =>
+		{
+			if (r.Method != HttpMethod.Get || r.RequestUri!.AbsolutePath != $"/slot/{sams.BoxHash}")
+			{
+				return null;
+			}
+
+			Interlocked.Increment(ref refused);
+			return new HttpResponseMessage(System.Net.HttpStatusCode.TooManyRequests);
+		};
+		// Sam's Nixie starts again, at the app's own pace. Told "slow down", its next step is most of a minute off, whatever happens: only the switch reads before that
+		var sam = _w.Make("Sam", before.Folder, before.Settings, realPace: true);
+		await sam.Inbox.StartAsync();
+		await Until(() => Volatile.Read(ref refused) > 0);
+		var writes = BobsWrites();
+		Assert.Null(await bob.Status.Adds(sams, Severance));
+		await Until(() => BobsWrites() > writes);
+		await bob.Inbox.Hold(FriendInbox.Sleep, true); // his Nixie is away from here on: nothing writes it again
+		Assert.Equal(["Heat"], Names(sam.Status.ListWith(bob.Me)));
+
+		_w.Relay.Hook = null;
+		var reads = _w.Relay.Count("GET slot", sams);
+		Assert.Equal(["Heat"], Names(sam.Status.ListWith(bob.Me)));
+		await sam.Inbox.SetEnabledAsync(false);
+		Assert.Equal((0, OurListState.None), (_w.Relay.GrantsOf(sams), State(sam, bob.Me)));
+		Assert.Equal(reads + 1, _w.Relay.Count("GET slot", sams)); // the switch's own
+		await sam.Inbox.SetEnabledAsync(true);
+		await Until(() => sam.Status.ListWith(bob.Me).Titles.Count > 0);
+		Assert.Equal(["Heat", "Severance"], Names(sam.Status.ListWith(bob.Me)));
+
+		int BobsWrites() => _w.Relay.Seen.ToArray().Count(s => s.Who == bob.Me.BoxHash && s.What == "PUT slot");
+	}
+
+	/// <summary>The read before a friend is shut out gets no answer, and every other call does: the five seconds there are to take things back are not spent on it.</summary>
+	[Fact]
+	public async Task Friends_off_takes_everything_back_when_the_box_cannot_be_read()
+	{
+		var (sam, bob) = await Shared();
+		var sams = sam.Me;
+		Assert.Equal((1, 1), (_w.Relay.SlotsFrom(sams), _w.Relay.GrantsOf(sams)));
+		_w.Relay.Hangs = r => r.Method == HttpMethod.Get && r.RequestUri!.AbsolutePath == $"/slot/{sams.BoxHash}";
+		var started = System.Diagnostics.Stopwatch.StartNew();
+		await sam.Inbox.SetEnabledAsync(false);
+		Assert.Equal((0, 0), (_w.Relay.SlotsFrom(sams), _w.Relay.GrantsOf(sams)));
+		Assert.InRange(started.Elapsed, TimeSpan.FromSeconds(1.5), sam.Status.CleanUpWithin); // the read was tried, and given up
+
+		_w.Relay.Hangs = null;
+		await sam.Inbox.SetEnabledAsync(true);
+		await Until(() => State(sam, bob.Me) == OurListState.Shared && _w.Relay.SlotsFrom(sams) == 1);
+		Assert.Equal(["Heat"], Names(sam.Status.ListWith(bob.Me)));
+	}
+
 	[Fact]
 	public async Task Two_who_each_begin_one_while_the_other_is_away_have_one_list()
 	{

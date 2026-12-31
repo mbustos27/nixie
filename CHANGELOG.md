@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.25.2 - 2026-12-30
+
+A fix for Our list.
+
+- **Friends**
+  - A title a friend added to Our list just before you turned Friends off is there when you turn it on again.
+
+Not checked: two homes through the real friend server.
+
 ## 1.25.1 - 2026-12-30
 
 Fixes for Friends and Home.

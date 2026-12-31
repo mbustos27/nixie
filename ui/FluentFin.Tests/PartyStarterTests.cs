@@ -26,8 +26,9 @@ public sealed class PartyStarterTests
 	private string? _playing;
 	private IWatchPlayer? _player;
 	private int _attention;
+	private Action? _onLook; // each time the starter looks for the player
 
-	private PartyStarter Starter(Action? onOpen = null)
+	private PartyStarter Starter(Action? onOpen = null, TimeSpan? playerWait = null)
 	{
 		_navigation.Setup(x => x.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", It.IsAny<object?>(), It.IsAny<bool>())).Returns((string _, object? request, bool _) =>
 		{
@@ -36,11 +37,11 @@ public sealed class PartyStarterTests
 			onOpen?.Invoke();
 			return true;
 		});
-		return new(_navigation.Object, () => _open, () => _signedIn, act => act(), () => _playing, () => _player, () => _attention++, NullLogger.Instance)
+		return new(_navigation.Object, () => _open, () => _signedIn, act => act(), () => _playing, () => { _onLook?.Invoke(); return _player; }, () => _attention++, NullLogger.Instance)
 		{
 			Look = TimeSpan.FromMilliseconds(5),
 			PageWait = TimeSpan.FromMilliseconds(100),
-			PlayerWait = TimeSpan.FromMilliseconds(300),
+			PlayerWait = playerWait ?? TimeSpan.FromMilliseconds(300),
 		};
 	}
 
@@ -120,11 +121,8 @@ public sealed class PartyStarterTests
 		Assert.Empty(_asked);
 		_signedIn = true;
 		Assert.False(await Starter(() => _open = false).StartAsync(film, At, false, () => _still)); // the page didn't come up
-		var starter = Starter(() => _ = Task.Run(async () =>
-		{
-			await Task.Delay(40);
-			_open = false; // Back on the loading screen
-		}));
+		// Back on the loading screen: the page is up, and the starter has begun to look for its player. The long wait only bounds a busy PC
+		var starter = Starter(() => _onLook = () => _open = false, playerWait: TimeSpan.FromSeconds(30));
 		await Assert.ThrowsAsync<OperationCanceledException>(() => starter.StartAsync(film, At, false, () => _still)); // the person's own way out, not a failure
 	}
 

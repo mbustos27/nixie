@@ -105,6 +105,28 @@ public sealed partial class FriendSync
 		}
 	}
 
+	/// <summary>
+	/// 1.25.2, under <see cref="_lock"/>: <paramref name="from"/>'s copy of a list came. Friends going off there empties their box, with what they hadn't
+	/// read yet, and this PC took it for delivered: the title came only with the next change here, or after 15 days. A copy without what was sent
+	/// is the sign of it, so the list is written once more; at most once an hour, for two copies that never become the same.
+	/// </summary>
+	private void SendAgainIfMissed(InboxAddress from, SharedList list, ListCopy theirs)
+	{
+		var key = (from.BoxHash, FriendSyncClient.Tag(_me, ValueKind.List, list.Id, from));
+		if (!SharedList.Misses(theirs, list.CopyToSend()))
+		{
+			_again.Remove(key);
+			_againAt.Remove(key);
+			return;
+		}
+
+		var now = _now();
+		var due = _againAt.TryGetValue(key, out var last) && last + RefusedLater > now ? last + RefusedLater : now;
+		_again[key] = due;
+		due = WaitOf(key) is { } wait && wait > due ? wait : due; // a 429's wait is kept
+		_nextDue = _nextDue < due ? _nextDue : due;
+	}
+
 	/// <summary>The longest a presence is good for after its writer's signed time: 15 minutes, and the 10 two clocks the relay takes can be apart.</summary>
 	private static readonly TimeSpan PresenceLasts = TimeSpan.FromMinutes(25);
 
@@ -142,6 +164,8 @@ public sealed partial class FriendSync
 	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _refused = [];
 	private readonly Dictionary<(string Box, string Tag), int> _refusals = [];
 	private readonly HashSet<string> _heard = []; // by box: their status ended a wait since the last write that got in; the next one doesn't
+	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _again = []; // 1.25.2: a list to write once more, and from when (SendAgainIfMissed)
+	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _againAt = []; // when that was last done, until a copy of theirs has it all
 	// 1.23: a box that answered "slow down" (429), until when. Apart from _refused: nothing on this PC shortens what the relay asked for, not
 	// the person choosing again (TryAgain), not the friend's status arriving
 	private readonly Dictionary<(string Box, string Tag), DateTimeOffset> _slowed = [];
@@ -153,6 +177,7 @@ public sealed partial class FriendSync
 		var slowed = _slowed.TryGetValue(key, out var b) ? b : (DateTimeOffset?)null;
 		return refused is null || slowed > refused ? slowed ?? refused : refused;
 	}
+	private readonly HashSet<string> _forgotten = []; // by id: removed for good (ForgetOurs) and not a contact since; what they left in the box is nobody's
 	private DateTimeOffset? _nextDue;
 	private readonly Dictionary<string, InboxAddress> _known = []; // by box: who was a contact in this run, to say "offline" to after they were removed
 	private WatchHistory _history;
@@ -374,6 +399,56 @@ public sealed partial class FriendSync
 
 	// ---- the relay
 
+	/// <summary>
+	/// The longest the read before somebody is shut out may take: a relay that answers everything else must not use up the few seconds there are to
+	/// take things back when Friends goes off.
+	/// </summary>
+	private static readonly TimeSpan FirstReadWithin = TimeSpan.FromSeconds(2);
+
+	/// <summary>
+	/// 1.25.2: shutting somebody out deletes what they left here, and their Nixie takes that for delivered: a title for our list, or the question about
+	/// one, is read first. Best effort: a read that fails or hangs never keeps anybody let in. True when the box was asked. With nobody of them known
+	/// (what an earlier run left is being taken back), or only people removed for good, nothing could be used, and it isn't.
+	/// </summary>
+	private async Task<bool> ReadBeforeShutOutAsync(IReadOnlyList<SyncContact> contacts, Run run, CancellationToken ct)
+	{
+		var wanted = contacts.Select(c => c.Address.BoxHash).ToHashSet();
+		lock (_lock)
+		{
+			if (!_granted.Any(box => !wanted.Contains(box) && _known.TryGetValue(box, out var who) && !_forgotten.Contains(who.Id)))
+			{
+				return false;
+			}
+		}
+
+		var first = new Run();
+		using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		limit.CancelAfter(FirstReadWithin);
+		try
+		{
+			await ReadAsync(contacts, first, limit.Token);
+		}
+		catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+		{
+			// too slow: the step goes on without it
+		}
+
+		run.Changed |= first.Changed;
+		return true;
+	}
+
+	/// <summary>Someone removed for good who is a contact again counts again, with what they left in the box meanwhile: it is read from the start.</summary>
+	private void Remember(IReadOnlyList<SyncContact> contacts)
+	{
+		lock (_lock)
+		{
+			if (_forgotten.RemoveWhere(id => contacts.Any(c => c.Address.Id == id)) > 0)
+			{
+				_cursor = 0;
+			}
+		}
+	}
+
 	/// <summary>One step: lets contacts in and takes access back, sends what changed, reads what others changed. Steps never overlap.</summary>
 	public async Task<SyncTick> TickAsync(CancellationToken ct = default)
 	{
@@ -389,6 +464,19 @@ public sealed partial class FriendSync
 			// what is no longer shared is taken back before anyone's key is shut out: a friend who was removed is told "offline" first, as one
 			// set to Nothing is, and only then loses their way into this box
 			var run = new Run();
+			Remember(contacts);
+			if (await ReadBeforeShutOutAsync(contacts, run, ct))
+			{
+				// that can have taken a while: who gets what is asked again, so nothing goes out at a level the person has changed since
+				if (!_enabled() || _contacts() is not { } fresh)
+				{
+					return new SyncTick(run.Changed, 0, InboxFailure.None, _pace.Next(InFront, HasPush));
+				}
+
+				contacts = fresh;
+				Remember(contacts);
+			}
+
 			// 1.25.1: friends are let in before anything is written to them: what they get tells their Nixie that this one is there, and its
 			// answer, a second later, was turned away. With somebody to shut out it is after that: the box may be full
 			var wanted = contacts.Select(c => c.Address.BoxHash).ToHashSet();
@@ -467,6 +555,8 @@ public sealed partial class FriendSync
 					_slowed.Clear();
 					_refusals.Clear();
 					_heard.Clear();
+					_again.Clear();
+					_againAt.Clear();
 					_histories.Clear();
 					_presences.Clear();
 					// a friend's question about "our list" stays: it isn't answered, and their Nixie writes it again only after days
@@ -710,7 +800,8 @@ public sealed partial class FriendSync
 			// in front again after a while behind: the value the relay holds would outlast a crash by up to 15 minutes, so it is written anew
 			// with the short time. Going behind writes nothing (a write for every change of focus): NextDue renews it at half its time.
 			var due = sent is null || sent.Print != w.Print || now - sent.At >= (sent.Until - sent.At) / 2
-				|| (w.Kind == ValueKind.Presence && w.Keep < sent.Until - sent.At && sent.Until - now > w.Keep);
+				|| (w.Kind == ValueKind.Presence && w.Keep < sent.Until - sent.At && sent.Until - now > w.Keep)
+				|| (_again.TryGetValue(key, out var again) && now >= again);
 			if (!due || (w.Kind == ValueKind.Presence && sent is null && _presence.State == PresenceState.Offline) || (WaitOf(key) is { } wait && now < wait))
 			{
 				continue;
@@ -745,6 +836,11 @@ public sealed partial class FriendSync
 					_slowed.Remove(key);
 					_refusals.Remove(key);
 					_heard.Remove(key.BoxHash);
+					if (_again.Remove(key) && sent?.Print == w.Print)
+					{
+						_againAt[key] = now;
+					}
+
 					run.Written++;
 				}
 				else
@@ -761,7 +857,9 @@ public sealed partial class FriendSync
 			// a value is due again at half its time; one a box turned away, when that box may be tried again
 			_nextDue = wanted.Select(w => (w.To.BoxHash, w.Tag)).Concat(_sent.Keys.Where(k => !keys.Contains(k) && WaitOf(k) is not null))
 				.Select(k => WaitOf(k) is { } wait && wait > now ? wait
-					: _sent.TryGetValue(k, out var s) && keys.Contains(k) ? s.At + ((s.Until - s.At) / 2) : (DateTimeOffset?)null)
+					: _sent.TryGetValue(k, out var s) && keys.Contains(k)
+						? (_again.TryGetValue(k, out var again) && again < s.At + ((s.Until - s.At) / 2) ? again : s.At + ((s.Until - s.At) / 2))
+						: (DateTimeOffset?)null)
 				.Min();
 		}
 
@@ -791,7 +889,14 @@ public sealed partial class FriendSync
 
 	private async Task ReadAsync(IReadOnlyList<SyncContact> contacts, Run run, CancellationToken ct)
 	{
-		var known = contacts.Select(c => c.Address).ToList();
+		List<InboxAddress> known;
+		lock (_lock)
+		{
+			// with those who are about to be shut out: what they left is read first (ReadBeforeShutOutAsync)
+			known = [.. contacts.Select(c => c.Address).Concat(_granted.Select(box => _known.GetValueOrDefault(box)).OfType<InboxAddress>()).DistinctBy(a => a.BoxHash)
+				.Where(a => !_forgotten.Contains(a.Id))];
+		}
+
 		for (var page = 0; page < MaxPages; page++)
 		{
 			var call = await _client.ReadAsync(_cursor, ct);
@@ -809,7 +914,7 @@ public sealed partial class FriendSync
 					{
 						lock (_lock)
 						{
-							run.Changed |= Take(from, value, row.Left);
+							run.Changed |= !_forgotten.Contains(from.Id) && Take(from, value, row.Left); // removed for good while this was read
 						}
 					}
 				}
@@ -883,7 +988,9 @@ public sealed partial class FriendSync
 					}
 
 					_seen[seen] = value.At;
-					return list.Merge(from.Id, copy, _now());
+					var changed = list.Merge(from.Id, copy, _now());
+					SendAgainIfMissed(from, list, copy);
+					return changed;
 				}
 
 				if (_left.TryGetValue(value.Id, out var no) && copy.StartedAt <= no.At)

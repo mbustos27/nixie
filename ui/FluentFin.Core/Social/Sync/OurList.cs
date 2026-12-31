@@ -209,11 +209,12 @@ public sealed partial class FriendSync
 		}
 	}
 
-	/// <summary>A friend was removed for good: their list goes from this PC with them.</summary>
+	/// <summary>A friend was removed for good: their list goes from this PC with them. Until they are a contact again, nothing they left on the relay is taken in.</summary>
 	public void ForgetOurs(string friendId)
 	{
 		lock (_lock)
 		{
+			_forgotten.Add(friendId);
 			foreach (var list in _lists.Values.Where(l => l.Members.Contains(friendId)).ToList())
 			{
 				_lists.Remove(list.Id);

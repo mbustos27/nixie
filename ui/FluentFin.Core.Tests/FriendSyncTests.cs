@@ -593,6 +593,192 @@ public sealed class FriendSyncTests
 		Assert.Equal(refused + turnedAway, w.Relay.Refused);
 	}
 
+	/// <summary>
+	/// 1.25.2: Sam's new title reached Alex's box, and Alex's Friends went off before it was read. That empties the box, and Sam's Nixie took the title
+	/// for delivered: it came with Sam's next change, or after 15 days. The step that shuts Sam out reads it first.
+	/// </summary>
+	[Fact]
+	public async Task A_title_not_read_yet_when_Friends_goes_off_is_there_when_it_is_on_again()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.None);
+		var id = await OneList(w, sam, alex);
+		sam.Sync.WithLists(l => l[id].Add(Film(2), w.Now));
+		await sam.Sync.TickAsync(); // in Alex's box, unread
+
+		var friends = alex.Contacts;
+		alex.Contacts = []; // as the app does it: nobody is a contact
+		var written = w.Relay.Writes;
+		await alex.Sync.TickAsync();
+		await alex.Sync.TickAsync();
+		Assert.False(alex.Sync.HoldsAnything);
+		Assert.Equal((written, 0), (w.Relay.Writes, w.Relay.From(alex.Me))); // nothing of Alex's goes out, and what was there is taken back
+		var calls = w.Relay.Calls;
+		await alex.Sync.TickAsync();
+		Assert.Equal(calls, w.Relay.Calls); // and off is not one request
+
+		alex.Contacts = friends;
+		await alex.Sync.TickAsync(); // Sam's Nixie is closed: it isn't needed
+		Assert.Equal([1, 2], Numbers(alex, id));
+		Assert.Equal([1, 2], Numbers(sam, id));
+	}
+
+	/// <summary>The read before Alex is shut out is slow, and meanwhile the person sets Kim to less: the step goes on with that, not with what it began with.</summary>
+	[Fact]
+	public async Task What_is_shared_is_asked_again_after_a_slow_first_read()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence);
+		var kim = w.Device("Kim");
+		kim.Contacts = [new(sam.Me)];
+		sam.Contacts = [new(alex.Me, Share: SyncShare.Presence), new(kim.Me, Share: SyncShare.Presence | SyncShare.Watching)];
+		await w.Settle();
+		Assert.Equal(PresenceState.Online, kim.Sync.PresenceOf(sam.Me).State);
+
+		sam.Contacts = [new(kim.Me, Share: SyncShare.Presence | SyncShare.Watching)]; // Alex is removed, and a film starts
+		sam.Sync.Record(Left(new WatchedTitle(Film(1)), 100, w.Now));
+		w.Relay.HangingRead = () =>
+		{
+			sam.Contacts = [new(kim.Me)]; // Kim: Nothing
+			w.Relay.HangingRead = null;
+		};
+		await sam.Sync.TickAsync();
+		Assert.DoesNotContain((sam.Me.BoxHash, alex.Me.BoxHash), w.Relay.Grants);
+		await kim.Sync.TickAsync();
+		Assert.Equal((PresenceState.Offline, 0), (kim.Sync.PresenceOf(sam.Me).State, kim.Sync.HistoryOf(sam.Me).Entries.Count));
+	}
+
+	/// <summary>Nixie closing during that read ends the step, as it does anywhere else in it.</summary>
+	[Fact]
+	public async Task A_step_cancelled_during_the_first_read_ends()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.Presence);
+		await w.Settle();
+		sam.Contacts = [];
+		using var closing = new CancellationTokenSource();
+		w.Relay.HangingRead = closing.Cancel;
+		await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sam.Sync.TickAsync(closing.Token));
+		Assert.Contains((sam.Me.BoxHash, alex.Me.BoxHash), w.Relay.Grants); // not done, and still known to be
+		w.Relay.HangingRead = null;
+		await sam.Sync.TickAsync();
+		Assert.DoesNotContain((sam.Me.BoxHash, alex.Me.BoxHash), w.Relay.Grants);
+	}
+
+	/// <summary>
+	/// Alex is removed while the relay is out of reach, and the Undo runs out: the list is gone. When the relay is back, what Alex left in the box is
+	/// not taken for a new question. Added again, Alex counts again, also with what was in the box all along.
+	/// </summary>
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)] // the box is read, and shutting Alex out goes on failing until after they are added again
+	public async Task What_a_friend_removed_for_good_left_is_not_a_new_question_until_they_are_added_again(bool shutOut)
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.None);
+		var kim = w.Device("Kim");
+		kim.Contacts = [new(sam.Me)];
+		var id = OurList.IdOf(sam.Me, alex.Me); // "our list": a question about it outlives the friend, any other goes with them
+		await w.Settle();
+		sam.Sync.AddToOurs(alex.Me, Film(1));
+		await w.Everyone();
+		Assert.True(alex.Sync.AcceptOurs(sam.Me));
+		await w.Everyone();
+		await w.Everyone();
+		Assert.Equal(OurListState.Shared, sam.Sync.OursWith(alex.Me).State);
+		var friends = sam.Contacts;
+		alex.Sync.WithLists(l => l[id].Add(Film(2), w.Now));
+		await alex.Sync.TickAsync(); // in Sam's box, unread
+
+		w.Relay.Down = true;
+		sam.Contacts = [new(kim.Me)];
+		await sam.Sync.TickAsync();
+		sam.Sync.ForgetOurs(alex.Me.Id);
+		w.Relay.Down = false;
+		w.Relay.Fails = shutOut ? null : "DELETE grant";
+		await sam.Sync.TickAsync();
+		w.Relay.Fails = null;
+		if (shutOut)
+		{
+			await sam.Sync.TickAsync(); // and with everybody else read
+		}
+
+		Assert.Equal(!shutOut, w.Relay.Grants.Contains((sam.Me.BoxHash, alex.Me.BoxHash)));
+		Assert.Empty(sam.Sync.Invitations);
+		Assert.Empty(sam.Sync.Save().Asked!);
+		Assert.Empty(sam.Sync.WithLists(l => l.Keys.ToList()));
+
+		sam.Contacts = friends;
+		await sam.Sync.TickAsync();
+		if (shutOut)
+		{
+			Assert.Empty(sam.Sync.Invitations); // the box was emptied: Alex's next change asks
+			alex.Sync.WithLists(l => l[id].Add(Film(3), w.Now));
+			await alex.Sync.TickAsync();
+			await sam.Sync.TickAsync();
+		}
+
+		Assert.Equal(shutOut ? 3 : 2, Assert.Single(sam.Sync.Invitations).Titles);
+	}
+
+	/// <summary>The same for a title that was never read: it came between that read and the end of it, or the read failed. Alex's copy comes without it.</summary>
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)] // a removal is missed the same way
+	public async Task A_title_the_friend_never_got_is_sent_once_more_when_their_copy_comes_without_it(bool removal)
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.None);
+		var id = await OneList(w, sam, alex);
+		w.Now += TimeSpan.FromMinutes(1);
+		sam.Sync.WithLists(l => removal ? l[id].Remove(Film(1), w.Now) : l[id].Add(Film(2), w.Now));
+		await sam.Sync.TickAsync();
+		int[] before = [1], after = removal ? [] : [1, 2];
+
+		Assert.Equal(InboxFailure.None, await alex.Sync.TurnOffAsync()); // empties the box and reads nothing
+		alex.Restart();
+		await sam.Sync.TickAsync();
+		Assert.Equal(before, Numbers(alex, id));
+
+		await alex.Sync.TickAsync(); // on again; from here on the clock stands still
+		await sam.Sync.TickAsync();
+		Assert.Equal(w.Now, sam.Sync.NextDue); // the app is told that a step is due now
+		await sam.Sync.TickAsync();
+		await alex.Sync.TickAsync();
+		Assert.Equal(after, Numbers(alex, id));
+		await w.Everyone();
+		await w.Everyone();
+		var writes = w.Relay.Writes;
+		await w.Everyone();
+		await w.Everyone();
+		Assert.Equal(writes, w.Relay.Writes); // both have it all: quiet again
+		Assert.Equal(after, Numbers(sam, id));
+	}
+
+	/// <summary>A friend whose copies never have the title (their Nixie doesn't take it) isn't written to at each of them.</summary>
+	[Fact]
+	public async Task A_copy_that_goes_on_missing_a_title_is_answered_once_an_hour()
+	{
+		var w = new World();
+		var (sam, alex) = w.Friends(SyncShare.None);
+		var id = await OneList(w, sam, alex);
+		var old = alex.Sync.WithLists(l => l[id].Copy());
+		sam.Sync.WithLists(l => l[id].Add(Film(2), w.Now));
+		await sam.Sync.TickAsync();
+		var writes = w.Relay.Writes;
+		var tag = FriendSyncClient.Tag(alex.Id, ValueKind.List, id, sam.Me);
+		for (var minute = 0; minute < 180; minute++)
+		{
+			w.Now += TimeSpan.FromMinutes(1);
+			w.Relay.Put(sam.Me.BoxHash, alex.Me.BoxHash, tag, SyncValue.Of(ValueKind.List, id, w.Now.ToUnixTimeMilliseconds(), old).Seal(alex.Id, sam.Me)!, 3600);
+			await sam.Sync.TickAsync();
+		}
+
+		Assert.InRange(w.Relay.Writes - writes, 2, 3);
+	}
+
+	private static int[] Numbers(Device at, string id) => at.Sync.WithLists(l => l[id].Titles.Select(t => int.Parse(t.Title.Tmdb!) - 1000).Order().ToArray());
+
 	[Fact]
 	public async Task A_friends_list_arriving_does_not_shorten_what_the_relay_asked_for()
 	{
@@ -792,6 +978,12 @@ public sealed class FriendSyncTests
 		public int Refused { get; private set; }
 		public bool Down { get; set; }
 
+		/// <summary>What fails ("DELETE grant") while the rest is answered.</summary>
+		public string? Fails { get; set; }
+
+		/// <summary>Runs when a box is read, and then that read gets no answer.</summary>
+		public Action? HangingRead { get; set; }
+
 		/// <summary>Every value is answered "slow down" (429), for this long.</summary>
 		public TimeSpan? Busy { get; set; }
 
@@ -817,6 +1009,17 @@ public sealed class FriendSyncTests
 			Assert.True(InboxKeys.Verify(key, Encoding.UTF8.GetBytes($"nixie-inbox-v1\nrelay.example\n{request.Method}\n{request.RequestUri.PathAndQuery}\n{request.Headers.GetValues("X-Ts").Single()}\n{sent}"), Base64Url.TryDecode(request.Headers.GetValues("X-Sig").Single())!));
 			var part = path.Split('/');
 			Log.Add((who, $"{request.Method.Method} {part[1]}"));
+			if (Fails == $"{request.Method.Method} {part[1]}")
+			{
+				return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+			}
+
+			if (HangingRead is { } meanwhile && (request.Method.Method, part[1]) == ("GET", "slot"))
+			{
+				meanwhile();
+				await Task.Delay(Timeout.Infinite, ct);
+			}
+
 			if (Busy is { } wait && (request.Method.Method, part[1]) == ("PUT", "slot"))
 			{
 				var busy = new HttpResponseMessage(HttpStatusCode.TooManyRequests);
