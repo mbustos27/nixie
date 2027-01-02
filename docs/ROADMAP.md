@@ -1,5 +1,12 @@
 # Nixie roadmap
 
+Updated 2027-01-01, 10:53 PM PT: **Watch together lock, asked for by the owner; 1.25.3 and TV 1.5.6 are in their last checks.**
+
+- **Being built for 1.26: the Watch together lock** (the owner, 2027-01-01: "a watch together lock system that lets both friends decide that they can only watch the show when in watch together with at least that other friend"). Defaults: both must say yes first; a show means every episode; Play outside a party with that friend offers to invite them; ending it takes both too, or one alone after 3 days with no answer; removing the friend ends it. It holds in Nixie only, not in other apps. TV: with Friends in TV 1.6.
+- **1.25.3 (fix release), in review:** Up next and Play follow a show being watched again on Silo, the normal audio starts instead of a commentary, a short play keeps its place on Silo, and the log says more about why.
+- **TV 1.5.6, in its last checks:** the same fixes, Go to show opens the first season, and Start over for a show or a season. Then it waits for the owner's signature.
+- **TV 1.6, being built:** Friends and Watch together. The TV joins as its own friend with its own key (the owner, 2027-01-01).
+
 Updated 2026-12-30, 11:41 PM PT: **1.25.2 is released** (11:39 PM PT, tag v1.25.2, built on GitHub from 79727e21).
 
 - **Released: a fix for Our list (1.25.2).** A title a friend added just before Friends was turned off is there when it is turned on again. Not checked: two homes through the real friend server.
