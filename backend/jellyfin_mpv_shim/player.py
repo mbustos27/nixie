@@ -34,6 +34,8 @@ import threading
 from .utils import (same_origin, synchronous, Timer, get_resource,
                     item_is_audio)
 from .media import segment_labels
+from . import audio_names  # Nixie 1.25.3: no commentary unless picked
+from . import track_choices, track_reasons
 from . import mpv_guard
 from .log_utils import level_mapping
 from .mpv_events import observe as observe_property
@@ -2766,13 +2768,16 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         if self.timeline_trigger:
             self.timeline_trigger.set()
 
-    def skip_intro(self):
+    def skip_intro(self, by="hand"):
         video = self._video
         if video is None:
             return
         _, intro = video.get_current_intro(self._player.playback_time)
         if intro is None:
             return
+        # Nixie 1.25.3: a skip that is done says so
+        log.info("Skipped: %s, %d to %d s, by %s", intro.type, intro.start,
+                 intro.end, by)
 
         if not self._player.playback_abort:
             # 1.11 silo (S6): segments are the item's time
@@ -2899,7 +2904,7 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
 
                     if should_skip and ready_to_skip:
                         intro.has_triggered = True
-                        self.skip_intro()
+                        self.skip_intro(by="itself")
                         self._player.show_text(
                             segment_labels(  # 1.6 skip: by source
                                 intro.type,
@@ -3027,10 +3032,18 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
             # it -- the precedence the old ordering gave for free, when the
             # rule ran in map_streams and memory overwrote it in _play_media.
             video.resolve_tracks_for_negotiation()
+            # Nixie 1.25.3: no commentary nobody picked, and which rule chose
+            why = track_reasons.Reasons(video) if apply_memory else None
+            if why is not None:
+                audio_names.settle(video)
+                why.after("the normal audio, not a commentary")
             if is_initial_play:
                 self._track_memory = None  # new queue; start fresh
             elif apply_memory and self._track_memory is not None:
                 self._apply_remembered_tracks(video)
+                why.after("as the item before")
+            if why is not None:
+                why.say()
             url = video.get_playback_url()
             if not url:
                 log.error("PlayerManager::play no URL found")
@@ -5263,6 +5276,9 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         return default
 
     def _capture_track_memory(self, video):
+        # Nixie 1.25.3: a commentary is its own title's; the audio before it
+        self._audio_memory = audio_names.remembered(
+            self._track_memory, getattr(self, "_audio_memory", None), video)
         self._track_memory = ((video.media_source or {}), video.aid, video.sid)
 
     def _apply_remembered_tracks(self, video):
@@ -5291,7 +5307,17 @@ class PlayerManager(AudioMixin, ReportingMixin, WindowMixin):
         streams = (video.source_for_track_rules() or {}).get("MediaStreams") or []
 
         if settings.remember_audio_track and prev_aid is not None:
-            match = _rank_stream(prev_source, prev_aid, streams, "Audio")
+            # Nixie 1.25.3: a commentary picked there stays there, and one
+            # picked for this title before stays here
+            audio_source = prev_source
+            if audio_names.is_odd(prev_aid, prev_source):
+                audio_source, prev_aid = getattr(
+                    self, "_audio_memory", None) or (prev_source, None)
+            if audio_names.kept(video) == audio_names.TITLE:
+                prev_aid = None
+            match = track_choices.rank(
+                track_choices.describe(audio_source, prev_aid, "Audio"),
+                {"MediaStreams": streams}, "Audio")
             if match is not None:
                 video.aid = match
 

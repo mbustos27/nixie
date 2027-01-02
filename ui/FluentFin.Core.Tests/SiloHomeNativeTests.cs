@@ -16,7 +16,7 @@ public sealed class SiloHomeNativeTests : IDisposable
 	private readonly string _folder = Path.Combine(Path.GetTempPath(), "nixie-s4-home-" + Guid.NewGuid().ToString("N"));
 	private readonly List<string> _asked = [];
 	private readonly Dictionary<string, string> _answers = new(StringComparer.Ordinal);
-	private readonly SiloClient _client = new() { HomeTime = TimeProvider.System };
+	private readonly SiloClient _client = new() { HomeTime = TimeProvider.System, RewatchSettings = Moq.Mock.Of<Settings.ISettings>(x => x.LeaveOutRewatching == true) };
 
 	public void Dispose()
 	{

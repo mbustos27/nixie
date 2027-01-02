@@ -153,18 +153,19 @@ public partial class MovieViewModel(IJellyfinClient jellyfinClient, GlobalComman
 	// only then; otherwise the backend's remembered tracks and language defaults apply. The other players are unchanged.
 	private bool _streamsPreselected;
 	private bool _streamsPicked;
+	private bool _audioPicked; // 1.25.3
 
-	partial void OnSelectedAudioChanged(MediaStream? value) => _streamsPicked |= _streamsPreselected && value is not null;
+	partial void OnSelectedAudioChanged(MediaStream? value) => _streamsPicked |= _audioPicked |= _streamsPreselected && value is not null;
 
 	partial void OnSelectedSubtitleChanged(MediaStream? value) => _streamsPicked |= _streamsPreselected && value is not null;
 
 	// Nixie 1.23.12: nothing while the title isn't in (it opened the player, which said "Nothing to play.")
 	[RelayCommand]
-	private Task Play() => Dto is null ? Task.CompletedTask : commands.Play(Dto, PlaybackSelection.From(SelectedAudio, SelectedSubtitle), _streamsPicked);
+	private Task Play() => Dto is null ? Task.CompletedTask : commands.Play(Dto, PlaybackSelection.From(SelectedAudio, SelectedSubtitle), _streamsPicked, audioPicked: _audioPicked);
 
 	// fluentfin-mpv: the secondary action next to Resume (docs/research/ux-review.md I2)
 	[RelayCommand]
-	private Task PlayFromBeginning() => Dto is null ? Task.CompletedTask : commands.Play(Dto, PlaybackSelection.From(SelectedAudio, SelectedSubtitle), _streamsPicked, fromBeginning: true);
+	private Task PlayFromBeginning() => Dto is null ? Task.CompletedTask : commands.Play(Dto, PlaybackSelection.From(SelectedAudio, SelectedSubtitle), _streamsPicked, fromBeginning: true, audioPicked: _audioPicked);
 
 	public async Task OnNavigatedTo(object parameter)
 	{
@@ -194,7 +195,7 @@ public partial class MovieViewModel(IJellyfinClient jellyfinClient, GlobalComman
 
 	private async Task UpdateMovie(Guid id)
 	{
-		_streamsPreselected = _streamsPicked = false;
+		_streamsPreselected = _streamsPicked = _audioPicked = false;
 		var movie = await Services.AnswerTrace.Own(() => Own.Read(() => JellyfinClient.GetItem(id))); // 1.23.12: "gone" is judged by this answer alone
 		if (movie is null)
 		{
@@ -209,7 +210,7 @@ public partial class MovieViewModel(IJellyfinClient jellyfinClient, GlobalComman
 
 			AudioStreams = streams.Where(x => x.Type == MediaStream_Type.Audio).ToList();
 			AudioLabels = TrackLabels.Labels(AudioStreams);
-			SelectedAudio = AudioStreams.FirstOrDefault(x => x.IsDefault == true) ?? AudioStreams.FirstOrDefault();
+			SelectedAudio = AudioNames.Start([.. AudioStreams]); // 1.25.3: what plays when nobody picks, not a commentary
 
 			var defaultItem = new MediaStream();
 			typeof(MediaStream).GetProperty(nameof(MediaStream.DisplayTitle))!.SetValue(defaultItem, "None");

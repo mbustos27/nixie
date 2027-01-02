@@ -24,6 +24,7 @@ public sealed class SiloHomeTests
 	public SiloHomeTests()
 	{
 		_client = new SiloClient(_log) { HomeSessionForTests = _silo, HomeTime = new FixedClock(new DateTimeOffset(2026, 12, 2, 8, 0, 0, 123, TimeSpan.Zero)) };
+		_client.RewatchSettings = Moq.Mock.Of<Settings.ISettings>(x => x.LeaveOutRewatching == true); // Silo's own rows and what they cost; a rewatch's reads: SiloRewatchTests
 	}
 
 	private sealed class FixedClock(DateTimeOffset now) : TimeProvider

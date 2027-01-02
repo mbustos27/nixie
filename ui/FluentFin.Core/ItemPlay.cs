@@ -39,6 +39,8 @@ public static class ItemPlay
 	/// watched while it is watched again); specials (season 0) are extras: one under way is resumed, but Play never starts a
 	/// show at them nor counts them as watched progress, while the show has other episodes.</para>
 	/// <list type="number">
+	/// <item>Nixie 1.25.3: where the show is being watched again, when the client knows it (<see cref="RewatchSays"/>), though that episode
+	/// is marked watched.</item>
 	/// <item>The server's own answer, when a read named one (<see cref="ServerSays"/>: Silo's <c>play_content_id</c>) and that
 	/// episode is not finished.</item>
 	/// <item>With dates (Jellyfin): what was played last decides. An episode under way: it is resumed. A watched one: the first
@@ -66,7 +68,7 @@ public static class ItemPlay
 		for (var i = 0; i < episodes.Count; i++)
 		{
 			var e = episodes[i];
-			if (ServerNext.TryGetValue(e, out _) && Open(e))
+			if (ServerNext.TryGetValue(e, out var said) && (ReferenceEquals(said, Again) || Open(e)))
 			{
 				return i;
 			}
@@ -155,6 +157,7 @@ public static class ItemPlay
 
 	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BaseItemDto, object> ServerNext = [];
 	private static readonly object Said = new();
+	private static readonly object Again = new();
 
 	/// <summary>
 	/// Nixie 1.23.1: the server itself named <paramref name="episode"/> as the one its series plays next, in the read that made
@@ -162,6 +165,12 @@ public static class ItemPlay
 	/// copy only, and until its series' state changes here (<see cref="Forget"/>).
 	/// </summary>
 	public static void ServerSays(BaseItemDto episode) => ServerNext.AddOrUpdate(episode, Said);
+
+	/// <summary>
+	/// Nixie 1.25.3: the show is being watched again and goes on with <paramref name="episode"/>, which was watched before (so its mark
+	/// doesn't pass it over, as it does for <see cref="ServerSays"/>). For this copy, until <see cref="Forget"/>.
+	/// </summary>
+	public static void RewatchSays(BaseItemDto episode) => ServerNext.AddOrUpdate(episode, Again);
 
 	/// <summary>The watch state of these copies changed on this PC (a mark, an Undo): what the server said before no longer stands.</summary>
 	public static void Forget(IEnumerable<BaseItemDto> episodes)
@@ -205,7 +214,7 @@ public static class ItemPlay
 			return new PlayTarget(label, name, percent, episode.Id, episode);
 		}
 
-		if (episode.UserData?.Played == true)
+		if (episode.UserData?.Played == true && !(ServerNext.TryGetValue(episode, out var said) && ReferenceEquals(said, Again)))
 		{
 			// every episode is watched and none is under way again: Play starts the first one, from its beginning
 			return new PlayTarget("Play from the start", title.Length > 0 ? $"Play from the start, {title}" : "Play from the start", null);

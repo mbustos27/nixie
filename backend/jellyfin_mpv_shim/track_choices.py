@@ -43,7 +43,7 @@ import re
 import threading
 import time
 
-from . import skip_rules
+from . import audio_names, skip_rules
 
 log = logging.getLogger("track_choices")
 
@@ -51,6 +51,8 @@ CHOICES_FILE = "track-choices.json"
 FILE_VERSION = 1
 #: Shows kept per account: the newest, by when the choice was made.
 MAX_SHOWS = 500
+#: 1.25.3: titles with a commentary of their own kept per account: the newest.
+MAX_TITLES = 500
 #: Accounts kept: the newest, by their last choice.
 MAX_ACCOUNTS = 32
 #: The longest text kept of a stream's field.
@@ -161,13 +163,16 @@ def _streams(source, stream_type):
 
 def describe(source, index, stream_type):
     """The stream ``index`` of ``source`` as kept: what `rank` matches a later
-    episode's streams by. None when ``source`` has no such stream."""
+    episode's streams by. None when ``source`` has no such stream. 1.25.3: an
+    audio name that is not believed (`audio_names`) is left out."""
     streams = _streams(source, stream_type)
+    doubted = stream_type == "Audio" and audio_names.is_doubted(index, source)
     for rel, stream in enumerate(streams):
         if stream.get("Index") == index:
             return {
                 "language": _language(stream.get("Language")),
-                "title": _text(stream.get("DisplayTitle")),
+                "title": None if doubted
+                else _text(stream.get("DisplayTitle")),
                 "codec": _text(stream.get("Codec")),
                 "rel": rel,
                 "forced": stream.get("IsForced") is True,
@@ -176,19 +181,40 @@ def describe(source, index, stream_type):
     return None
 
 
+def _usable(source, stream_type, kept):
+    """1.25.3: the streams `rank` may pick, by Index; None: all of them. A
+    commentary is never carried from title to title (`audio_names`), an audio
+    description only when one was kept."""
+    if stream_type != "Audio":
+        return None
+    description = audio_names.says_description(kept.get("title"))
+    return {t.index for t in audio_names.read(source)
+            if not t.commentary and (description or not t.description)}
+
+
 def rank(kept, source, stream_type):
     """The stream of ``source`` that best matches ``kept`` (a `describe`), as
     `player._rank_stream` matches the previous episode's: +2 language, +2
     display title, +1 position among the streams of its type, +1 codec; a
     match needs 3. Its Index, or None. 1.13 silo2: the language matches in
     any of its forms (`language_key`); of two streams that score the same,
-    the one whose tag is the kept one exactly ("pt-br" over "pt-pt") wins."""
+    the one whose tag is the kept one exactly ("pt-br" over "pt-pt") wins.
+    1.25.3: audio is never matched to a commentary; of one kept before that (or
+    by Silo's own app) only the language counts; and the match is the normal
+    audio of a file with swapped names (`audio_names.normal`)."""
     if not isinstance(kept, dict):
         return None
+    usable = _usable(source, stream_type, kept)
+    least = 3
+    if usable is not None and audio_names.says_commentary(kept.get("title")):
+        kept = {"language": kept.get("language")}
+        least = 2
     best_score, best_exact, best_index = 0, False, None
     kept_language = kept.get("language")
     kept_key = language_key(kept_language)
     for rel, stream in enumerate(_streams(source, stream_type)):
+        if usable is not None and stream.get("Index") not in usable:
+            continue
         score = 0
         if kept.get("codec") and kept["codec"] == _text(stream.get("Codec")):
             score += 1
@@ -200,10 +226,34 @@ def rank(kept, source, stream_type):
         if kept_key and kept_key == language_key(stream.get("Language")):
             score += 2
         exact = bool(kept_language) and _language(kept_language) ==             _language(stream.get("Language"))
-        if score >= 3 and (score, exact) > (best_score, best_exact):
+        if score >= least and (score, exact) > (best_score, best_exact):
             best_score, best_exact = score, exact
             best_index = stream.get("Index")
+    if usable is not None and best_index is not None and \
+            not audio_names.says_description(kept.get("title")):
+        return audio_names.instead(best_index, source)
     return best_index
+
+
+def _name_of(source, index):
+    return next((_text(s.get("Title")) for s in _streams(source, "Audio")
+                 if s.get("Index") == index), None)
+
+
+def title_track(kept, source):
+    """1.25.3: the audio of ``source`` picked by hand for this very title
+    (`TrackChoices.keep_title_audio`): the same track where it was, else the
+    only one like it (another version of the title). Its Index, or None."""
+    if not isinstance(kept, dict):
+        return None
+    same = [s.get("Index") for s in _streams(source, "Audio")
+            if language_key(s.get("Language")) == language_key(
+                kept.get("language"))
+            and _text(s.get("Title")) == kept.get("name")
+            and _text(s.get("Codec")) == kept.get("codec")]
+    if kept.get("index") in same:
+        return kept["index"]
+    return same[0] if len(same) == 1 else None
 
 
 def by_language(kept, source):
@@ -321,6 +371,15 @@ def _clean_audio(value):
     return out
 
 
+def _clean_title(value):
+    if not isinstance(value, dict) or not isinstance(value.get("index"), int):
+        return None
+    out = {k: _text(value.get(k)) for k in ("language", "name", "codec")}
+    out["index"] = value["index"]
+    out["at"] = value.get("at") if isinstance(value.get("at"), int) else 0
+    return out
+
+
 def _clean_profile(value):
     """The profile-wide subtitles: ``{"on": bool, "language", "forced",
     "hearingImpaired", "forcedOff", "mode", "at"}``, or None."""
@@ -361,7 +420,12 @@ def _clean_account(value):
         subtitles = _clean_profile(value.get("subtitles"))
     except Exception:
         subtitles = None
-    return {"subtitles": subtitles, "shows": shows}
+    titles = value.get("titles")
+    titles = {k: _clean_title(v) for k, v in (
+        titles.items() if isinstance(titles, dict) else ())
+        if isinstance(k, str)}
+    return {"subtitles": subtitles, "shows": shows,
+            "titles": {k: v for k, v in titles.items() if v}}
 
 
 def _latest(show):
@@ -468,12 +532,18 @@ class TrackChoices:
                 keep = sorted(shows, key=lambda s: _latest(shows[s]),
                               reverse=True)[:MAX_SHOWS]
                 account["shows"] = {s: shows[s] for s in keep}
+            titles = account["titles"]
+            if len(titles) > MAX_TITLES:
+                keep = sorted(titles, key=lambda t: titles[t]["at"],
+                              reverse=True)[:MAX_TITLES]
+                account["titles"] = {t: titles[t] for t in keep}
         if len(self._accounts) > MAX_ACCOUNTS:
             def last(key):
                 account = self._accounts[key]
                 profile = account.get("subtitles") or {}
                 return max([profile.get("at", 0)] + [
-                    _latest(s) for s in account["shows"].values()])
+                    _latest(s) for s in account["shows"].values()] + [
+                    t["at"] for t in account["titles"].values()])
             keep = sorted(self._accounts, key=last,
                           reverse=True)[:MAX_ACCOUNTS]
             self._accounts = {k: self._accounts[k] for k in keep}
@@ -481,7 +551,8 @@ class TrackChoices:
     def _account(self, account, create=False):
         entry = self._accounts.get(account)
         if entry is None and create:
-            entry = self._accounts[account] = {"subtitles": None, "shows": {}}
+            entry = self._accounts[account] = {"subtitles": None, "shows": {},
+                                               "titles": {}}
         return entry
 
     def _now(self):
@@ -532,7 +603,40 @@ class TrackChoices:
                     "subtitle": dict(show["subtitle"])
                     if show.get("subtitle") else None}
 
+    def title_audio(self, account, item_id):
+        """1.25.3: the commentary picked by hand for the title ``item_id``, or
+        None."""
+        item_id = skip_rules._norm_id(item_id)
+        if not account or not item_id:
+            return None
+        with self._lock:
+            self._load()
+            kept = (self._account(account) or {}).get("titles", {}).get(
+                item_id)
+            return dict(kept) if kept else None
+
     # -- writing -----------------------------------------------------------
+
+    def keep_title_audio(self, account, item_id, picked):
+        """1.25.3: the viewer picked a commentary (``picked``: its index,
+        language, name and codec) in the title ``item_id``: kept for that title
+        alone. None: a normal audio, which ends it. Whether anything
+        changed."""
+        item_id = skip_rules._norm_id(item_id)
+        if not account or not item_id:
+            return False
+        with self._lock:
+            self._load()
+            entry = self._account(account, create=picked is not None)
+            if picked is None:
+                if entry is None or item_id not in entry["titles"]:
+                    return False
+                del entry["titles"][item_id]
+            else:
+                entry["titles"][item_id] = _clean_title(
+                    dict(picked, at=self._now()))
+            self._save()
+            return True
 
     def keep_subtitles(self, account, series, described, mode=None,
                        forced_off=False):
@@ -727,6 +831,49 @@ def newer_audio(here, silo):
         else here
 
 
+def apply_title(video, account, store_=None):
+    """1.25.3: any start of a title that is not a restart: the commentary picked
+    by hand for it before, over the shim's own rule. Whether there was one. Not
+    over an explicit pick, which is kept for the title here instead."""
+    if video is None or not account:
+        return False
+    store_ = store_ or store()
+    finder = getattr(video, "source_for_track_rules", None)
+    source = (finder() if finder is not None else None) or {}
+    if getattr(video, "explicit_tracks", False):
+        keep_title(video, getattr(video, "aid", None), source, account, store_)
+        return False
+    if not remembers_audio():
+        return False
+    item = getattr(video, "item", None) or {}
+    index = title_track(store_.title_audio(account, item.get("Id")), source)
+    if index is None:
+        return False
+    resolve = getattr(video, "resolve_tracks_for_negotiation", None)
+    if resolve is not None:
+        resolve()
+    video.aid = index
+    audio_names.mark_kept(video, audio_names.TITLE)
+    return True
+
+
+def keep_title(video, aid, source, account, store_):
+    """1.25.3: the audio ``aid`` a person picked on ``video``: kept for the
+    title alone when it is no normal audio, which ends such a pick. Whether it
+    is the title's alone."""
+    item_id = (getattr(video, "item", None) or {}).get("Id")
+    if aid is None or audio_count(source) is None:
+        return False
+    if not audio_names.is_odd(aid, source):
+        store_.keep_title_audio(account, item_id, None)
+        return False
+    described = describe(source, aid, "Audio") or {}
+    store_.keep_title_audio(account, item_id, {
+        "index": aid, "language": described.get("language"),
+        "name": _name_of(source, aid), "codec": described.get("codec")})
+    return True
+
+
 def apply_kept(video, account, mode=None, store_=None, silo_audio=None):
     """A play's first item (``is_initial_play``, not a restart): its tracks
     from the kept choices, before the negotiation -- the show's audio and
@@ -759,13 +906,16 @@ def apply_kept(video, account, mode=None, store_=None, silo_audio=None):
     newer = newer_audio(here_audio, silo_audio)
     other = here_audio if newer is silo_audio else silo_audio
     audio, used = None, None
-    for choice in ((newer, other) if remember_audio else ()):
+    # 1.25.3: the title's own commentary (`apply_title`) stays
+    by_title = audio_names.kept(video) == audio_names.TITLE
+    for choice in ((newer, other) if remember_audio and not by_title else ()):
         audio = rank(choice, source, "Audio") if choice else None
         if audio is not None:
             used = choice
             break
     if audio is not None:
         video.aid = audio
+        audio_names.mark_kept(video, audio_names.SHOW)  # 1.25.3
         applied.append("show audio" + (" (Silo's)" if used is silo_audio
                                        else ""))
     if show:
@@ -821,8 +971,13 @@ def keep_pick(video, aid, sid, account, mode=None, store_=None,
             if described is not None:
                 store_.keep_subtitles(account, series, described, mode)
                 kept.append("subtitles on")
-    if aid is not None and series and getattr(video, "aid", None) == aid:
-        described = describe(source, aid, "Audio")
+    if aid is not None and getattr(video, "aid", None) == aid:
+        # 1.25.3: a commentary is this title's alone: not the show's audio, and
+        # never sent to Silo
+        if keep_title(video, aid, source, account, store_):
+            kept.append("this title's audio")
+            return kept
+        described = describe(source, aid, "Audio") if series else None
         if described is not None:
             store_.keep_audio(account, series, described)
             kept.append("show audio")

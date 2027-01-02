@@ -371,6 +371,44 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
   beside its seasons in `GetSeriesEpisodes`, marks that episode: `ItemPlay.ServerSays`), because a season's episode rows
   carry no dates, so which of two episodes under way was played last only Silo knows; when the read fails or names no
   episode that is not finished, the rows decide (`ItemPlay.StartIndex`). Latest is a library's catalog by `-added_at`.
+- **A show being watched again** (1.25.3; Nixie TV 1.5.6's rule, `SiloRewatch`; Settings' "Include shows I'm rewatching", on by
+  default): Silo's next episode, its card and `play_content_id` alike, is the next unwatched one, so a rewatch of season 4 came
+  with season 10. Home's Next up and its See all, a show's Next up and its Play go on with the episode after the one finished
+  last, in both Next Up modes, when it was watched before and isn't under way.
+  - `progress?status=completed` (one page of 200) has the order, and `history` (one row a show, its last watch: `completed`,
+    `source`) which episode was finished last: one removed from Continue watching is dated now too, and is offered, not skipped.
+  - A run is that episode and the one finished before it, in order, in one season or over a season's edge, at most 30 days
+    apart; one other episode dated between them is passed over, unless it is the one after the last (the last one played twice). So a rewatch is followed from its second episode. Episodes marked by hand (three or more within 2 minutes) make none;
+    two episodes of one file, dated alike, count as one; specials are passed over.
+  - A show with nothing unwatched is in neither row: in the separate mode it is added after Silo's, from the first episode
+    watched again; in the combined mode it isn't. A show hidden from Home is in neither row too. Silo has no list of
+    a profile's hides and no field on the show (only `profile/export`, the whole profile, names them), so (TV 1.5.6's rule): one with
+    episodes left to watch (its `play_content_id`, read at each load) is a hidden one, whatever device hid it, and isn't added; for one
+    seen to its end the hides made on this PC are kept (`HiddenShows`), and it isn't added until it is watched again after the hide (the
+    note goes then), or the hide is undone. The show's own page goes on either way.
+  - Silo's own answer is read first. These reads are never begun during a pause, and a 429 fails them at once. A page waits 1.5 s for
+    them (`SiloClient.RewatchWait`); they go on behind it until the sign-in ends (2 minutes at most), and Home reads its rows again
+    when they bring other cards (`HomeReads.Late`), never twice in a row for the same ones. Meanwhile, and where something can't be read, a show keeps the card it was last
+    known by as long as Silo's own next episode is the same. Home and the show's page share what was found.
+  - Home reads the finished titles, and once for each change the history and three shows' lists at most; a show's Play needs the
+    first two only (it has the episodes).
+  - An unwatched next episode, the show's end and an id not in the packed form leave Silo's answer.
+  - Two kinds of entry in the finished list aren't dated at an end, and are left out: a watched episode with a spot (dated at the spot;
+    it is under way again), and one with `duration_seconds` 0 (a short play's place Nixie kept, removed since; dated at the removal).
+- **A short play's place** (1.25.3; Nixie TV 1.5.6's rule, `SiloShortPlay`; facts from the QA server, 2027-01-01): Silo drops a spot
+  under `playback.min_resume_threshold`, a share of the title Nixie can't read (a minute of a 22-minute episode was lost). What it held
+  before stays, and the stop's answer is the same as for a kept spot.
+  - After the stop, a play with 30 s watched (time playing: no jumps, no pauses; a session Silo ended and the one after it are one play)
+    asks `progress?limit=50` what Silo holds. When that is nothing, or a spot from before the play or from earlier in it, the place
+    goes to `sync/progress` with `duration_ms: 0` (with the length given the limit applies again), `updated_at` the play's end, and no
+    `force_overwrite`: last write wins, so another device's newer spot, a removal or a watched mark stays. The answer is "success" for
+    a dropped write too, so it is read back. Once more after a failure, from the read on.
+  - Never in the credits, in the last tenth, or for anything but a film or an episode. A watched title stays watched.
+  - The stop waits up to 2 s for it (`SiloPlays.PlaceWait`), so Home, read right after, has the place. One kept later is told as the
+    stop was (`ISiloPlayback.Stopped`). The app's close and Sign out wait for it within the stops' own 3 s. Nothing waits for a second try.
+  - A play that was to go on in a new session keeps the old one's place when no new one comes.
+  - Home's guess before the server answers (`ResumeRules.Silo`): under 5 %, a play watched for 30 s keeps its card, and a shorter one
+    changes nothing. Jellyfin clears a resume point there, and is left as it is.
 - **Remove from Continue watching** is `DELETE progress/{id}/position`, as on Jellyfin (the resume point cleared, nothing
   else); its Undo puts the position back with one `sync/progress`. Reset watch progress is the same request.
 - **Home's dismissals** (`home/dismissals/{surface}/{id}`, `IHomeDismissals`): dismissing an episode drops every card of
@@ -777,6 +815,11 @@ and followed by the players through `SessionInfo.CurrentUser`'s configuration.
   screen's reads. Silo picks a play's tracks by the profile's settings and doesn't know this PC's, so a start names the tracks
   itself when this PC has its own languages or subtitles (`SiloTrackChoice`). A track picked for the play, or kept for the show,
   still comes first. A language the file lacks leaves the audio to Silo.
+- **A commentary nobody picked** (1.25.3, `AudioNames`): Silo's own pick (`effective_audio_track_index`) can be one, by a flag in the
+  file or a choice saved earlier. Then the start names the normal audio; otherwise it names nothing, as before. The name is read from
+  `embedded_title` first: `title` is Silo's own line for the track. A commentary picked in the player is never sent to
+  `audio-prefs` (BRIDGE.md §4). On the QA Silo every title answered the field, each with one audio track, so how Silo picks
+  among several has not been seen.
 
 - **The routes and keys are Nixie for TV's** (its `SiloPreferences`, on the QA server since TV 1.1). Desktop met them
   on the QA Silo in the 1.21 hunt (2026-12-21). `GET /settings/values/effective?keys=...` (repeated `keys`) answers `{revision, items: [{key, value, source}]}`;

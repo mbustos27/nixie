@@ -64,7 +64,7 @@ public sealed class ItemPageTrackPickTests
 
 	[Theory]
 	[MemberData(nameof(Pages))]
-	public async Task Mpv_SubtitlesSwitchedOff_SendsBothStreams(string page)
+	public async Task Mpv_SubtitlesSwitchedOff_SendsThemAlone_AndBothOnceTheAudioIsPickedToo(string page)
 	{
 		var (vm, play) = await Open(page, MediaPlayerType.Mpv);
 
@@ -72,7 +72,11 @@ public sealed class ItemPageTrackPickTests
 		await play();
 
 		var request = Assert.IsType<PlaybackRequest>(Assert.Single(_played));
-		Assert.Equal(new PlaybackSelection(DefaultAudio, PlaybackSelection.NoSubtitles), request.Selection);
+		Assert.Equal(new PlaybackSelection(null, PlaybackSelection.NoSubtitles), request.Selection); // 1.25.3: nobody picked the audio shown
+
+		Pick(vm, audio: OtherAudio);
+		await play();
+		Assert.Equal(new PlaybackSelection(OtherAudio, PlaybackSelection.NoSubtitles), Assert.IsType<PlaybackRequest>(_played[1]).Selection);
 	}
 
 	[Theory]
@@ -119,6 +123,23 @@ public sealed class ItemPageTrackPickTests
 		Assert.Equal(new PlaybackSelection(DefaultAudio, PlaybackSelection.NoSubtitles), MpvTrackPick.ForPlay(item, new PlaybackSelection(null, null), userPicked: true));
 	}
 
+	[Theory]
+	[MemberData(nameof(Pages))]
+	public async Task ACommentaryMarkedAsTheDefault_IsNotPreselected(string page)
+	{
+		_commentary = true;
+		var (vm, play) = await Open(page, MediaPlayerType.Mpv);
+		Assert.Equal(1, Pickers(vm).AudioIndex);
+
+		Pick(vm, subtitleNone: true);
+		await play();
+
+		Assert.Equal(new PlaybackSelection(null, PlaybackSelection.NoSubtitles), Assert.IsType<PlaybackRequest>(Assert.Single(_played)).Selection);
+		Assert.Equal(OtherAudio, MpvTrackPick.ForPlay(Item(BaseItemDto_Type.Movie, commentary: true), new PlaybackSelection(null, 4), userPicked: true)?.AudioStreamIndex);
+	}
+
+	private bool _commentary;
+
 	private async Task<(INavigationAware Page, Func<Task> Play)> Open(string page, MediaPlayerType player)
 	{
 		_settings.SetupGet(x => x.MediaPlayer).Returns(player);
@@ -126,7 +147,7 @@ public sealed class ItemPageTrackPickTests
 
 		if (page == "movie")
 		{
-			var movie = Item(BaseItemDto_Type.Movie);
+			var movie = Item(BaseItemDto_Type.Movie, _commentary);
 			_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
 			var vm = new MovieViewModel(_client.Object, commands);
 			await vm.OnNavigatedTo(movie);
@@ -134,7 +155,7 @@ public sealed class ItemPageTrackPickTests
 		}
 		else
 		{
-			var episode = Item(BaseItemDto_Type.Episode);
+			var episode = Item(BaseItemDto_Type.Episode, _commentary);
 			_client.Setup(x => x.GetItem(episode.Id!.Value)).ReturnsAsync(episode);
 			var vm = new EpisodeViewModel(_client.Object, commands);
 			await vm.OnNavigatedTo(episode);
@@ -199,7 +220,7 @@ public sealed class ItemPageTrackPickTests
 		Assert.Equal((0, 1), (Pickers(vm).AudioIndex, Pickers(vm).SubtitleIndex));
 	}
 
-	private static BaseItemDto Item(BaseItemDto_Type type) => new()
+	private static BaseItemDto Item(BaseItemDto_Type type, bool commentary = false) => new()
 	{
 		Id = Guid.NewGuid(),
 		Name = "An item",
@@ -207,7 +228,7 @@ public sealed class ItemPageTrackPickTests
 		MediaStreams =
 		[
 			new MediaStream { Index = 0, Type = MediaStream_Type.Video },
-			new MediaStream { Index = DefaultAudio, Type = MediaStream_Type.Audio, IsDefault = true },
+			new MediaStream { Index = DefaultAudio, Type = MediaStream_Type.Audio, IsDefault = true, Title = commentary ? "Commentary" : null },
 			new MediaStream { Index = OtherAudio, Type = MediaStream_Type.Audio },
 			new MediaStream { Index = DefaultSubtitle, Type = MediaStream_Type.Subtitle },
 			new MediaStream { Index = 4, Type = MediaStream_Type.Subtitle },

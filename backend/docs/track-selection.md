@@ -48,6 +48,7 @@ Highest wins. `_resolve` in the test file walks exactly this.
 | 1 | An explicit pick | `explicit_tracks` — the browser's own pickers, `gateway/playback.py` |
 | 2 | The previous item's track | memory present, `remember_audio_track`, `prev_aid is not None`, and `_rank_stream` scores ≥ 3 |
 | 3 | `language_config` | a rule matched and named audio |
+| 3b | the normal audio (Nixie 1.25.3) | the audio of row 3, else the source's default, is a commentary or an audio description (`audio_names.settle`, between steps 1 and 2; not on a restart, and on Silo only over row 3) |
 | 4 | `DefaultAudioStreamIndex` | filled in by `map_streams`, **after** the negotiation |
 | 5 | nothing | `aid` stays `None`; mpv keeps its own default track |
 
@@ -268,6 +269,13 @@ kept choice over it, so it precedes the negotiation (section 1) and step 3
 does not re-run the rule. An explicit pick (the details page's) wins and is
 never kept: only what the viewer changes mid-play is. A restart
 (`apply_memory=False`) and the next episode (step 2) are untouched.
+
+**A commentary (1.25.3, `audio_names.py`)** is its own title's. Picked by hand it
+goes in the file's `titles`, by item id, and is set before step 1's result is
+used on every start of that item that is not a restart (`apply_title`); row 2
+skips such an item, and matches the audio played before a commentary rather
+than the commentary (`_audio_memory`). Neither row 2 nor a show's kept audio
+can land on one (`track_choices.rank`).
 
 A kept subtitle choice is the Subtitles mode's exception: the `play` names
 the profile's mode (`subtitleMode`) and a choice made under another one is

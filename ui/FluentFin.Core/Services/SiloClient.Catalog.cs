@@ -842,7 +842,12 @@ public sealed partial class SiloClient
 				}
 			}
 
-			if (await next is { } named && all.FirstOrDefault(x => x.Id is { } id && ContentId(session, id, SiloIdKind.Item) == named) is { } episode)
+			var named = await next;
+			if (missing == 0 && await RewatchPlayAsync(session, seriesId, named, all) is { } again)
+			{
+				ItemPlay.RewatchSays(again); // 1.25.3: watched again: its Play goes on where that is
+			}
+			else if (named is not null && all.FirstOrDefault(x => x.Id is { } id && ContentId(session, id, SiloIdKind.Item) == named) is { } episode)
 			{
 				ItemPlay.ServerSays(episode);
 			}

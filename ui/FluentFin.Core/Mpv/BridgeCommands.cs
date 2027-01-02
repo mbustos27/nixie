@@ -70,9 +70,11 @@ public static class MpvTrackPick
 	/// None unless the user changed a picker on the page: the pickers start at FluentFin's own defaults, and sending those
 	/// would override the backend's remembered tracks and language defaults with a "deliberate" pick nobody made. When the
 	/// user did pick, both indices, so the backend takes them as a deliberate pick: the side without a choice on the page
-	/// becomes the server default (what FluentFin's own players use), subtitles off if there is none.
+	/// becomes the server default (what FluentFin's own players use), subtitles off if there is none. 1.25.3: the subtitles alone when only
+	/// they were changed (<paramref name="audioPicked"/> false): the audio shown was nobody's pick, and sent as one it ended the commentary
+	/// kept for the title.
 	/// </summary>
-	public static PlaybackSelection? ForPlay(Jellyfin.Sdk.Generated.Models.BaseItemDto dto, PlaybackSelection? selection, bool userPicked)
+	public static PlaybackSelection? ForPlay(Jellyfin.Sdk.Generated.Models.BaseItemDto dto, PlaybackSelection? selection, bool userPicked, bool audioPicked = true)
 	{
 		if (!userPicked || selection is null)
 		{
@@ -80,7 +82,8 @@ public static class MpvTrackPick
 		}
 
 		var source = dto.MediaSources is { Count: > 0 } sources ? sources[0] : null;
-		var audio = selection.AudioStreamIndex
+		var audio = !audioPicked ? null : selection.AudioStreamIndex
+			?? AudioNames.Start([.. (source?.MediaStreams ?? dto.MediaStreams ?? []).Where(x => x.Type == Jellyfin.Sdk.Generated.Models.MediaStream_Type.Audio)], source?.DefaultAudioStreamIndex)?.Index // 1.25.3: not a commentary
 			?? source?.DefaultAudioStreamIndex
 			?? dto.MediaStreams?.FirstOrDefault(x => x.Type == Jellyfin.Sdk.Generated.Models.MediaStream_Type.Audio)?.Index;
 		var subtitle = selection.SubtitleStreamIndex ?? source?.DefaultSubtitleStreamIndex ?? PlaybackSelection.NoSubtitles;

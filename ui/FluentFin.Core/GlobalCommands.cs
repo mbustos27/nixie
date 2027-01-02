@@ -17,8 +17,9 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	public Task PlayDto(BaseItemDto dto) => Play(dto, null);
 
 	/// <param name="streamsPicked">fluentfin-mpv: the user changed a stream picker on the item page (only the mpv player uses it).</param>
+	/// <param name="audioPicked">1.25.3: the audio's was one of them.</param>
 	/// <param name="fromBeginning">fluentfin-mpv: "Play from beginning": start at 0 rather than at the item's resume point.</param>
-	public async Task Play(BaseItemDto dto, PlaybackSelection? selection, bool streamsPicked = true, bool fromBeginning = false)
+	public async Task Play(BaseItemDto dto, PlaybackSelection? selection, bool streamsPicked = true, bool fromBeginning = false, bool audioPicked = true)
 	{
 		if (dto is null)
 		{
@@ -51,7 +52,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 			// fluentfin-mpv: with the mpv player only a pick the user made is sent (docs/BRIDGE.md §4)
 			if (settings.MediaPlayer == MediaPlayerType.Mpv)
 			{
-				selection = Mpv.MpvTrackPick.ForPlay(dto, selection, streamsPicked);
+				selection = Mpv.MpvTrackPick.ForPlay(dto, selection, streamsPicked, audioPicked);
 			}
 
 			navigationService.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", selection is null && !fromBeginning ? dto : new PlaybackRequest(dto, selection, fromBeginning));

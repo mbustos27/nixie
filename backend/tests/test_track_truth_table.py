@@ -572,5 +572,118 @@ class ABurnedInSubtitleNeedsAFreshStreamBothWaysTest(unittest.TestCase):
                          "the stream")
 
 
+class ACommentaryIsNotStartedTest(unittest.TestCase):
+    """Nixie 1.25.3 (`audio_names`): a start nobody picked the audio of is
+    not a commentary, and one picked in an item stays there."""
+
+    @staticmethod
+    def source(default=2, commentary="eng", flip=False):
+        sounds = [{"Type": "Audio", "Language": "eng", "Codec": "ac3",
+                   "Channels": 6, "DisplayTitle": "English"},
+                  {"Type": "Audio", "Language": commentary, "Codec": "ac3",
+                   "Channels": 2, "Title": "Commentary",
+                   "DisplayTitle": "Commentary"}]
+        if flip:
+            sounds.reverse()
+        streams = [dict(FULL[0])] + [
+            dict(s, Index=n + 1) for n, s in enumerate(sounds)] + [
+            dict(s, Index=s["Index"] + 10) for s in FULL if s["Index"] > 2]
+        return {"Id": "s", "Protocol": "File", "MediaStreams": streams,
+                "SupportsDirectPlay": True, "Path": "x",
+                "SupportsDirectStream": True,
+                "DefaultAudioStreamIndex": default}
+
+    def test_the_sources_default(self):
+        self.assertEqual(_resolve(self.source(), initial=True)[0], 1)
+        self.assertEqual(_resolve(self.source())[0], 1)
+        self.assertEqual(_resolve(self.source(default=1))[0], 1)
+
+    def test_a_language_rules_choice(self):
+        aid, _sid = _resolve(self.source(default=1, flip=True),
+                             rules=_preset("dubbed"), initial=True)
+        self.assertEqual(aid, 2)
+
+    def test_an_explicit_pick_and_a_restart_keep_it(self):
+        self.assertEqual(_resolve(self.source(1), explicit=True, aid=2,
+                                  sid=-1, initial=True)[0], 2)
+        self.assertEqual(_resolve(self.source(1), aid=2,
+                                  apply_memory=False)[0], 2)
+
+    def test_one_picked_in_an_episode_stays_there(self):
+        # Japanese last episode, its commentary picked in this one: the next
+        # goes on in Japanese, and without an earlier one on the default
+        from types import SimpleNamespace
+
+        jpn = {"Index": 3, "Type": "Audio", "Language": "jpn",
+               "Codec": "ac3", "Channels": 2, "DisplayTitle": "Japanese"}
+        source = self.source(1)
+        source["MediaStreams"].append(jpn)
+        for played, wanted in (((3, 2), 3), ((2,), 1)):
+            with self.subTest(played=played):
+                pm = _pm()
+                for aid in played:
+                    pm._capture_track_memory(SimpleNamespace(
+                        media_source=source, aid=aid, sid=None))
+                video, _api = _video(source)
+                pm.play(video)
+                self.assertEqual(video.aid, wanted)
+
+    def test_the_log_says_which_rule_chose(self):
+        def said(*args, **kwargs):
+            with self.assertLogs("track_reasons", "INFO") as lines:
+                _resolve(*args, **kwargs)
+            self.assertEqual(len(lines.output), 1)
+            return lines.output[0].split("start: ")[1]
+
+        normal = "the normal audio, not a commentary"
+        source = self.source
+        self.assertEqual(said(source(), initial=True),
+                         "audio track 1 (%s), subtitles left to the server"
+                         % normal)
+        self.assertEqual(said(source(1), initial=True),
+                         "audio left to the server, subtitles left to the "
+                         "server")
+        self.assertEqual(said(source(1), explicit=True, aid=2, sid=-1,
+                              initial=True),
+                         "audio track 2 (picked for this play), subtitles "
+                         "off (picked for this play)")
+        self.assertEqual(said(source(1), rules=_preset("dubbed"),
+                              initial=True).split(",")[0],
+                         "audio track 1 (a language rule)")
+        self.assertEqual(said(source(1), memory=(source(1), 1, -1)),
+                         "audio track 1 (as the item before), subtitles off "
+                         "(as the item before)")
+        with self.assertNoLogs("track_reasons", "INFO"):
+            _resolve(source(1), aid=2, apply_memory=False)
+
+    def test_the_log_names_a_kept_choice(self):
+        from jellyfin_mpv_shim import audio_names, track_reasons
+
+        video = NS(aid=2, sid=-1, nixie_subtitles_kept=True)
+        audio_names.mark_kept(video, audio_names.TITLE)
+        with self.assertLogs("track_reasons", "INFO") as lines:
+            track_reasons.Reasons(video).say()
+        self.assertIn("track 2 (picked in this title before), subtitles off "
+                      "(kept)", lines.output[0])
+
+    def test_the_offline_copy_too(self):
+        from jellyfin_mpv_shim import audio_names
+
+        video = NS(explicit_tracks=False, aid=None, client=None,
+                   source_for_track_rules=lambda: self.source())
+        self.assertTrue(audio_names.settle(video))
+        self.assertEqual(video.aid, 1)
+
+    def test_on_silo_the_ui_names_it(self):
+        from jellyfin_mpv_shim import audio_names
+
+        video = NS(explicit_tracks=False, aid=None,
+                   client=NS(nixie_silo=True),
+                   source_for_track_rules=lambda: self.source())
+        self.assertFalse(audio_names.settle(video))
+        video.aid = 2
+        self.assertTrue(audio_names.settle(video))
+
+
 if __name__ == "__main__":
     unittest.main()

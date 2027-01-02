@@ -814,6 +814,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 	private void ListenToUserDataChanges()
 	{
+		// 1.25.3: where a show is watched again came after the rows: Next up is asked again, quietly
+		System.Reactive.Linq.Observable.FromEvent<string>(x => HomeReads.Late += x, x => HomeReads.Late -= x)
+			.Where(x => x == HomeCache.FileKey(JellyfinClient.BaseUrl, JellyfinClient.UserId))
+			.ObserveOn(RxSchedulers.MainThreadScheduler)
+			.Subscribe(async _ => await NextUpCameLate())
+			.DisposeWith(_disposable);
 		webSocketMessages
 			.Select(x => x as UserDataChangedMessage)
 			.WhereNotNull()
@@ -861,6 +867,19 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		finally
 		{
 			IsContinueLoading = false;
+		}
+	}
+
+	internal async Task NextUpCameLate()
+	{
+		try
+		{
+			HomeReads.StartAfterNow(JellyfinClient);
+			await UpdateNextUpItems();
+		}
+		catch (Exception)
+		{
+			// the row stays as it is; the saved page is stale, so the next visit asks again
 		}
 	}
 

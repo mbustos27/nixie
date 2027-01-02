@@ -218,10 +218,27 @@ public sealed class SiloPlaySession
 		}
 	}
 
+	/// <summary>1.25.3: how long it was watched, and the places it gave Silo (<see cref="SiloShortPlay"/>).</summary>
+	internal SiloWatched Watched { get; } = new();
+
+	/// <summary>1.25.3: when the viewer's play began: a session started again after Silo ended the one before keeps that one's.</summary>
+	internal DateTimeOffset Began { get; set; }
+
+	/// <summary>1.25.3: stopped only to go on in a new session at the same spot: the play hasn't ended, so its place isn't asked about.</summary>
+	internal bool MovesOn { get; set; }
+
+	/// <summary>1.25.3: when the player was last heard of at the first stop: a stop sent again later is no later end.</summary>
+	internal DateTimeOffset? PlayEnded { get; set; }
+
 	internal void Report(double position, bool paused, DateTimeOffset at)
 	{
 		lock (_lock)
 		{
+			if (LastPosition is { } from && !LastPaused)
+			{
+				Watched.Played(from, Math.Max(0, position), at - LastReportAt);
+			}
+
 			LastPosition = Math.Max(0, position);
 			LastPaused = paused;
 			LastReportAt = at;

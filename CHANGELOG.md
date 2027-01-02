@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.25.3 - 2027-01-02
+
+Fixes for watching a show again, commentary tracks and short plays.
+
+- **Watching a show again, on Silo**
+  - Up next and the show's Play go on with the next episode of your rewatch, not with the first one you haven't seen,
+    seasons later. It starts with the second episode you watch again. "Include shows I'm rewatching" in Settings turns it
+    off.
+  - A show you hide from Home stays hidden until you watch it again.
+- **Short plays, on Silo**
+  - A film or episode you watched for only a minute keeps its place and shows in Continue watching.
+- **Audio**
+  - A film or episode starts with its normal audio, not the commentary, also when the file has the two names mixed up.
+  - A commentary you pick is remembered for that film or episode only. The next episode starts with the normal audio.
+- **The log**
+  - It says more when something goes wrong: skips, watched and favorite marks, lost connections, how the last run ended
+    and why a track was chosen. It no longer holds the server's address when a sign-in fails.
+
+Known: a show watched to its end and hidden on another device can still show in Up next. When a file's stereo sound is
+the normal audio, its surround sound is a commentary and nothing else tells them apart, the commentary can still start.
+
+Not checked: these fixes on a real server of someone's own; they ran against stand-ins and a test Silo.
+
 ## 1.25.2 - 2026-12-30
 
 A fix for Our list.

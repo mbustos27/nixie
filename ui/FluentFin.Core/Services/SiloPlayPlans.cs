@@ -301,12 +301,13 @@ public static class SiloPlayPlans
 		}
 	}
 
-	private static void AddAudio(JsonArray streams, JsonElement version, SiloTrackMap tracks)
+	internal static void AddAudio(JsonArray streams, JsonElement version, SiloTrackMap tracks)
 	{
 		var list = version.TryGetProperty("audio_tracks", out var a) && a.ValueKind == JsonValueKind.Array ? a.EnumerateArray().ToList() : [];
 		for (var i = 0; i < list.Count; i++)
 		{
 			var t = list[i];
+			var name = Str(t, "embedded_title") is { Length: > 0 } own ? own : Str(t, "title"); // 1.25.3: the name in the file first, as the commentary rule reads it
 			streams.Add(new JsonObject
 			{
 				["Index"] = tracks.AudioIndex(i),
@@ -314,9 +315,9 @@ public static class SiloPlayPlans
 				["Codec"] = Str(t, "codec"),
 				["Profile"] = Str(t, "profile"),
 				["Language"] = Str(t, "language"),
-				["Title"] = Str(t, "title"),
-				["DisplayTitle"] = Str(t, "embedded_title") ?? Str(t, "title") ?? Str(t, "language"),
-				["Channels"] = Num(t, "channels"),
+				["Title"] = name,
+				["DisplayTitle"] = name ?? Str(t, "language"),
+				["Channels"] = Num(t, "channels") is > 0 and var channels ? channels : null, // 0: not known
 				["ChannelLayout"] = Str(t, "layout"),
 				["SampleRate"] = Num(t, "sample_rate"),
 				["BitRate"] = Num(t, "bitrate"),

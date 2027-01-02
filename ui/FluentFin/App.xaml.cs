@@ -639,8 +639,11 @@ public partial class App : Application
 		throw new InvalidOperationException(error);
 	}
 
+	private static Core.LastRun? s_run; // 1.25.3: how this run ends, for the next one's log
+
 	private void CurrentDomain_UnhandledException(object sender, System.UnhandledExceptionEventArgs e)
 	{
+		s_run?.Ending("ended by an error (the lines before)");
 		NativeMethods.AllowSleep();
 		GetService<ILogger<App>>().LogError($"{e.ExceptionObject}");
 		Services.CrashTrail.Log("the process's unhandled exception", e.ExceptionObject as Exception); // 1.7.5 (fx3): with the last UI action
@@ -679,6 +682,9 @@ public partial class App : Application
 		{
 			PerfLog.Startup(GetService<ILogger<App>>(), "launched");
 			WriteRunHeader(); // devlogs (2026-12-06)
+			s_run = Core.LastRun.Begin(GetService<Core.KnownFolders>().ApplicationData, GetService<ILogger<App>>()); // 1.25.3
+			AppDomain.CurrentDomain.ProcessExit += (_, _) => s_run.Ending("closed");
+			Core.NetworkLog.Start(GetService<ILogger<App>>());
 			Core.Services.ServerRequestLog.Log = GetService<ILoggerFactory>().CreateLogger("ServerRequest"); // devlogs: each server request, in a detailed log
 			// 1.8.1 (the review of BH-175-m4): which device the server sees this window as (0: the copy's own), and how long the
 			// claim took (a window started during the copy's last close waits for its slot)
@@ -757,7 +763,11 @@ public partial class App : Application
 			MainWindow.AppWindow.Closing += AppWindow_Closing;
 			// 1.12.3 logs: Windows ending the session (a shutdown, a restart, a sign-out) mid-play: the stop and its place first, once
 			// 1.12.3 (the logs review's Minor 1): an installer's Restart Manager (an app's end alone) then gets the app closed, the window's way
-			Services.SessionEndWatch.Start(MainWindow, () => CloseReportsOnce.RunAsync(), GetService<ILogger<App>>(),
+			Services.SessionEndWatch.Start(MainWindow, () =>
+			{
+				s_run?.Ending("closed as Windows ended the session, or an installer asked");
+				return CloseReportsOnce.RunAsync();
+			}, GetService<ILogger<App>>(),
 				closeApp: () => MainWindow.DispatcherQueue.TryEnqueue(CloseForSessionEnd));
 			Services.BackgroundPauseWatch.Start(MainWindow, GetService<ILogger<App>>()); // 1.9 (stream text, rule 5): standby, display off, minimised
 			Services.MemoryTrimmer.Start(MainWindow.DispatcherQueue, GetService<PlayerChrome>(), GetService<ILogger<App>>(), () => MemoryBudget.Current(GetService<ISettings>().MemoryLimit)); // 1.16 (optimization, stage 0): memory back when nobody is there

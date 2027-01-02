@@ -58,6 +58,60 @@ public sealed class SiloTrackChoiceTests
 		Assert.Equal((1, "off"), Pick(new SiloProfileValues("fre", SubtitleMode: UserConfiguration_SubtitleMode.Smart), silo)); // French audio: no French subtitles
 	}
 
+	// 1.25.3: a commentary nobody picked. The tracks: a surround track and a stereo one, in English, and a German one
+	private static int? Starts(string json, SiloProfileValues? here = null, int? audio = null)
+	{
+		var version = JsonDocument.Parse(json).RootElement;
+		var tracks = SiloTrackMap.Of(version);
+		var (a, _) = SiloTrackChoice.For(here is null ? null : SiloProfileSettings.Resolve(new SiloKeptSettings(here, null), SiloProfileValues.None), version, tracks, audio, null);
+		return a is { } i ? tracks.AudioOrdinal(i) : null;
+	}
+
+	private static string File(int effective, string? surround, string? stereo) => $$"""
+		{"file_id":"1","effective_audio_track_index":{{effective}},"audio_tracks":[
+		{"title":"English Stereo","embedded_title":{{(stereo is null ? "null" : $"\"{stereo}\"")}},"language":"en","codec":"ac3","channels":2,"default":false},
+		{"title":"English 5.1","embedded_title":{{(surround is null ? "null" : $"\"{surround}\"")}},"language":"en","codec":"dts","channels":6,"default":true},
+		{"title":"German","language":"de","codec":"ac3","channels":2,"default":false}]}
+		""";
+
+	[Theory]
+	[InlineData(null, "Commentary")]
+	[InlineData("Commentary", null)] // swapped names
+	public void ACommentary_DoesNotStartByItself(string? surround, string? stereo)
+	{
+		Assert.Equal(1, Starts(File(0, surround, stereo))); // Silo's own pick is the commentary
+		Assert.Null(Starts(File(1, surround, stereo))); // it isn't: left to Silo, as before
+		Assert.Null(Starts(File(2, surround, stereo)));
+		Assert.Equal(1, Starts(File(2, surround, stereo), new SiloProfileValues("eng"))); // the commentary comes first in the file
+		Assert.Equal(1, Starts(File(2, surround, stereo), new SiloProfileValues("")));
+		Assert.Equal(1, Starts(File(0, surround, stereo), new SiloProfileValues("jpn")));
+		Assert.Equal(0, Starts(File(1, surround, stereo), new SiloProfileValues("eng"), audio: 1)); // picked by a person
+	}
+
+	[Theory]
+	[InlineData(null, "Commentary")]
+	[InlineData("Commentary", null)]
+	public void ThePage_StartsWhereThePlayDoes(string? surround, string? stereo)
+	{
+		var version = JsonDocument.Parse(File(0, surround, stereo)).RootElement;
+		var ids = Directory.CreateTempSubdirectory("nixie-tracks-").FullName;
+		var source = SiloCatalogMap.Version(version, new SiloCatalogContext(new SiloIds(ids, "tracks"), new SiloArtwork()))!;
+		Directory.Delete(ids, recursive: true);
+		Assert.Equal(SiloTrackMap.Of(version).AudioIndex(1), source.DefaultAudioStreamIndex);
+		Assert.Equal(stereo ?? "English Stereo", source.MediaStreams!.First(x => x.Type == MediaStream_Type.Audio).Title);
+	}
+
+	[Fact]
+	public void TheBackendsStreams_HaveSilosNameWhereTheFileHasNone_AndNoChannelsWhereNotKnown()
+	{
+		var version = JsonDocument.Parse(File(0, "", "Commentary").Replace("\"channels\":6", "\"channels\":0", StringComparison.Ordinal)).RootElement;
+		var streams = new System.Text.Json.Nodes.JsonArray();
+		SiloPlayPlans.AddAudio(streams, version, SiloTrackMap.Of(version));
+		Assert.Equal(["Commentary", "English 5.1", "German"], streams.Select(x => (string?)x!["Title"]));
+		Assert.Equal("English 5.1", (string?)streams[1]!["DisplayTitle"]);
+		Assert.Equal([2L, null, 2L], streams.Select(x => (long?)x!["Channels"]));
+	}
+
 	[Fact]
 	public void APickForThePlay_ComesFirst()
 	{

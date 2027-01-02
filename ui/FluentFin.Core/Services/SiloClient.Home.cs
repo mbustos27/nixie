@@ -48,6 +48,11 @@ public interface IHomeReads
 public static class HomeReads
 {
 	public static void StartAfterNow(IJellyfinClient? client) => ((client is ServerClient router ? router.Active : client) as IHomeReads)?.StartAfterNow();
+
+	/// <summary>1.25.3: a lookup that came in after Home's rows were answered has other cards for them: the profile's key (<see cref="HomeCache.FileKey"/>).</summary>
+	public static event Action<string>? Late;
+
+	internal static void SayLate(string home) => Late?.Invoke(home);
 }
 
 /// <summary>Nixie 1.11 (silo, S4): the dismissals of the client in use, through the app's router; null for a Jellyfin server.</summary>
@@ -257,6 +262,9 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 
 		public int ShowListed { get; set; }
 
+		/// <summary>1.25.3: shows watched again, at the episode they go on with (<see cref="FollowRewatchesAsync"/>).</summary>
+		public int Followed { get; set; }
+
 		public bool Full => Cards.Count >= SectionCards;
 
 		/// <summary>What Home's row shows of the cards returned (Settings at their defaults).</summary>
@@ -380,7 +388,10 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		return items;
 	}
 
-	/// <summary>A series' page: its next episode (the series' <c>play_content_id</c>); none for a show watched to the end. Not a series: Home's.</summary>
+	/// <summary>
+	/// A series' page: its next episode (the series' <c>play_content_id</c>; 1.25.3: a show watched again goes on where it is,
+	/// <see cref="RewatchCardAsync"/>); none for a show watched to the end. Not a series: Home's.
+	/// </summary>
 	public async Task<BaseItemDtoQueryResult?> GetNextUp(BaseItemDto dto)
 	{
 		if (dto?.Type != BaseItemDto_Type.Series)
@@ -397,19 +408,26 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		{
 			// the review's Minor 4: always a fresh read (the page's card can be older than a play), mapped so the catalog keeps what it named now
 			string? next;
+			bool underWay;
 			using (var detail = await AskAsync(session, HttpMethod.Get, $"/api/v2/catalog/items/{HomeJson.E(series)}?image_size=small", null, repeatable: true, CancellationToken.None, optional: true))
 			{
 				next = NextOf(detail.RootElement);
+				underWay = UnderWay(detail.RootElement);
 				session.Item(detail.RootElement, null);
 			}
 
 			if (next is null)
 			{
-				return HomeResult([]);
+				return HomeResult(await RewatchCardAsync(session, series, null) is { } again ? [again] : []);
 			}
 
 			using var episode = await AskAsync(session, HttpMethod.Get, $"/api/v2/catalog/items/{HomeJson.E(next)}?image_size=medium", null, repeatable: true, CancellationToken.None, optional: true);
 			var item = session.Item(episode.RootElement, null);
+			if (!underWay && await RewatchCardAsync(session, series, next) is { } rewatch)
+			{
+				item = rewatch; // 1.25.3: watched again: where that is, not the first one never watched
+			}
+
 			session.Saved();
 			return HomeResult(item is null ? [] : [item]);
 		}
@@ -430,10 +448,12 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		}
 
 		var finished = HomeJson.Flag(series, "user_state", "played") ?? HomeJson.Flag(series, "user_data", "played") ?? false;
-		var underway = series.TryGetProperty("user_data", out var data) && data.ValueKind == JsonValueKind.Object
-			&& data.TryGetProperty("in_progress_count", out var going) && going.ValueKind == JsonValueKind.Number && going.TryGetInt32(out var n) && n > 0;
-		return finished && !underway ? null : next;
+		return finished && !UnderWay(series) ? null : next;
 	}
+
+	// whether an episode of the series is under way
+	private static bool UnderWay(JsonElement series) => series.TryGetProperty("user_data", out var data) && data.ValueKind == JsonValueKind.Object
+		&& data.TryGetProperty("in_progress_count", out var going) && going.ValueKind == JsonValueKind.Number && going.TryGetInt32(out var n) && n > 0;
 
 	/// <summary>A library's latest titles (its catalog by <c>-added_at</c>), for its "New in" row.</summary>
 	public async Task<List<BaseItemDto>?> GetLatestItems(BaseItemDto library)
@@ -538,6 +558,12 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 			CountTaken(nextUp, continuing);
 		}
 
+		if (nextUpCards is not null)
+		{
+			// 1.25.3: a show watched again goes on where it is, in either mode; both rows are in hand by now (SiloClient.Rewatch.cs)
+			await FollowRewatchesAsync(session, nextUp, continuing, adds: found.NextUp is not null);
+		}
+
 		session.Saved();
 		Logged(continuing, continueCards is not null, watch);
 		Logged(nextUp, nextUpCards is not null, watch);
@@ -615,9 +641,9 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 	// 1.12.3: one line at the log's normal level per Home row: how its section was found, what it shows of which kind, what was left out and why
 	// (counts only: no names, no ids, no addresses)
 	private void Logged(HomeRow row, bool read, Stopwatch watch) =>
-		_logger.LogInformation("[silo] Home: {Row:l}: Silo's row {Found:l}; {Shown} shown ({InProgress} in progress, {UpNext} up next{Other:l}), {LeftOut} left out{Why:l}{Unread:l}; {Ms} ms",
+		_logger.LogInformation("[silo] Home: {Row:l}: Silo's row {Found:l}; {Shown} shown ({InProgress} in progress, {UpNext} up next{Other:l}), {LeftOut} left out{Why:l}{Followed:l}{Unread:l}; {Ms} ms",
 			row.Name, row.Found, row.ShownOnHome, row.InProgress, row.UpNext, row.OtherKind > 0 ? $", {row.OtherKind} other" : "", row.LeftOut,
-			row.LeftOut > 0 ? $" ({row.Why})" : "", read ? "" : "; not read, its saved cards kept", watch.ElapsedMilliseconds);
+			row.LeftOut > 0 ? $" ({row.Why})" : "", row.Followed > 0 ? $"; watched again, gone on where they are: {row.Followed}" : "", read ? "" : "; not read, its saved cards kept", watch.ElapsedMilliseconds);
 
 	// a home read with item_limit; a server that refuses the parameter (an older one: 422) is asked without it from then on
 	private async Task<JsonDocument> HomeReadAsync(ISiloHomeSession session, string path, int itemLimit)
@@ -1100,10 +1126,12 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		}
 
 		// natural_idempotent: asked once more after a short pause
-		if (!await WriteAsync(session, isFavorite ? HttpMethod.Put : HttpMethod.Delete, $"/api/v2/favorites/{HomeJson.E(contentId)}", null, repeatable: true, "a favourite"))
+		if (!await WriteAsync(session, isFavorite ? HttpMethod.Put : HttpMethod.Delete, $"/api/v2/favorites/{HomeJson.E(contentId)}", null, repeatable: true, isFavorite ? "the mark favorite" : "the mark no favorite"))
 		{
 			return null;
 		}
+
+		ItemUserData.LogMark(_logger, isFavorite ? "favorite" : "no favorite", dto);
 
 		var data = Copy(dto.UserData, id);
 		data.IsFavorite = isFavorite;
@@ -1118,10 +1146,12 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		}
 
 		// non_retryable: sent once (a repeated mark is another play)
-		if (!await WriteAsync(session, played ? HttpMethod.Post : HttpMethod.Delete, $"/api/v2/watched/{HomeJson.E(contentId)}", null, repeatable: false, "a watched mark"))
+		if (!await WriteAsync(session, played ? HttpMethod.Post : HttpMethod.Delete, $"/api/v2/watched/{HomeJson.E(contentId)}", null, repeatable: false, played ? "the mark watched" : "the mark unwatched"))
 		{
 			return null;
 		}
+
+		ItemUserData.LogMark(_logger, played ? "watched" : "unwatched", dto);
 
 		var data = Copy(dto.UserData, id);
 		data.Played = played;

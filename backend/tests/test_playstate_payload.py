@@ -525,7 +525,7 @@ class TestTheButtonSurvivesSeekToSkipBeingOff(unittest.TestCase):
         pm.mpvtk_active = True
         pm._osc_style_resolved = "mpvtk"
         pm.skips = []
-        pm.skip_intro = lambda: pm.skips.append(1)
+        pm.skip_intro = lambda by="hand": pm.skips.append(by)  # 1.25.3
         pm.syncplay = type("S", (), {"is_enabled": staticmethod(
             lambda: in_group)})()
         pm._player = _Player()
@@ -655,7 +655,22 @@ class TestTheButtonSurvivesSeekToSkipBeingOff(unittest.TestCase):
             self._hud_skip_after_update(in_group=False, ready=True,
                                         segment_intro="always"),
             "a solo viewer was shown a button instead of being skipped")
-        self.assertEqual(self._last_pm.skips, [1])
+        self.assertEqual(self._last_pm.skips, ["itself"])
+
+    def test_a_skip_is_in_the_log(self):  # Nixie 1.25.3
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from jellyfin_mpv_shim.player import PlayerManager
+
+        for by, said in (({}, "hand"), ({"by": "itself"}, "itself")):
+            pm = mock.MagicMock()
+            pm._video.get_current_intro.return_value = (True, SimpleNamespace(
+                type="Intro", start=10.0, end=70.0, has_triggered=False))
+            with self.assertLogs("player", "INFO") as lines:
+                PlayerManager.skip_intro(pm, **by)
+            self.assertEqual(lines.output, [
+                "INFO:player:Skipped: Intro, 10 to 70 s, by " + said])
 
     def test_off_stays_off_in_a_group(self):
         self.assertIsNone(

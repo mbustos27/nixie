@@ -10,6 +10,9 @@
 * APPDATA / LOCALAPPDATA point at a scratch dir, so neither the shim's config
   (%APPDATA%\\jellyfin-mpv-shim) nor mpv's (%APPDATA%\\mpv) on this machine is
   read or written.
+* TEMP and TMP point at a new folder in the sandbox, deleted after the run (only
+  that one): every test that makes a browser window looks at each entry of
+  %TEMP%, which took seconds a test on a PC with a full one.
 
 Default: tools/run_tests_parallel.py (one process per module). --serial runs
 `python -m unittest discover tests` instead (the cross-module leg).
@@ -17,7 +20,9 @@ Default: tools/run_tests_parallel.py (one process per module). --serial runs
 
 import argparse
 import os
+import shutil
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +55,8 @@ def main():
     env["PATH"] = a.mpv_dir + os.pathsep + env.get("PATH", "")
     env["APPDATA"] = appdata
     env["LOCALAPPDATA"] = local
+    temp = tempfile.mkdtemp(prefix="suite-temp-", dir=os.path.abspath(a.sandbox))
+    env["TEMP"] = env["TMP"] = env["TMPDIR"] = temp
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUTF8"] = "1"
 
@@ -60,7 +67,10 @@ def main():
     with open(a.log, "w", encoding="utf-8") as f:
         f.write("command: %s\ncwd: %s\nstarted: %s\n\n"
                 % (" ".join(cmd), a.root, time.strftime("%Y-%m-%d %H:%M:%S")))
-    rc, secs = run_hidden(cmd, log=a.log, env=env, timeout=a.timeout, cwd=a.root)
+    try:
+        rc, secs = run_hidden(cmd, log=a.log, env=env, timeout=a.timeout, cwd=a.root)
+    finally:
+        shutil.rmtree(temp, ignore_errors=True)
     with open(a.log, "a", encoding="utf-8") as f:
         f.write("\nrun_suite: exit %d, wall %.1fs, finished %s\n"
                 % (rc, secs, time.strftime("%Y-%m-%d %H:%M:%S")))

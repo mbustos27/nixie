@@ -27,6 +27,7 @@ public sealed class SiloHomeSessionTests : IDisposable
 	private readonly HomeWrites _silo = new();
 	private readonly SiloSessions _sessions;
 	private readonly SiloClient _client;
+	private readonly CoreListLogger<SiloClient> _log = new();
 
 	/// <summary>S1's fake Silo, with the writes Home adds answered (and every request's headers kept).</summary>
 	private sealed class HomeWrites : DelegatingHandler
@@ -80,7 +81,7 @@ public sealed class SiloHomeSessionTests : IDisposable
 			Protect = text => [.. Encoding.UTF8.GetBytes(text).Select(b => (byte)(b ^ 0x5A))],
 			Unprotect = bytes => Encoding.UTF8.GetString([.. bytes.Select(b => (byte)(b ^ 0x5A))]),
 		};
-		_client = new SiloClient(_sessions, _homeCache, Path.Combine(_folder, "Data"), new CoreListLogger<SiloClient>()) { UsePictures = false };
+		_client = new SiloClient(_sessions, _homeCache, Path.Combine(_folder, "Data"), _log) { UsePictures = false };
 	}
 
 	public void Dispose()
@@ -104,6 +105,7 @@ public sealed class SiloHomeSessionTests : IDisposable
 		var film = new BaseItemDto { Id = Film, Type = BaseItemDto_Type.Movie, UserData = new UserItemDataDto() };
 		Assert.NotNull(await _client.SetIsFavorite(film, true));
 		Assert.NotNull(await _client.SetPlayed(film, true));
+		Assert.Equal(["[mark] favorite: taken (Movie)", "[mark] watched: taken (Movie)"], _log.Entries.Select(x => x.Message).Where(x => x.StartsWith("[mark]", StringComparison.Ordinal))); // 1.25.3
 		Assert.True(await _client.SetResumePosition(Film, 0));
 		Assert.True(await _client.SetResumePosition(Film, 120_000_000));
 		Assert.NotNull(await _client.SetUserData(Film, played: false, 50_000_000));

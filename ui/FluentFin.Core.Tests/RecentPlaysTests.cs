@@ -118,6 +118,38 @@ public sealed class RecentPlaysTests : IDisposable
 	}
 
 	[Fact]
+	public void APlay_SaysHowLongItWasWatched_NotItsJumpsNorItsPauses() // 1.25.3
+	{
+		var item = Guid.NewGuid();
+		var second = TimeSpan.FromSeconds(1).Ticks;
+		var seen = new List<RecentPlay>();
+		using var _ = _plays.Changes.Subscribe(seen.Add);
+		BridgeEvent At(string state, int seconds)
+		{
+			var e = State(state, item, "ps-1", Runtime);
+			e.Data!["positionTicks"] = seconds * second;
+			return e;
+		}
+
+		void After(int seconds, BridgeEvent e)
+		{
+			_clock.Advance(TimeSpan.FromSeconds(seconds));
+			_events.OnNext(e);
+		}
+
+		After(0, State("playing", item, "ps-1", Runtime));
+		After(0, Position(0, Runtime));
+		After(10, Position(10 * second, Runtime));
+		After(1, Position(600 * second, Runtime)); // a jump
+		After(0, At("paused", 600));
+		After(300, Position(60 * second, Runtime)); // back, while paused
+		After(0, At("playing", 60));
+		After(5, Position(65 * second, Runtime));
+		After(0, Ended(item, "stopped"));
+		Assert.Equal(TimeSpan.FromSeconds(16), Assert.Single(seen).Watched);
+	}
+
+	[Fact]
 	public async Task AServersOwnResumeRules_AreTheGuesses()
 	{
 		// QA servers: an ordinary user reads /System/Configuration (200 on 10.11.11 and 12.4.0); one set to resume items of 30 s
@@ -387,6 +419,22 @@ public sealed class RecentPlaysTests : IDisposable
 		await Task.Delay(300);
 
 		Assert.Equal(["Other"], Names(home.ContinueItems));
+	}
+
+	[Fact]
+	public async Task ALookupThatCameLate_HasHomeAskUpNextAgain_ForItsProfileAlone() // 1.25.3
+	{
+		_nextUp = () => [Episode("Silo's", 1)];
+		var home = await Home();
+		Assert.True(Until(() => Names(home.NextUpItems) is ["Silo's"]));
+		_nextUp = () => [Episode("The rewatch's", 2)];
+		var asked = _nextUpAsks;
+		HomeReads.SayLate(HomeCache.FileKey(Server, Guid.NewGuid()));
+		await Task.Delay(200);
+		Assert.Equal(asked, _nextUpAsks);
+
+		HomeReads.SayLate(HomeCache.FileKey(Server, User));
+		Assert.True(Until(() => Names(home.NextUpItems) is ["The rewatch's"]), string.Join(", ", Names(home.NextUpItems)));
 	}
 
 	// ---- the review of wip/continue-watching

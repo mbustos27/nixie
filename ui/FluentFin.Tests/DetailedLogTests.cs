@@ -308,6 +308,20 @@ public sealed partial class DetailedLogTests : IDisposable
 	private static string Code(params string[] parts) => File.ReadAllText(AppVersionTests.FindUp(Path.Combine(["ui", "FluentFin", .. parts])));
 
 	[Fact]
+	public void TheLog_HasNoServerName_AndTheApp_SaysHowARunEnds() // 1.25.3
+	{
+		Assert.DoesNotContain(Code("ViewModels", "LoginViewModel.cs").Split('\n'), x => x.Contains("Serilog.Log.", StringComparison.Ordinal) && x.Contains("ServerName", StringComparison.Ordinal));
+		Assert.DoesNotContain("Serilog.Log.Warning(ex, \"Sign-in", Code("ViewModels", "LoginViewModel.cs"), StringComparison.Ordinal); // an exception's text can hold the address
+		Assert.DoesNotContain("Serilog.Log.Warning(ex, \"Quick Connect", Code("ViewModels", "LoginViewModel.cs"), StringComparison.Ordinal);
+		var app = Code("App.xaml.cs");
+		Assert.Contains("s_run = Core.LastRun.Begin(", app, StringComparison.Ordinal);
+		Assert.Contains("ProcessExit += (_, _) => s_run.Ending(", app, StringComparison.Ordinal);
+		Assert.Contains("s_run?.Ending(\"closed as Windows", app, StringComparison.Ordinal);
+		Assert.Contains("s_run?.Ending(\"ended by an error", app, StringComparison.Ordinal);
+		Assert.Contains("Core.NetworkLog.Start(", app, StringComparison.Ordinal);
+	}
+
+	[Fact]
 	public void TheApp_MakesItsLogAtTheRunsLevel_AndTheInProcessMpvFollowsIt()
 	{
 		var app = Code("App.xaml.cs");

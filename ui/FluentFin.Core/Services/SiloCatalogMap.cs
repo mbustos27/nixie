@@ -733,7 +733,7 @@ public static class SiloCatalogMap
 			SupportsDirectStream = true,
 			SupportsTranscoding = true,
 			MediaStreams = streams,
-			DefaultAudioStreamIndex = (audioOrdinal is { } o && o >= 0 && o < audio.Count ? audio[o] : audio.FirstOrDefault(x => x.IsDefault == true) ?? audio.FirstOrDefault())?.Index,
+			DefaultAudioStreamIndex = AudioNames.Start(audio, audioOrdinal is { } o && o >= 0 && o < audio.Count ? audio[o].Index : null)?.Index, // 1.25.3: not a commentary
 			DefaultSubtitleStreamIndex = subtitleDefault?.Index ?? -1,
 		};
 	}
@@ -819,6 +819,7 @@ public static class SiloCatalogMap
 			 .With(nameof(MediaStream.VideoRangeType), Enum.TryParse<MediaStream_VideoRangeType>(range, ignoreCase: true, out var rangeType) ? rangeType : null));
 		}
 
+		next = Math.Max(next, 1); // 1.25.3: a file listed without its picture counts as SiloTrackMap does, or every audio pick was one off
 		foreach (var t in Array(v, "audio_tracks")?.EnumerateArray() ?? [])
 		{
 			var language = Text(t, "language");
@@ -833,7 +834,7 @@ public static class SiloCatalogMap
 				Codec = codec,
 				Language = language,
 				LocalizedLanguage = name,
-				Title = Text(t, "title"),
+				Title = Text(t, "embedded_title") is { Length: > 0 } own ? own : Text(t, "title"), // 1.25.3: the name in the file first, as the player has it
 				Channels = Int(t, "channels"),
 				ChannelLayout = layout,
 				SampleRate = Int(t, "sample_rate"),

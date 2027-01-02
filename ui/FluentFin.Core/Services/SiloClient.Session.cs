@@ -20,9 +20,10 @@ public sealed partial class SiloClient
 	private readonly string? _idsFolder;
 
 	/// <summary>The app's constructor (dependency injection takes the one with the most it can give).</summary>
-	public SiloClient(SiloSessions sessions, HomeCache homeCache, KnownFolders folders, ILogger<SiloClient>? logger = null)
+	public SiloClient(SiloSessions sessions, HomeCache homeCache, KnownFolders folders, Settings.ISettings settings, ILogger<SiloClient>? logger = null)
 		: this(sessions, homeCache, folders.ApplicationData, logger)
 	{
+		RewatchSettings = settings; // 1.25.3
 	}
 
 	/// <summary>Tests: a client with its own sessions and cache, its files (preferences, the catalog's id maps) under <paramref name="dataFolder"/>.</summary>

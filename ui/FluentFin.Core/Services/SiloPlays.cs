@@ -41,6 +41,9 @@ public sealed record SiloPlayOptions
 
 	/// <summary>A failure replan's classification (<c>failure.classification</c>).</summary>
 	public string? FailureClass { get; init; }
+
+	/// <summary>1.25.3: the session this start goes on from (Silo ended it, or its link ran out): one play for the viewer.</summary>
+	internal SiloPlaySession? GoesOn { get; init; }
 }
 
 /// <summary>
@@ -221,8 +224,14 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 
 			// Silo ended it (45 s silent, a restart, a long pause): the viewer goes on from where they were, in a new session
 			_logger.LogInformation("[silo] the play session ended on Silo ({How}): a new start from where the viewer was", live.Ended);
-			ask = ask with { StartSeconds = ask.StartSeconds ?? live.LastPosition, MediaSourceId = ask.MediaSourceId ?? (live.FixedFile ? FileGuid(live.Tracks.FileId) : null) };
+			ask = ask with { MediaSourceId = ask.MediaSourceId ?? (live.FixedFile ? FileGuid(live.Tracks.FileId) : null) };
 			_sessions.TryRemove(live.SessionId, out _);
+			if ((ask.StartSeconds ?? live.LastPosition) is { } at)
+			{
+				return await GoOnAsync(live, at, ask, cancellationToken).ConfigureAwait(false);
+			}
+
+			ask = ask with { GoesOn = live };
 		}
 
 		return await StartAsync(itemId, ask, cancellationToken).ConfigureAwait(false);
@@ -257,6 +266,8 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 		// 1.21: a track nobody picked for this play is this PC's choice when it has one, else Silo's (the profile's own settings)
 		var (audioIndex, subtitleIndex) = SiloTrackChoice.For(Preferences(), version, tracks, options.AudioIndex, options.SubtitleIndex);
 		var audio = audioIndex is >= 0 and var a ? tracks.AudioOrdinal(a) : null;
+		_logger.LogInformation("[silo] the start's audio: {Track} of {Count} ({Why})", audio is { } named ? $"track {named}" : "none named", tracks.AudioCount,
+			SiloTrackChoice.Why(Preferences(), options.AudioIndex, audioIndex));
 		var subtitle = subtitleIndex is >= 0 and var s ? tracks.SubtitleOrdinal(s) : null;
 		return new SiloStartParts(tracks.FileId, playback.Transport.ProfileId, "auto", "compatible", offer.Capabilities, offer.Context)
 		{
@@ -301,6 +312,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 			ask = ask with { SubtitleIndex = PlaybackSelectionNoSubtitles }; // 1.21: off by this PC's settings goes the way of off by a pick
 		}
 
+		var began = Now(); // 1.25.3
 		SiloStartRequest Request(string installation) => new()
 		{
 			FileId = parts.FileId,
@@ -351,6 +363,12 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 
 		var session = new SiloPlaySession(itemId, parts.ContentId, request.PlaybackAttemptId, request.InstallationId, ask.Player, parts.Offer, parts.BandwidthCapKbps,
 			parts.AllowAlternateVersions == false, decision.SessionId, plan, TracksOf(parts.Watch, plan, parts.Tracks), parts.Watch, "auto");
+		session.Began = ask.GoesOn?.Began ?? began;
+		if (Interlocked.Exchange(ref _lastPlay, session) is { } before && before.ContentId == session.ContentId)
+		{
+			session.Watched.Follows(before.Watched, goesOn: ReferenceEquals(before, ask.GoesOn)); // 1.25.3: the places this PC left
+		}
+
 		_sessions[session.SessionId] = session;
 		session.LoadedAt(Now()); // 1.11.1: its link is never made new in the plan's first half
 		if (ask.Player == SiloPlayer.Mpv)
@@ -481,9 +499,8 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 			EndedBySilo(session, gone.Status == 404 ? SiloPlayEnd.Expired : SiloPlayEnd.PausedTimeout);
 			_sessions.TryRemove(session.SessionId, out _);
 			_logger.LogInformation("[silo] a replan found the session ended on Silo: a new start from where the viewer was");
-			return await StartAsync(session.ItemId, ask with
+			return await GoOnAsync(session, position, ask with
 			{
-				StartSeconds = position,
 				ReplanSessionId = null,
 				AudioIndex = ask.AudioIndex ?? (audio?.Index is { } keptAudio ? tracks.AudioIndex((int)keptAudio) : null),
 				MediaSourceId = ask.MediaSourceId ?? (session.FixedFile ? FileGuid(tracks.FileId) : null),
@@ -522,6 +539,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 			// 1.11.1: Silo kept the session's limit, so this plan's link runs out with the old one: the play goes on in a new session from
 			// the same spot (a new PlaySessionId, taken as any replan's answer), and the old one is stopped there
 			_logger.LogInformation("[silo] the new plan's stream link runs out no later than the old one's: a new play session from the same spot");
+			session.MovesOn = true;
 			try
 			{
 				await StopAsync(session.SessionId, position, session.LastPaused, cancellationToken).ConfigureAwait(false);
@@ -532,9 +550,8 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 			}
 
 			_sessions.TryRemove(session.SessionId, out _);
-			var started = await StartAsync(session.ItemId, ask with
+			var started = await GoOnAsync(session, position, ask with
 			{
-				StartSeconds = position,
 				ReplanSessionId = null,
 				Operation = null,
 				FailureClass = null,
@@ -553,6 +570,24 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 
 		return new SiloPlayInfo(SiloPlayPlans.ToPlaybackInfo(next, session.SessionId, session.Tracks, playback.Transport.BaseAddress, ask.SubtitleIndex == PlaybackSelectionNoSubtitles),
 			null, session);
+	}
+
+	/// <summary>A play gone on with in a new session. 1.25.3: when none comes back, the play ended here, and the old one's place is kept.</summary>
+	private async Task<SiloPlayInfo> GoOnAsync(SiloPlaySession session, double position, SiloPlayOptions ask, CancellationToken cancellationToken)
+	{
+		SiloPlayInfo? started = null;
+		try
+		{
+			return started = await StartAsync(session.ItemId, ask with { GoesOn = session, StartSeconds = position }, cancellationToken).ConfigureAwait(false);
+		}
+		finally
+		{
+			if (started?.Session is null)
+			{
+				session.MovesOn = false;
+				await KeepPlaceAsync(session, position).ConfigureAwait(false);
+			}
+		}
 	}
 
 	private static string Infer(SiloPlaySession session, SiloPlayOptions ask, int? audio, int? subtitle, string quality)
@@ -667,6 +702,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 				sequence = session.NextSequence();
 			}
 
+			session.Watched.Sent(positionSeconds); // 1.25.3
 			var sample = new SiloProgressSample { InstallationId = session.InstallationId, Sequence = sequence, PositionSeconds = Math.Max(0, positionSeconds), IsPaused = paused };
 			try
 			{
@@ -806,6 +842,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 						session.Report(said, paused, Now());
 					}
 
+					session.PlayEnded ??= session.LastReportAt; // 1.25.3
 					var request = new SiloStopRequest
 					{
 						InstallationId = session.InstallationId,
@@ -836,18 +873,25 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 	private async Task<SiloPlaybackMutation?> StopNowAsync(SiloPlaySession session, SiloStopRequest stop)
 	{
 		await Task.Yield();
+		if (stop.PositionSeconds is { } last)
+		{
+			session.Watched.Sent(last);
+		}
+
 		// its own bound, whoever asked: one caller's cancellation never leaves the others a cancelled stop
 		using var own = new CancellationTokenSource(SiloPlayback.StopBudget);
 		try
 		{
 			var receipt = await playback.StopAsync(session.SessionId, stop, own.Token).ConfigureAwait(false);
 			session.Took(receipt.Accepted);
+			await KeepPlaceAsync(session, stop.PositionSeconds).ConfigureAwait(false);
 			Stopped(session);
 			return receipt;
 		}
 		catch (SiloException gone) when (gone.Status == 404)
 		{
 			_logger.LogInformation("[silo] the stopped session was no longer known to Silo");
+			await KeepPlaceAsync(session, stop.PositionSeconds).ConfigureAwait(false);
 			Stopped(session);
 			return null;
 		}
@@ -862,7 +906,67 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 			}
 
 			_stopped.TryRemove(session.SessionId, out _);
+			_ = KeepPlaceAsync(session, stop.PositionSeconds); // 1.25.3: the play ended for the viewer all the same (not waited for)
 			throw;
+		}
+	}
+
+	// ---- a short play's place (1.25.3) ----
+
+	/// <summary>How long a stop waits for its play's place: then Home, read right after the stop, has it. It goes on alone past that.</summary>
+	internal TimeSpan PlaceWait { get; set; } = TimeSpan.FromSeconds(2);
+
+	private SiloPlaySession? _lastPlay;
+	// each place being kept, and its first try
+	private readonly ConcurrentDictionary<Task, Task> _places = new();
+
+	/// <summary>
+	/// The places still being kept: the app's close and Sign out wait for them as they do for the stops (bounded). Not for one waiting to be
+	/// tried a second time.
+	/// </summary>
+	public Task Places => Task.WhenAll(_places.Values);
+
+	/// <summary>Tests: the second tries too.</summary>
+	internal Task PlacesSettled => Task.WhenAll(_places.Keys);
+
+	/// <summary>
+	/// 1.25.3: the place of a short play, which Silo drops (<see cref="SiloShortPlay"/>). A place kept only after <see cref="PlaceWait"/> is
+	/// told as the stop was (<see cref="ISiloPlayback.Stopped"/>), so the rows read the title again. Never throws.
+	/// </summary>
+	private async Task KeepPlaceAsync(SiloPlaySession session, double? position)
+	{
+		if (position is not { } at || session.MovesOn)
+		{
+			return;
+		}
+
+		if (SiloShortPlay.NotNeeded(at, session.Watched.Seconds, session.Watch, session.Tracks.FileId) is { } why)
+		{
+			_logger.LogInformation("[silo] the place: not needed, {Why}", why);
+			return;
+		}
+
+		var end = new SiloPlayedTo(session.ContentId, at, session.Began, session.PlayEnded ?? Now(), session.Watched);
+		var tried = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+		var keeping = Task.Run(() => SiloShortPlay.KeepAsync(playback.Transport, end, playback.Delay, _logger, () => tried.TrySetResult()));
+		_places[keeping] = tried.Task;
+		_ = keeping.ContinueWith(done =>
+		{
+			tried.TrySetResult();
+			_places.TryRemove(done, out _);
+		}, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+		await Task.WhenAny(tried.Task, Task.Delay(PlaceWait)).ConfigureAwait(false);
+		if (!keeping.IsCompleted)
+		{
+			_ = TellLateAsync(session, keeping);
+		}
+	}
+
+	private async Task TellLateAsync(SiloPlaySession session, Task<bool> keeping)
+	{
+		if (await keeping.ConfigureAwait(false))
+		{
+			playback.RaiseStopped(new SiloPlaybackStopped(session.SessionId, session.ContentId));
 		}
 	}
 
@@ -914,6 +1018,7 @@ public sealed class SiloPlays(SiloPlayback playback, string appVersion, ILogger?
 			}
 		});
 		await Task.WhenAll(stops).ConfigureAwait(false);
+		await Places.ConfigureAwait(false); // 1.25.3
 	}
 
 	/// <summary>

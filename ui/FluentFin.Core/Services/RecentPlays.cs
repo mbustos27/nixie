@@ -35,6 +35,19 @@ public enum PlayGuess
 /// </summary>
 public sealed record ResumeRules(double MinPercent, double MaxPercent, long MinDurationTicks)
 {
+	/// <summary>
+	/// 1.25.3: a play that stopped under <see cref="MinPercent"/> keeps its place once watched this long; before it, nothing is known. Null for
+	/// Jellyfin, which clears it.
+	/// </summary>
+	public TimeSpan? KeptOnceWatched { get; init; }
+
+	/// <summary>1.25.3: a native Silo sign-in: a short play keeps its place (<see cref="SiloShortPlay"/>), in a title of any length.</summary>
+	public static ResumeRules Silo { get; } = new(5, 90, 0) { KeptOnceWatched = TimeSpan.FromSeconds(SiloShortPlay.WatchedLeast) };
+
+	/// <summary>The rules of <paramref name="client"/>'s sign-in.</summary>
+	internal static ResumeRules Of(IJellyfinClient client, ServerConfiguration? configuration) =>
+		(client is ServerClient router ? router.Active : client) is SiloClient ? Silo : From(configuration);
+
 	/// <summary>Jellyfin's defaults: 5 %, 90 %, 5 minutes.</summary>
 	public static ResumeRules Default { get; } = new(5, 90, TimeSpan.FromMinutes(5).Ticks);
 
@@ -60,6 +73,9 @@ public sealed record RecentPlay(Guid ItemId, string PlaySessionId, long? Positio
 	/// <summary>The backend is done with its Stopped report and the server was asked what it made of it: what it answers now is what shows.</summary>
 	public bool Reported => Outcome is not null;
 
+	/// <summary>1.25.3: how long it was watched (<see cref="SiloWatched"/>'s count).</summary>
+	public TimeSpan Watched { get; init; }
+
 	/// <summary>How far in it stopped (0-100), when known.</summary>
 	public double? Percent => PositionTicks is { } position && RuntimeTicks is > 0 and var runtime ? Math.Clamp(100.0 * position / runtime, 0, 100) : null;
 
@@ -81,6 +97,11 @@ public sealed record RecentPlay(Guid ItemId, string PlaySessionId, long? Positio
 
 			if (percent < rules.MinPercent)
 			{
+				if (rules.KeptOnceWatched is { } kept)
+				{
+					return Watched >= kept && PositionTicks >= TimeSpan.FromSeconds(SiloShortPlay.AtStart).Ticks ? PlayGuess.Resumable : PlayGuess.Unknown;
+				}
+
 				return PlayGuess.NoResumePoint;
 			}
 
@@ -345,7 +366,7 @@ public sealed class RecentPlays : IDisposable
 		// an opening snapshot always says 0 (docs/BRIDGE.md §6): only a playing or paused one says where it is
 		if (state.State is Bridge.States.Playing or Bridge.States.Paused && state.PositionTicks > 0 && session.EndedReason is null)
 		{
-			session.PositionTicks = state.PositionTicks;
+			session.Saw(state.PositionTicks, _time.GetUtcNow(), state.State == Bridge.States.Paused);
 		}
 
 		_current = session;
@@ -366,7 +387,7 @@ public sealed class RecentPlays : IDisposable
 
 		if (data["positionTicks"]?.GetValueKind() == JsonValueKind.Number && data["positionTicks"]!.GetValue<long>() is >= 0 and var position)
 		{
-			session.PositionTicks = position;
+			session.Saw(position, _time.GetUtcNow());
 		}
 
 		return null;
@@ -596,7 +617,7 @@ public sealed class RecentPlays : IDisposable
 	{
 		try
 		{
-			return ResumeRules.From(await _client.GetConfiguration());
+			return ResumeRules.Of(_client, await _client.GetConfiguration());
 		}
 		catch (Exception)
 		{
@@ -676,7 +697,21 @@ public sealed class RecentPlays : IDisposable
 
 		public long Order { get; } = Interlocked.Increment(ref s_orders);
 
-		public long? PositionTicks { get; set; }
+		public long? PositionTicks { get; private set; }
+
+		private readonly SiloWatched _watched = new();
+		private DateTimeOffset _seenAt;
+		private bool _paused;
+
+		public void Saw(long position, DateTimeOffset at, bool? paused = null)
+		{
+			if (PositionTicks is { } from && !_paused)
+			{
+				_watched.Played(TimeSpan.FromTicks(from).TotalSeconds, TimeSpan.FromTicks(position).TotalSeconds, at - _seenAt);
+			}
+
+			(PositionTicks, _seenAt, _paused) = (position, at, paused ?? _paused);
+		}
 
 		public long? RuntimeTicks { get; set; }
 
@@ -695,6 +730,6 @@ public sealed class RecentPlays : IDisposable
 
 		public RecentPlay Play(string? outcome, DateTimeOffset at) =>
 			new(ItemId, PlaySessionId, PositionTicks, RuntimeTicks, EndedReason, outcome, ServerUrl, UserId, at,
-				Rules: Rules is { IsCompletedSuccessfully: true } rules ? rules.Result : null);
+				Rules: Rules is { IsCompletedSuccessfully: true } rules ? rules.Result : null) { Watched = TimeSpan.FromSeconds(_watched.Seconds) };
 	}
 }

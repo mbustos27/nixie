@@ -223,6 +223,7 @@ public sealed class HomeCache : IDisposable
 		if (hearsMark is not null)
 		{
 			ItemUserData.Changed += OnMarkedHere;
+			HomeReads.Late += _ => MarkStale(); // 1.25.3: the saved page's Next up is older than what a late lookup found
 		}
 	}
 

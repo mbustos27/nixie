@@ -65,6 +65,67 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 	/// <summary>1.11.1: the fake's clock for <see cref="StreamLife"/>.</summary>
 	public Func<DateTimeOffset> Now = () => DateTimeOffset.UtcNow;
 
+	// ---- the profile's progress (1.25.3), as the QA Silo keeps it (2027-01-01) ----
+
+	/// <summary>What the progress list holds of <see cref="Content"/>.</summary>
+	public sealed record Entry(double Position, double Duration, bool Completed, DateTimeOffset Updated);
+
+	public Entry? Held;
+
+	/// <summary>A spot under this share of the length is dropped with no word of it (what was held stays), unless the write says no length.</summary>
+	public double MinResume = 0.05;
+
+	/// <summary>The type <c>watch/{id}</c> gives, and the file's length (s); from nine tenths of it the title is watched.</summary>
+	public string Type = "episode";
+
+	public const double Length = 1320;
+
+	/// <summary>The <c>sync/progress</c> items as they came.</summary>
+	public readonly List<JsonObject> Syncs = [];
+
+	public readonly Queue<HttpStatusCode> HeldFailures = new();
+	public readonly Queue<HttpStatusCode> SyncFailures = new();
+
+	/// <summary>While set, a read of the progress list waits for it.</summary>
+	public TaskCompletionSource? HoldReads;
+
+	private void Keep(JsonObject? body)
+	{
+		if (body?["position"] is not { } said)
+		{
+			return;
+		}
+
+		var at = said.GetValue<double>();
+		if (at >= Length * 0.9)
+		{
+			Held = new(0, Length, true, Now());
+		}
+		else if (at >= Length * MinResume)
+		{
+			Held = new(at, Length, Held?.Completed == true, Now());
+		}
+	}
+
+	// last write wins on updated_at, never after now; the limit only with a length; "success" whatever became of it
+	private HttpResponseMessage Sync(JsonObject body)
+	{
+		foreach (var item in body["items"]!.AsArray().Select(x => x!.AsObject()))
+		{
+			Syncs.Add(item);
+			var at = item["position_ms"]!.GetValue<long>() / 1000.0;
+			var length = item["duration_ms"]!.GetValue<long>() / 1000.0;
+			var dated = item["updated_at"] is { } said ? DateTimeOffset.Parse(said.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture) : Now();
+			dated = dated > Now() ? Now() : dated;
+			if ((length <= 0 || at >= length * MinResume) && (item["force_overwrite"]?.GetValue<bool>() == true || Held is null || dated > Held.Updated))
+			{
+				Held = new(at, length, Held?.Completed == true, dated);
+			}
+		}
+
+		return Json(200, new JsonObject { ["items"] = new JsonArray(new JsonObject { ["status"] = "success", ["index"] = 0 }) });
+	}
+
 	private sealed class Play
 	{
 		public required string Sid;
@@ -96,6 +157,11 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 			await hold.Task.WaitAsync(cancellationToken);
 		}
 
+		if (HoldReads is { } held && method == "GET" && path.StartsWith("/api/v2/progress", StringComparison.Ordinal))
+		{
+			await held.Task.WaitAsync(cancellationToken);
+		}
+
 		lock (_lock)
 		{
 			Requests.Add((method, path, body));
@@ -122,7 +188,29 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 
 		if (method == "GET" && path == $"/api/v2/watch/{Content}")
 		{
-			return Json(200, Watch());
+			var watch = Watch();
+			watch["type"] = Type;
+			return Json(200, watch);
+		}
+
+		if (method == "GET" && path == "/api/v2/progress")
+		{
+			return HeldFailures.TryDequeue(out var failed) ? Problem((int)failed, "internal_error") : Json(200, new JsonObject
+			{
+				["items"] = Held is not { } entry ? new JsonArray() : new JsonArray(new JsonObject
+				{
+					["media_item_id"] = Content,
+					["position_seconds"] = entry.Position,
+					["duration_seconds"] = entry.Duration,
+					["completed"] = entry.Completed,
+					["updated_at"] = entry.Updated.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture),
+				}),
+			});
+		}
+
+		if (method == "POST" && path == "/api/v2/sync/progress")
+		{
+			return SyncFailures.TryDequeue(out var failed) ? Problem((int)failed, "internal_error") : Sync(body!);
 		}
 
 		if (method == "GET" && path == $"/api/v2/watch/{Content}/trickplay")
@@ -267,6 +355,7 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 
 				play.LastSequence = seq;
 				play.Accepted = sample;
+				Keep(body);
 				return Json(200, new JsonObject { ["outcome"] = "applied", ["accepted"] = sample.DeepClone() });
 			}
 
@@ -281,6 +370,11 @@ internal sealed class SiloPlaybackFake : HttpMessageHandler
 				if (!Guid.TryParseExact(stopId, "D", out _))
 				{
 					return Problem(422, "validation_failed");
+				}
+
+				if (play.Receipt is null)
+				{
+					Keep(body);
 				}
 
 				if (play.Receipt is { } stored)

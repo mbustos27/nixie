@@ -83,7 +83,7 @@ public sealed partial class SiloClient
 	/// </summary>
 	public async Task StopPlaysAsync(TimeSpan? bound = null)
 	{
-		if (Plays is not { } plays || plays.Open.Count == 0)
+		if (Plays is not { } plays || plays.Open.Count == 0 && plays.Places.IsCompleted)
 		{
 			return;
 		}
@@ -120,7 +120,7 @@ public sealed partial class SiloClient
 	private async Task StopBoundedAsync(SiloPlays plays, TimeSpan bound)
 	{
 		var open = plays.Open.Count;
-		if (open == 0)
+		if (open == 0 && plays.Places.IsCompleted)
 		{
 			return;
 		}

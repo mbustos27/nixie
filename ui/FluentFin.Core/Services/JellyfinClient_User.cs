@@ -321,18 +321,15 @@ public partial class JellyfinClient
 				return null;
 			}
 
-			if (isFavorite)
-			{
-				return await _jellyfinApiClient.UserFavoriteItems[dto.Id.Value].PostAsync();
-			}
-			else
-			{
-				return await _jellyfinApiClient.UserFavoriteItems[dto.Id.Value].DeleteAsync();
-			}
+			var answer = isFavorite
+				? await _jellyfinApiClient.UserFavoriteItems[dto.Id.Value].PostAsync()
+				: await _jellyfinApiClient.UserFavoriteItems[dto.Id.Value].DeleteAsync();
+			ItemUserData.LogMark(logger, isFavorite ? "favorite" : "no favorite", dto);
+			return answer;
 		}
 		catch (Exception ex)
 		{
-			logger.LogError(ex, @"Unhandled exception");
+			ItemUserData.LogMark(logger, isFavorite ? "favorite" : "no favorite", dto, ex);
 			return null;
 		}
 	}
@@ -376,18 +373,15 @@ public partial class JellyfinClient
 				return null;
 			}
 
-			if (played)
-			{
-				return await _jellyfinApiClient.UserPlayedItems[dto.Id.Value].PostAsync(x => x.QueryParameters.DatePlayed = TimeProvider.System.GetUtcNow());
-			}
-			else
-			{
-				return await _jellyfinApiClient.UserPlayedItems[dto.Id.Value].DeleteAsync();
-			}
+			var answer = played
+				? await _jellyfinApiClient.UserPlayedItems[dto.Id.Value].PostAsync(x => x.QueryParameters.DatePlayed = TimeProvider.System.GetUtcNow())
+				: await _jellyfinApiClient.UserPlayedItems[dto.Id.Value].DeleteAsync();
+			ItemUserData.LogMark(logger, played ? "watched" : "unwatched", dto);
+			return answer;
 		}
 		catch (Exception ex)
 		{
-			logger.LogError(ex, @"Unhandled exception");
+			ItemUserData.LogMark(logger, played ? "watched" : "unwatched", dto, ex);
 			return null;
 		}
 	}

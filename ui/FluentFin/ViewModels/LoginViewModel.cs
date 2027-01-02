@@ -214,7 +214,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 		}
 		catch (Exception ex)
 		{
-			Serilog.Log.Warning(ex, "Sign-in to {Server} failed", ServerName);
+			Serilog.Log.Warning("Sign-in failed ({Error})", Core.ItemUserData.LogSays(ex)); // 1.25.3: not the server's name or address
 			error = $"Couldn't sign in to {ServerName}. Try again; if it keeps happening, the app's log has the details.";
 		}
 		finally
@@ -312,7 +312,7 @@ public partial class LoginViewModel(IJellyfinAuthenticationService jellyfinAuthe
 		}
 		catch (Exception ex)
 		{
-			Serilog.Log.Warning(ex, "Quick Connect sign-in to {Server} failed", ServerName);
+			Serilog.Log.Warning("Quick Connect sign-in failed ({Error})", Core.ItemUserData.LogSays(ex));
 			signedIn = false;
 		}
 		finally

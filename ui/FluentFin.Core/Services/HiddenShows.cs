@@ -102,6 +102,27 @@ public sealed class HiddenShows
 		return gone;
 	}
 
+	/// <summary>
+	/// 1.25.3 (Nixie TV's SiloHidden): a show watched again after its hide is hidden no longer (Silo ends the hide then), so its note goes.
+	/// <paramref name="watched"/>: when an episode of a show was last finished, null when that isn't known.
+	/// </summary>
+	public void WatchedAgain(string server, Guid user, Func<Guid, DateTimeOffset?> watched)
+	{
+		var key = HomeCache.FileKey(server, user);
+		lock (_lock)
+		{
+			var list = Load(key);
+			if (list.RemoveAll(x => watched(x.Series) > x.At) == 0)
+			{
+				return;
+			}
+
+			Save(key, list);
+		}
+
+		Changed?.Invoke();
+	}
+
 	/// <summary>The note of <paramref name="series"/> for that profile, or null.</summary>
 	public HiddenShow? Of(string server, Guid user, Guid series)
 	{

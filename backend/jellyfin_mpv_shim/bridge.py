@@ -1839,10 +1839,12 @@ class Bridge:
                 # 1.6 player: an item's first start gets the default
                 # quality for home or away (set_quality_defaults).
                 quality.apply_default(video)
+                self._apply_title_audio(video)  # 1.25.3
                 if kwargs.get("is_initial_play"):
                     # 1.12.3 play: a play's first item starts with the
                     # viewer's kept track choices (`track_choices`)
                     self._apply_kept(video)
+                    self._apply_picked_subtitle(video)  # 1.25.3
             # 1.11 silo (S6): a restart starts at mpv's time of the plan it
             # leaves (`restart_playback`): the item's position is that plus
             # the plan's timeline offset. Then where this play starts in the
@@ -3348,6 +3350,9 @@ class Bridge:
             # transport queued behind it (`_transport`).
             self._local.replacing = pending
             self._local.play_arrived = arrived  # 1.14 (`_silo_audio`)
+            self._local.picked_subtitle = (  # 1.25.3
+                request["subtitleStreamIndex"]
+                if request["audioStreamIndex"] is None else None)
             began = time.monotonic()
             try:
                 started = self.runtime.start_playback(client, user_id,
@@ -3381,6 +3386,7 @@ class Bridge:
                 # starts next -- a next would report its item twice.
                 self._local.replacing = None
                 self._local.play_arrived = None
+                self._local.picked_subtitle = None
                 with self._state_lock:
                     if self.pending is pending:
                         self.pending = None
@@ -4036,7 +4042,33 @@ class Bridge:
                         exc_info=True)
             return
         if applied:
+            video.nixie_subtitles_kept = any(  # 1.25.3: `track_reasons`
+                "subtitles" in one for one in applied)
             log.info("Kept track choices applied: %s", ", ".join(applied))
+
+    def _apply_title_audio(self, video):
+        """1.25.3: the commentary picked by hand for this very title
+        (`track_choices.apply_title`). Never raises."""
+        try:
+            if track_choices.apply_title(video, skip_rules.current_account()):
+                log.info("The title's own kept audio applied.")
+        except Exception:
+            log.warning("Could not apply the title's kept audio",
+                        exc_info=True)
+
+    def _apply_picked_subtitle(self, video):
+        """1.25.3: a ``play`` with ``subtitleStreamIndex`` alone: the
+        subtitles picked on the title's page, over the kept ones and the
+        language rule. The audio stays as any start's. Never raises."""
+        picked = getattr(self._local, "picked_subtitle", None)
+        if picked is None:
+            return
+        try:
+            video.resolve_tracks_for_negotiation()  # the rule, before it
+        except Exception:
+            log.warning("Could not apply the language rule", exc_info=True)
+        video.sid = picked
+        video.nixie_subtitle_picked = True  # `track_reasons`
 
     def _silo_audio(self, video):
         """1.13 silo2 (#3): on Silo, the show's audio as Silo keeps it, for an
@@ -4492,6 +4524,8 @@ class Bridge:
                  and proto.seconds_to_ticks(s.start) == offer["startTicks"]),
                 None)
             self.learner.note_skip(skipped)    # not a seek to learn from
+            log.info("Skipped: %s, %d to %d s, by hand",  # 1.25.3
+                     offer["type"], start, end)
             pm._player.command("seek", bridge_silo.stream_time(video, end),
                                "absolute")
             # What `skip_intro` records for the segment it skips.

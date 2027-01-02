@@ -226,10 +226,13 @@ Command details:
   connected (`set_controls` also on a `--dev` backend connected with only its window). With nothing
   playing, `set_volume` sets the volume the next item starts at, and `set_controls` holds for every
   item after it.
-- `play` stream indices are a deliberate pick only when **both** `audioStreamIndex` and
-  `subtitleStreamIndex` are given; one alone is treated like a remote Play's (the shim's
-  own defaults/remembered tracks decide the other), so a missing subtitle index never
-  silently means "subtitles off". The UI sends both when the user picked either.
+- `play` stream indices are a deliberate pick of both when **both** `audioStreamIndex` and
+  `subtitleStreamIndex` are given (the UI sends both when the user picked the audio). With
+  `subtitleStreamIndex` alone (1.25.3: the user changed only the subtitles) those subtitles
+  play, and the audio is what a start nobody picked it for has: the title's or show's kept
+  track, else the defaults; what is kept stays. `audioStreamIndex` alone is treated like a
+  remote Play's (the subtitles are the defaults' or the kept ones), so a missing subtitle
+  index never silently means "subtitles off".
 - `connect.result.mpv` is mpv's `mpv-version` string verbatim. `Remux` is reported as
   `DirectStream`.
 <!-- 1.12.3 play -->
@@ -261,6 +264,25 @@ Command details:
   subtitle language. Mute, speed, the
   delays, the zoom and the stats panel are not kept. On Silo the same, through the same
   PlaybackInfo indices (§7).
+  <!-- 1.25.3 -->
+  **A commentary plays only for the title it was picked for (1.25.3).** A start nobody picked the
+  audio of (no explicit pick, nothing kept) does not begin with a commentary or an audio description:
+  when the server's default audio, or the one a language rule chose, is one, the backend names the
+  normal audio of its language, else the first normal audio; otherwise it names nothing, as before. On
+  Silo the UI does this for its starts (§7). A commentary a person picks (a `set_audio`, the shim's own
+  menu, or an explicit `play`) is kept **for that item alone**, film or episode, by its id in the same
+  file: every start of that item plays it again, also as a later item of a queue and after a restart
+  of the app, while `remember_audio_track` is on, until a normal audio is picked there. It is not the
+  show's kept audio, the next item does not get it (that goes on with the audio before it), and it is
+  never sent as `set_audio_pref`. A show's audio kept before 1.25.3, or by Silo's own app, that is a
+  commentary counts for its language only.
+  A track is a commentary by its name (`Title`), unless the file's other facts speak against the name,
+  for files with swapped names: it has surround sound and more channels than every other track of its
+  language, and no other of them is the default instead; or it alone is the default and comes first,
+  beside tracks with no name and as many channels. Then it is the normal audio, and a nameless track
+  beside it is taken for the commentary. The one rule is in `audio_names.py`, the UI's `AudioNames.cs`
+  and Nixie for Android TV, with the same cases in each one's tests.
+  <!-- end 1.25.3 -->
   <!-- 1.13 silo2 -->
   **On Silo, a show's audio follows the profile (1.13).** With `connect.server.kind` `"silo"`, a show's
   kept audio is also kept on Silo, per show and per profile, so it follows the profile to its other
@@ -665,7 +687,7 @@ its skip rules are the same on both kinds.
 | `get_play_info` | `{"itemId", "body"}`, where `body` is the `PlaybackInfoDto` the shim builds; on a restart also `"replan": {"playSessionId", "operation"}` | `PlaybackInfoResponse` (below) | `playback/start`, or `playback/{sid}/replan` |
 | `session_playing` | `{"body"}` (`PlaybackStartInfo`) | `null` | answered at once: Silo's start is the report |
 | `session_progress` | `{"body"}` (`PlaybackProgressInfo`) | `null` | `playback/{sid}/progress` with the next `sequence` |
-| `session_stop` | `{"body"}` (`PlaybackStopInfo`) | `null` | `DELETE playback/{sid}` with the session's one `stop_id` |
+| `session_stop` | `{"body"}` (`PlaybackStopInfo`) | `null` | `DELETE playback/{sid}` with the session's one `stop_id`; 1.25.3: a short play's place is then kept (docs\SILO-NATIVE.md), for which the answer waits 2 s at most |
 | `item_played` | `{"itemId", "played": bool}` | `UserItemDataDto` | `watched/{id}` POST or DELETE |
 | `favorite` | `{"itemId", "favorite": bool}` | `UserItemDataDto` | `favorites/{id}` PUT or DELETE |
 | `get_media_segments` | `{"itemId"}` | `{"Items": []}` | answered at once: Silo's markers come by `set_markers` (§4) |

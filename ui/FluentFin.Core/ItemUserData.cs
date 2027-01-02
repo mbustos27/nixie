@@ -115,6 +115,37 @@ public static class ItemUserData
 	public static void PublishAgain(Guid itemId, UserItemDataDto userData) =>
 		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(itemId, userData, failed: false, toldAgain: true));
 
+	/// <summary>
+	/// 1.25.3: a mark the server took, refused, or gave no clear answer to (<paramref name="refused"/>; it may have taken it): which mark and the
+	/// kind of item, never its name.
+	/// </summary>
+	internal static void LogMark(Microsoft.Extensions.Logging.ILogger logger, string mark, BaseItemDto dto, Exception? refused = null)
+	{
+		if (refused is null)
+		{
+			Microsoft.Extensions.Logging.LoggerExtensions.LogInformation(logger, "[mark] {Mark}: taken ({Kind})", mark, dto.Type);
+			return;
+		}
+
+		Microsoft.Extensions.Logging.LoggerExtensions.LogWarning(logger, "[mark] {Mark}: {What} ({Kind}; {Error})", mark, StatusOf(refused) is >= 400 and < 500 ? "not taken" : "not confirmed",
+			dto.Type, LogSays(refused));
+	}
+
+	private static int? StatusOf(Exception failed) => failed switch
+	{
+		Microsoft.Kiota.Abstractions.ApiException { ResponseStatusCode: > 0 and var code } => code,
+		Services.SiloException { Status: > 0 and var code } => code,
+		System.Net.Http.HttpRequestException { StatusCode: { } code } => (int)code,
+		_ => null,
+	};
+
+	/// <summary>1.25.3: a failed request for the log: its status and kind. Its own text can hold the server's address.</summary>
+	public static string LogSays(Exception failed)
+	{
+		ArgumentNullException.ThrowIfNull(failed);
+		return $"{(StatusOf(failed) is { } code ? code.ToString(System.Globalization.CultureInfo.InvariantCulture) : "no answer")}, {failed.GetType().Name}";
+	}
+
 	/// <returns>Whether the server took it.</returns>
 	public static Task<bool> SetPlayedAsync(IJellyfinClient client, BaseItemDto dto, bool played) =>
 		dto is { Type: BaseItemDto_Type.Series or BaseItemDto_Type.Season, Id: { } id }

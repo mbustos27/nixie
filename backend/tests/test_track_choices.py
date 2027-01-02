@@ -157,6 +157,8 @@ class PickRuntime(tb.FakeRuntime):
         video = self.videos[item_id]()
         if aid is not None and sid is not None:
             video.aid, video.sid, video.explicit_tracks = aid, sid, True
+        elif sid is not None:
+            video.sid = sid
         video.client = client
         self.pm.play(video, 0, is_initial_play=True)
         return True
@@ -1060,6 +1062,151 @@ class PlayArgsTest(unittest.TestCase):
         for bad in ("", "Only Forced", "x" * 33, 5, True, "a/b"):
             with self.assertRaises(proto.BridgeError, msg=repr(bad)):
                 proto.validate_play(dict(base, subtitleMode=bad))
+
+
+def _commented(commentary="eng", main="eng", swapped=False, first=True):
+    """A normal audio (surround, the default) and a commentary (stereo):
+    Index 1 and 2, or 2 and 1 with ``first`` False. ``swapped``: the names
+    are on the wrong tracks."""
+    names = ("Commentary", None) if swapped else (None, "Commentary")
+    sounds = [{"Type": "Audio", "Language": main, "Codec": "ac3",
+               "Channels": 6, "Title": names[0], "IsDefault": True,
+               "DisplayTitle": "%s 5.1" % (names[0] or main)},
+              {"Type": "Audio", "Language": commentary, "Codec": "ac3",
+               "Channels": 2, "Title": names[1], "IsDefault": False,
+               "DisplayTitle": "%s Stereo" % (names[1] or commentary)}]
+    if not first:
+        sounds.reverse()
+    return [{"Index": 0, "Type": "Video"}] + [
+        dict(s, Index=n + 1) for n, s in enumerate(sounds)]
+
+
+class CommentaryTest(BridgeKeptTest):
+    """1.25.3: a picked commentary is its own title's alone."""
+
+    def pick_audio(self, index):
+        self.assertTrue(self.send("set_audio", {"index": index})["ok"])
+        self.run_plays()
+
+    def audio(self, item_id):
+        return self.play(item_id)[1]
+
+    def test_it_holds_for_its_title_after_a_restart_not_for_the_next(self):
+        for swapped in (False, True):
+            with self.subTest(swapped=swapped):
+                for item in (EP1, EP2, FILM):
+                    self.streams[item] = _commented(swapped=swapped)
+                for item in (EP1, FILM):
+                    self.play(item)
+                    self.pick_audio(2)
+                self.restart_bridge()
+                self.assertEqual(self.audio(EP1), 2)
+                self.assertEqual(self.audio(FILM), 2)
+                self.assertNotEqual(self.audio(EP2), 2, "the next one")
+                # the normal audio picked there ends it
+                for item in (EP1, FILM):
+                    self.play(item)
+                    self.pick_audio(1)
+                self.restart_bridge()
+                self.assertNotEqual(self.audio(EP1), 2)
+                self.assertNotEqual(self.audio(FILM), 2)
+
+    def test_one_picked_on_the_items_page_holds_too(self):
+        self.streams[FILM] = _commented()
+        self.play(FILM, audioStreamIndex=2, subtitleStreamIndex=-1)
+        self.restart_bridge()
+        self.assertEqual(self.audio(FILM), 2)
+
+    def test_subtitles_alone_picked_on_the_page_play_and_keep_the_audio(self):
+        from jellyfin_mpv_shim import track_choices as choices
+
+        subs = [{"Index": 10, "Type": "Subtitle", "Language": "eng",
+                 "Codec": "subrip", "DisplayTitle": "English"},
+                {"Index": 11, "Type": "Subtitle", "Language": "jpn",
+                 "Codec": "subrip", "DisplayTitle": "Japanese"}]
+        for item in (EP1, FILM):
+            self.streams[item] = _commented() + [dict(s) for s in subs]
+            self.play(item)
+            self.pick_audio(2)
+        choices.store().keep_subtitles(ACCOUNT, None, {"language": "eng"})
+        self.restart_bridge()
+        for item in (EP1, FILM):
+            for picked in (11, -1):
+                with self.subTest(item=item, picked=picked):
+                    self.assertEqual(
+                        self.play(item, subtitleStreamIndex=picked)[1:],
+                        (2, picked))
+            # the next start: the kept ones again, and the commentary still
+            self.assertEqual(self.play(item)[1:], (2, 10))
+
+    def test_one_in_another_language_leaves_the_shows_language(self):
+        japanese = {"Index": 3, "Type": "Audio", "Language": "jpn",
+                    "Codec": "ac3", "Channels": 2, "DisplayTitle": "Japanese"}
+        for item in (EP1, EP2):
+            self.streams[item] = _commented() + [dict(japanese)]
+        self.play(EP1)
+        self.pick_audio(3)
+        self.play(EP2)
+        self.pick_audio(2)
+        self.restart_bridge()
+        self.assertEqual(self.audio(EP2), 2)
+        self.assertEqual(self.audio(EP1), 3)
+
+    def test_a_wrong_choice_kept_before_loses(self):
+        kept = track_choices.store()
+        for swapped, title in ((False, "Commentary Stereo"),
+                               (True, "eng Stereo")):
+            with self.subTest(swapped=swapped):
+                self.streams[EP1] = _commented(swapped=swapped)
+                kept.keep_audio(ACCOUNT, SERIES, {
+                    "language": "eng", "title": title, "codec": "ac3",
+                    "rel": 1})
+                self.assertEqual(self.audio(EP1), 1)
+
+    def test_the_position_never_picks_one(self):
+        self.streams[EP1] = _commented()
+        self.streams[EP2] = _commented(first=False)
+        self.play(EP1)
+        self.pick_audio(1)
+        self.restart_bridge()
+        self.assertEqual(self.audio(EP2), 2)
+
+    def test_the_remember_switch_off_keeps_to_the_normal_audio(self):
+        from jellyfin_mpv_shim.conf import settings
+
+        self.streams[FILM] = _commented()
+        self.play(FILM)
+        self.pick_audio(2)
+        with mock.patch.object(settings, "remember_audio_track", False):
+            self.assertIsNone(self.audio(FILM))
+
+    def test_silo_never_hears_of_it(self):
+        sent = []
+        store = track_choices.store()
+        for index, told in ((2, 0), (1, 1)):
+            video = TrackVideo(EP1, _commented())
+            video.aid = index
+            track_choices.keep_pick(
+                video, index, None, ACCOUNT, store_=store,
+                on_audio=lambda *a: sent.append(a))
+            self.assertEqual(len(sent), told)
+
+    def test_titles_are_bounded_and_a_bad_one_drops_only_itself(self):
+        store = TrackChoices(self.path, clock=iter(range(10000)).__next__)
+        picked = {"index": 2, "language": "eng", "name": None, "codec": "ac3"}
+        with mock.patch.object(track_choices, "MAX_TITLES", 2):
+            for item in (EP1, EP2, FILM):
+                store.keep_title_audio(ACCOUNT, item, picked)
+        with open(self.path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        titles = data["accounts"][ACCOUNT]["titles"]
+        self.assertEqual(set(titles), {EP2, FILM})
+        titles[EP2] = ["bad"]
+        with open(self.path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        again = TrackChoices(self.path)
+        self.assertIsNone(again.title_audio(ACCOUNT, EP2))
+        self.assertEqual(again.title_audio(ACCOUNT, FILM)["index"], 2)
 
 
 if __name__ == "__main__":

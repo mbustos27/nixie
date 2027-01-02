@@ -1628,7 +1628,10 @@ class SegmentsTest(BridgeCase):
         self.assertEqual(answer["result"], {"skipped": True})
         # On the action thread: a seek to the offered segment's end.
         self.assertIn(("put_task",), self.runtime.journal)
-        pm.run_deferred()
+        with self.assertLogs("bridge", "INFO") as said:  # 1.25.3
+            pm.run_deferred()
+        self.assertIn("INFO:bridge:Skipped: Intro, 10 to 70 s, by hand",
+                      said.output)
         self.assertIn(("seek", 70.0, "absolute"), pm._player.commands)
         self.assertEqual(pm._player.playback_time, 70.0)
         self.assertTrue(video.intros[0].has_triggered)

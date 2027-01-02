@@ -51,6 +51,25 @@ public sealed class JellyfinClientMpvRequestTests : IAsyncLifetime
 		});
 	}
 
+	// 1.25.3: a mark taken had no line, and a refused one was "Unhandled exception"
+	[Theory]
+	[InlineData(200, "[mark] watched: taken (Episode)|[mark] no favorite: taken (Episode)")]
+	[InlineData(403, "[mark] watched: not taken (Episode; 403, ApiException)|[mark] no favorite: not taken (Episode; 403, ApiException)")]
+	[InlineData(502, "[mark] watched: not confirmed (Episode; 502, ApiException)|[mark] no favorite: not confirmed (Episode; 502, ApiException)")]
+	public async Task AMark_IsInTheLog_TakenOrNot_WithoutItsTitle(int status, string expected)
+	{
+		var item = new BaseItemDto { Id = Guid.NewGuid(), Name = "Secret title", Type = BaseItemDto_Type.Episode };
+		_server.Respond($"/UserPlayedItems/{item.Id}", status, "{}");
+		_server.Respond($"/UserFavoriteItems/{item.Id}", status, "{}");
+		await LogIn();
+
+		Assert.Equal(status == 200, await _client.SetPlayed(item, true) is not null);
+		Assert.Equal(status == 200, await _client.SetIsFavorite(item, false) is not null);
+
+		Assert.Equal(expected.Split('|'), _log.Entries.Select(x => x.Message).Where(x => x.StartsWith("[mark]", StringComparison.Ordinal)));
+		Assert.DoesNotContain(_log.Entries, x => x.Message.Contains("Unhandled", StringComparison.Ordinal) || x.Message.Contains("Secret", StringComparison.Ordinal));
+	}
+
 	// Seaglass 1.1.4: Remove from Continue Watching (and Reset Watch Progress, which used to post the whole item to the
 	// administrators' metadata endpoint, /Items/{id}, where the user data is never read) set the resume point through the
 	// user-data endpoint any user may call, and nothing else of the user's data
