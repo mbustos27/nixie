@@ -1,5 +1,13 @@
 # Nixie roadmap
 
+Updated 2027-01-02, 1:39 AM PT: **1.25.3 is released** (1:38 AM PT, tag v1.25.3, built on GitHub from 317c317c). TV 1.5.6 is built and waits for the owner's signature.
+
+- **Released: rewatching, commentary and short plays (1.25.3).** On Silo, Up next and Play follow a show being watched again, a hidden show stays hidden until it is watched again, and a short play keeps its place. The normal audio starts instead of a commentary. The log says more. Not checked: a real server of someone's own.
+- **Known, minor:** a show watched to its end and hidden on another device can still show in Up next; a commentary can still start when nothing but the channel count tells the tracks apart.
+- **1.26, in review: the Watch together lock.** Built and tested in all four themes.
+- **1.26, being built: Start over on the PC** for a show or a season, with Undo, as in TV 1.5.6. Go to show on the first season, and a rare failed update download with two windows open.
+- **TV 1.6 (Friends) is on hold** while the PC goes first (the owner, 2027-01-02).
+
 Updated 2027-01-01, 10:53 PM PT: **Watch together lock, asked for by the owner; 1.25.3 and TV 1.5.6 are in their last checks.**
 
 - **Being built for 1.26: the Watch together lock** (the owner, 2027-01-01: "a watch together lock system that lets both friends decide that they can only watch the show when in watch together with at least that other friend"). Defaults: both must say yes first; a show means every episode; Play outside a party with that friend offers to invite them; ending it takes both too, or one alone after 3 days with no answer; removing the friend ends it. It holds in Nixie only, not in other apps. TV: with Friends in TV 1.6.
