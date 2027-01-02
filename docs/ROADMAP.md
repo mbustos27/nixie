@@ -1,5 +1,14 @@
 # Nixie roadmap
 
+Updated 2027-01-02, 9:16 AM PT: **1.26.0 is released** (9:14 AM PT, tag v1.26.0, built on GitHub from 7d4a9e98). 1.26.1, a small fix release, comes next. TV 1.5.6 waits for the owner's signature.
+
+- **Released: the Watch together lock (1.26.0).** Two friends agree that a film or show plays only in a watch party together. Both need 1.26. Not checked: two real homes.
+- **Released: Start over (1.26.0)** for a show or a season, with Undo for 30 seconds. On Silo, Play and Up next go to its first episode.
+- **Changed on Silo (1.26.0):** an earlier season marked unwatched by hand no longer moves Play back to it; Play goes on after what was watched last.
+- **Fixed in 1.26.0:** on a busy PC a video could play with a black picture (also in 1.25.3 and older; the publish run's own check found it, so the package was rebuilt), a crash as Nixie closed, a start over that a mark by mistake ended, a list from another device that stopped at a locked title.
+- **Next: 1.26.1:** the first Play after Nixie starts holds the window a shorter time (237 ms at most in the checks, 302 before), and a gamepad's A presses Cancel on the loading screen again.
+- **TV 1.6 (Friends, then the lock) stays on hold** while the PC goes first.
+
 Updated 2027-01-02, 1:39 AM PT: **1.25.3 is released** (1:38 AM PT, tag v1.25.3, built on GitHub from 317c317c). TV 1.5.6 is built and waits for the owner's signature.
 
 - **Released: rewatching, commentary and short plays (1.25.3).** On Silo, Up next and Play follow a show being watched again, a hidden show stays hidden until it is watched again, and a short play keeps its place. The normal audio starts instead of a commentary. The log says more. Not checked: a real server of someone's own.
