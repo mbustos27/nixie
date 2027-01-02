@@ -1,4 +1,5 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
+using System.Reactive.Concurrency;
 using FluentFin.Contracts.ViewModels;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Services;
@@ -25,9 +26,27 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 	/// <summary>fluentfin-mpv: this season could not be loaded: said on the page, with Retry (docs/research/ux-review.md §3.11).</summary>
 	public LoadState State { get; } = new("this season");
 
+	// Nixie 1.26: what Play goes on with came after the episodes: they say it now, nothing is asked
+	private void OnPlayLate(Guid series) => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(() => _ = FollowPlay(series));
+
+	private async Task FollowPlay(Guid series)
+	{
+		if (!_left && Dto?.SeriesId == series && Dto?.Id is { } id)
+		{
+			await UpdatePlayTarget(id, reset: false);
+		}
+	}
+
+	private void ListenToPlayLate()
+	{
+		HomeReads.PlayLate -= OnPlayLate;
+		HomeReads.PlayLate += OnPlayLate;
+	}
+
 	public Task OnNavigatedFrom()
 	{
 		_left = true;
+		HomeReads.PlayLate -= OnPlayLate;
 		ItemUserData.Changed -= OnUserDataChanged;
 		return Task.CompletedTask;
 	}
@@ -92,6 +111,12 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		_left = false;
 		ItemUserData.Changed -= OnUserDataChanged;
 		ItemUserData.Changed += OnUserDataChanged;
+		ListenToPlayLate();
+		if (!stale && Dto?.SeriesId is { } series && _seriesEpisodes.Kept(series) is { } kept)
+		{
+			PlayTarget = ItemPlay.For(Dto, kept); // 1.26: they may say another one since (OnPlayLate)
+		}
+
 		if (stale && Dto?.Id is { } id)
 		{
 			var shown = Dto;
@@ -197,6 +222,7 @@ public partial class SeasonViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 		ItemUserData.Changed -= OnUserDataChanged;
 		ItemUserData.Changed += OnUserDataChanged;
+		ListenToPlayLate();
 		_left = false;
 		await State.RunAsync(async () =>
 		{

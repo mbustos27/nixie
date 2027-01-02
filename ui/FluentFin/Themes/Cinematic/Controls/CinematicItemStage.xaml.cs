@@ -193,6 +193,7 @@ public sealed partial class CinematicItemStage : UserControl
 		var title = ItemMeta.HeroTitle(dto);
 		TitleArt.Title = title;
 		TitleArt.Dto = dto;
+		TogetherLine.Dto = dto?.Type is BaseItemDto_Type.Movie or BaseItemDto_Type.Series ? dto : null; // 1.26
 		TitleArt.Visibility = string.IsNullOrWhiteSpace(title) ? Visibility.Collapsed : Visibility.Visible;
 		var subtitle = ItemMeta.HeroSubtitle(dto);
 		SubtitleText.Text = subtitle;

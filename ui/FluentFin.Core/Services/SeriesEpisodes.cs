@@ -329,8 +329,10 @@ public sealed class SeriesEpisodes : IDisposable
 
 		IReadOnlyList<BaseItemDto>? episodes = null;
 		List<ItemUserDataChangedEventArgs> told = [];
+		int forgotten;
 		lock (_lock)
 		{
+			forgotten = _forgotten.GetValueOrDefault(seriesId);
 			_toldMeanwhile.Add(told);
 		}
 
@@ -349,7 +351,10 @@ public sealed class SeriesEpisodes : IDisposable
 						Patch(list, seriesId, change.ItemId, change.UserData);
 					}
 
-					_entries[seriesId] = new Entry(list, readAt, changes);
+					if (_forgotten.GetValueOrDefault(seriesId) == forgotten) // 1.26: else it may be from before the start over
+					{
+						_entries[seriesId] = new Entry(list, readAt, changes);
+					}
 				}
 			}
 
@@ -370,6 +375,15 @@ public sealed class SeriesEpisodes : IDisposable
 		}
 	}
 
+	/// <summary>Nixie 1.26: the series' episodes as they are kept, however old; nothing is asked.</summary>
+	internal IReadOnlyList<BaseItemDto>? Kept(Guid seriesId)
+	{
+		lock (_lock)
+		{
+			return _entries.TryGetValue(seriesId, out var entry) ? entry.Episodes : null;
+		}
+	}
+
 	/// <summary>Whether the series' kept episodes include this item (an episode of it).</summary>
 	public bool Contains(Guid seriesId, Guid itemId)
 	{
@@ -378,6 +392,51 @@ public sealed class SeriesEpisodes : IDisposable
 			return _entries.TryGetValue(seriesId, out var entry) && entry.Episodes.Any(x => x.Id == itemId || x.SeasonId == itemId);
 		}
 	}
+
+	/// <summary>
+	/// Nixie 1.26: whether anything of this show or season is watched or part way, by the kept episodes; null: they aren't known here.
+	/// </summary>
+	public bool? Started(Guid showOrSeason)
+	{
+		lock (_lock)
+		{
+			foreach (var (series, entry) in _entries)
+			{
+				var of = series == showOrSeason ? entry.Episodes : entry.Episodes.Where(x => x.SeasonId == showOrSeason).ToList();
+				if (of.Count > 0)
+				{
+					return of.Any(x => x.UserData is { } data && (data.Played == true || data.PlaybackPositionTicks is > 0));
+				}
+			}
+
+			return null;
+		}
+	}
+
+	/// <summary>Nixie 1.26: whether the show has specials, as far as its episodes are kept here.</summary>
+	public bool HasSpecials(Guid seriesId)
+	{
+		lock (_lock)
+		{
+			return _entries.TryGetValue(seriesId, out var entry) && entry.Episodes.Any(x => x.ParentIndexNumber == 0);
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.26: the series' episodes are asked again, and an answer on its way isn't kept: after a start over what Play goes on with is the
+	/// server's to say, and no mark applied to the kept ones says it.
+	/// </summary>
+	public void Forget(Guid seriesId)
+	{
+		lock (_lock)
+		{
+			_entries.Remove(seriesId);
+			_asking.Remove(seriesId);
+			_forgotten[seriesId] = _forgotten.GetValueOrDefault(seriesId) + 1;
+		}
+	}
+
+	private readonly Dictionary<Guid, int> _forgotten = [];
 
 	/// <summary>A toggle the server took: the kept episodes follow its answer. The same change twice changes nothing more.</summary>
 	public void Apply(ItemUserDataChangedEventArgs change)

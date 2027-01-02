@@ -311,3 +311,45 @@ Someone who had only the friend inbox on from 1.23 sees no such button; the Frie
 - `WatchOneClickWiringTests` (app): the party has the relay, the screen keeps the older ways whole, the card, the chip, the rows.
 - Off-screen, the real app against the Worker's code on this PC (its room too) and a friend played by `WatchHarnessPeer`:
   `tools\ui-harness\watchflow\run.ps1 -Exe <Nixie.exe> -Out <scratch> -Python <python.exe>`, in each theme.
+
+# Watched only together (1.26, the lock)
+
+Two friends agree on a film or a show. It then plays for either of them only while both are in a watch party.
+
+## What a person does
+- **Ask:** "Only watch with Alex" in the title's menu. Alex gets a question; nothing is locked on either PC until Alex's yes. The question can be taken back before that.
+- **A show** is all of it: specials, and episodes that come later. Trailers, marking watched, browsing and lists are not touched.
+- **Play outside the party:** the player's page opens with a panel instead of the video: "You and Alex watch this only together.", **Invite Alex** and **Not now**. Once Alex has joined, the play that waited starts. When an invite from Alex waits, the button is **Join Alex**: no invite card shows over a player's page. Both inviting at once: one invite goes on (the rule for crossed invites), and the other person gets Join.
+- **In the party** it plays as usual, with the next episode after it. When Alex leaves, it pauses at once. When Alex's line drops, it plays on for 2 minutes and then pauses. Nothing plays on by itself after that; Play goes on once Alex is back.
+- **End it:** one asks, the other says yes. With no answer for 3 days, whoever asked can end it alone, and the other is told. Removing the friend ends it.
+- **A friend's new key** is a new friend: the lock stays with the earlier one, says so, and ends when that one is removed.
+- It belongs to the server and user that agreed. Friends turned off changes nothing of it; the panel then offers to turn Friends on.
+
+## Where it is asked
+| Part | Where | What it does |
+|---|---|---|
+| `WatchLockGate` | `VideoPlayerViewModel.OnNavigatedTo`, before any player | Every play ends in the player's page, so every play is asked about once. Held: nothing starts, no stream is asked for, nothing is reported |
+| | `GlobalCommands` | A play sent to another device, or to a group on the server, never opens this PC's player: asked before it is sent |
+| | `SessionPickerViewModel` | The built-in players' cast button and "Play on another device": asked before the picker opens, and at the press |
+| | `PartyStarter` | A party with somebody else doesn't start a locked title here |
+| `WatchLockGuard` | the open player's page | What comes after without asking: the next episode, mpv's own controls, a remote's Play, a lock agreed in the middle of a film, a friend who left. It pauses, as often as it is started |
+| `LockParty` | Core | Whether the party is with this friend, known by key, and the 2 minutes |
+
+With nothing locked for who is signed in, the gate asks nothing and waits for nothing. A card with no shared ids is looked up in the library index in memory; a title that isn't there is read once, and what was read is known until somebody else signs in. An answer that didn't come is not "not locked": what holds an item holds it on, and the guard asks again after 2 seconds, then twice as late each time, up to 5 minutes. Of a list from another device only the first title is waited for; the others are read 3 at a time while it plays.
+
+Play all, Shuffle and a playlist's Play leave locked titles out and say so once. A title picked by hand holds.
+
+## What doesn't count as a party with the friend
+- A party made by pasting a code: who joined it isn't known. Invite with one click instead.
+- A SyncPlay group on the server.
+
+## Not covered
+- It is an agreement between two people, not protection. A modified Nixie, an older one or another app plays what it likes, and a friend's modified Nixie can end a lock without asking.
+- A title whose ids the server can't give at that moment is not recognized, and plays. So is a title with no shared id.
+- The two libraries must share one id (TMDb, IMDb or TheTVDB) for the title.
+
+The log has kinds only: asked, answered, held a play, paused, ended. Never a title, a name or a key. The words on the wire are in FRIEND-INBOX.md.
+
+Tests: `WatchLocksTests` (the agreement between two PCs), `WatchFlowTests.Locks` and `.LockRules` (gate, panel, grace and pause with real parties), `PlayerLockTests`
+(the player page with each player). Off-screen, the real app against a relay on this PC and a friend:
+`tools\ui-harness\watchflow\run.ps1 -Then then-126-lock.ps1 -Exe <Nixie.exe> -Out <scratch> -Python <python.exe>`, in each theme (the gate has it as `lock126`).

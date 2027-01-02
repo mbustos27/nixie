@@ -44,6 +44,9 @@ public readonly record struct WatchMove(bool? Paused = null, TimeSpan? Position 
 
 public enum WatchRole { None, Host, Guest }
 
+/// <summary>How a connected party ended: on this PC, by the friend's own leaving, or because the line was lost.</summary>
+public enum PartyEnd { None, Here, FriendLeft, Lost }
+
 /// <summary>
 /// Nixie 1.19 (social, Watch together, Beta): one watch party at a time, over the direct link. The host's player leads: its position, pause
 /// state and title go to the friend about once a second (at once on a pause or a jump); the friend's player follows through
@@ -131,6 +134,14 @@ public sealed partial class WatchTogetherSession : IDisposable
 	private string? _startedAs;
 
 	public bool IsActive => Role != WatchRole.None;
+
+	/// <summary>1.26 (Watch together lock): how the last party that was connected ended; None before, and while one is on.</summary>
+	public PartyEnd LastEnd { get; private set; }
+
+	/// <summary>1.26: since when the friend's side is silent, also of a party that ended for it; null while they are there.</summary>
+	public DateTimeOffset? AwaySince => _awaySince ?? (LastEnd == PartyEnd.Lost ? _lostAt : null);
+
+	private DateTimeOffset _lostAt;
 
 	/// <summary>1.20.1: the one friend is in (host): the invite is spent, and no port needs to be open for it.</summary>
 	public bool FriendIsIn => _host is { GuestName: not null };
@@ -649,6 +660,7 @@ public sealed partial class WatchTogetherSession : IDisposable
 			{
 				_log?.LogInformation("[watch party] over ({Role}, {Connected}): {Why}", was, _connectedAt is null ? "never connected" : "was connected", Nameless(why is "" ? "it could not begin" : why ?? "left here"));
 				waits = _held || _heldHere ? _player : null;
+				(LastEnd, _lostAt) = (EndOf(why), _awaySince ?? _time.GetUtcNow());
 				Role = WatchRole.None;
 				Status = PartyText.Ended(why ?? "You left the watch party.", _with);
 				_party++;
@@ -687,6 +699,15 @@ public sealed partial class WatchTogetherSession : IDisposable
 
 		RaiseChanged();
 	}
+
+	/// <summary>1.26: what an end was, for a lock: a friend who left isn't one whose line dropped. Called under the lock, before the party is taken apart.</summary>
+	private PartyEnd EndOf(string? why) => _connectedAt is null ? PartyEnd.None : why switch
+	{
+		RelayText.Left => PartyEnd.FriendLeft,
+		"The watch party ended: your friend's connection closed." or "The watch party ended: the host's connection closed." => _awaySince is null ? PartyEnd.FriendLeft : PartyEnd.Lost, // a direct link says the same for a goodbye and for silence
+		RelayText.Lost or "The watch party ended: the connection dropped." or "The watch party ended: the link failed." or "The watch party ended: something went wrong." => PartyEnd.Lost,
+		_ => PartyEnd.Here,
+	};
 
 	/// <summary>The friend's speed nudges are the party's, not the user's: when it is over (or the player goes) the speed is what the user had.</summary>
 	private void RestoreSpeed(IWatchPlayer? player)

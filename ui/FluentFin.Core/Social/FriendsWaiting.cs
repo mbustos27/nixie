@@ -3,17 +3,23 @@ using FluentFin.Core.Social.Sync;
 
 namespace FluentFin.Core.Social;
 
-/// <summary>How many things wait on the Friends page: suggestions not seen yet, people who ask to be added, and friends who ask for a list. The page's tab says it.</summary>
+/// <summary>How many things wait on the Friends page: suggestions not seen yet, people who ask to be added, and friends who ask for a list or to watch something only together. The page's tab says it.</summary>
 public sealed class FriendsWaiting
 {
 	private readonly SocialStore _store;
 	private readonly FriendInbox? _inbox;
 	private readonly FriendPresence? _lists;
+	private readonly Locks.WatchLocks? _locks;
 	private int _said;
 
-	public FriendsWaiting(SocialStore store, FriendInbox? inbox = null, FriendPresence? lists = null)
+	public FriendsWaiting(SocialStore store, FriendInbox? inbox = null, FriendPresence? lists = null, Locks.WatchLocks? locks = null)
 	{
-		(_store, _inbox, _lists) = (store, inbox, lists);
+		(_store, _inbox, _lists, _locks) = (store, inbox, lists, locks);
+		if (locks is not null)
+		{
+			locks.Changed += Refresh;
+		}
+
 		if (lists is not null)
 		{
 			lists.Changed += Refresh;
@@ -26,7 +32,7 @@ public sealed class FriendsWaiting
 		}
 	}
 
-	public int Count => _store.NewCount() + (_inbox?.Book?.Asking().Count ?? 0) + (_lists?.ListsAsked ?? 0);
+	public int Count => _store.NewCount() + (_inbox?.Book?.Asking().Count ?? 0) + (_lists?.ListsAsked ?? 0) + (_locks?.Waiting ?? 0);
 
 	/// <summary>The count is another one than was last said. On any thread.</summary>
 	public event Action? Changed;

@@ -190,7 +190,7 @@ public sealed class BridgeServerDispatcher : IDisposable
 			Bridge.ServerOps.SessionPlaying => Task.FromResult<JsonNode?>(null), // Silo's start is the report
 			Bridge.ServerOps.SessionProgress => ProgressAsync(args, cancellationToken),
 			Bridge.ServerOps.SessionStop => StopAsync(args, cancellationToken),
-			Bridge.ServerOps.ItemPlayed => UserDataAsync(args, "played", (dto, value) => _client.SetPlayed(dto, value)),
+			Bridge.ServerOps.ItemPlayed => UserDataAsync(args, "played", SetPlayedAsync),
 			Bridge.ServerOps.Favorite => UserDataAsync(args, "favorite", (dto, value) => _client.SetIsFavorite(dto, value)),
 			Bridge.ServerOps.GetMediaSegments => Task.FromResult<JsonNode?>(new JsonObject { ["Items"] = new JsonArray() }), // set_markers brings Silo's
 			Bridge.ServerOps.GetUserSettings => Task.FromResult<JsonNode?>(new JsonObject { ["CustomPrefs"] = new JsonObject() }), // this PC's
@@ -231,6 +231,18 @@ public sealed class BridgeServerDispatcher : IDisposable
 	}
 
 	/// <summary>watched and favourites: writes Silo marks non-retryable, so each is sent once (no busy retry).</summary>
+	// the player's own mark, by hand as the pages' are
+	private async Task<UserItemDataDto?> SetPlayedAsync(BaseItemDto dto, bool played)
+	{
+		var answer = await _client.SetPlayed(dto, played);
+		if (answer is not null)
+		{
+			ItemUserData.SayMarked(dto); // 1.26
+		}
+
+		return answer;
+	}
+
 	private async Task<JsonNode?> UserDataAsync(JsonObject args, string flag, Func<BaseItemDto, bool, Task<UserItemDataDto?>> write)
 	{
 		var id = IdOf(args, "itemId");

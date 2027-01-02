@@ -62,6 +62,8 @@
                     </dc:ItemStage.PrimaryActions>
                 </dc:ItemStage>
                 <StackPanel x:Name="Body" Padding="96,8,96,56" Spacing="32">
+                    <!--  Nixie 1.26: with whom it is watched only together; nothing for most titles  -->
+                    <controls:LockLine Dto="{x:Bind ViewModel.Dto, Mode=OneWay}" />
                     <!--  the lists are named after their labels for Narrator (fluentfin-mpv)  -->
                     <StackPanel Spacing="20">
                     <!--  Nixie 1.4.0: "Part of: Copper and Glass", the film's collections, each opening its Collection page  -->

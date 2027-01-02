@@ -50,6 +50,7 @@ public sealed class RecentPlaysTests : IDisposable
 		_client.Setup(x => x.GetItem(It.IsAny<Guid>())).ReturnsAsync((Guid id) => _server.TryGetValue(id, out var dto) ? Copy(dto) : null);
 		_client.Setup(x => x.SetResumePosition(It.IsAny<Guid>(), It.IsAny<long>())).ReturnsAsync(true);
 		_settings.Setup(x => x.ReadSetting(ContinueWatchingRules.HideAfterDays.Name, It.IsAny<int>())).Returns(0);
+		_reads = _client.As<IHomeReads>();
 		_plays = new RecentPlays(_events, _client.Object, _clock, ui: null) { CatchUpRetries = [TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(30)] };
 	}
 
@@ -115,6 +116,34 @@ public sealed class RecentPlaysTests : IDisposable
 		var play = new RecentPlay(Guid.NewGuid(), "ps", minutes * Minute, runtimeMinutes * Minute, reason, null, Server, User, _clock.GetUtcNow());
 		Assert.Equal(guess, play.Guess);
 		Assert.Equal(PlayGuess.Unknown, (play with { RuntimeTicks = null, EndedReason = "stopped" }).Guess);
+	}
+
+	private readonly Mock<IHomeReads> _reads;
+
+	// Nixie 1.26: what was played to its end here counts for a show started over before the server's lists say so; a play left half way doesn't
+	[Theory]
+	[InlineData(43, true)]
+	[InlineData(20, false)]
+	public async Task APlayToTheEnd_IsSaidToBeFinishedHere(int minutes, bool finished)
+	{
+		var item = Episode("Pilot", 1);
+		_server[item.Id!.Value] = Copy(item, played: true, position: finished ? 0 : minutes * Minute);
+		Play(item, "ps-1", minutes * Minute);
+		_events.OnNext(Reported(item.Id!.Value, "ps-1", "sent"));
+		await _plays.CatchingUp;
+		_reads.Verify(x => x.FinishedHere(It.Is<BaseItemDto>(y => y.Id == item.Id)), finished ? Times.Once() : Times.Never());
+	}
+
+	// Nixie 1.26: an episode left a moment ago, then its show started over: it isn't laid over Home's rows at its old place
+	[Fact]
+	public void AShowStartedOver_TakesTheLastPlaysAway_AMarkDoesnt()
+	{
+		Play(Episode("Pilot", 1), "ps-1", 20 * Minute);
+		Assert.Single(_plays.Recent(Server, User));
+		ItemUserData.PublishStartOver(Guid.NewGuid(), new UserItemDataDto { Played = true }, StartOverStep.Undone, mixed: true);
+		Assert.Single(_plays.Recent(Server, User));
+		ItemUserData.PublishStartOver(Guid.NewGuid(), new UserItemDataDto { Played = false }, StartOverStep.Done, mixed: false);
+		Assert.Empty(_plays.Recent(Server, User));
 	}
 
 	[Fact]
@@ -287,6 +316,32 @@ public sealed class RecentPlaysTests : IDisposable
 
 		var e = Assert.Single(published);
 		Assert.Equal((20 * Minute, false), (e.UserData.PlaybackPositionTicks, e.Failed));
+	}
+
+	// Nixie 1.26: the server's answer about the last play came 45 ms after the window had closed; the card told of it ended Nixie in an access violation
+	[Fact]
+	public async Task OnceTheWindowIsGone_NoCardIsToldOfAPlay()
+	{
+		var item = Episode("Pilot", 1, played: true);
+		_server[item.Id!.Value] = Copy(item, position: 20 * Minute);
+		using var plays = new RecentPlays(_events, _client.Object, _clock, ImmediateScheduler.Instance);
+		var told = 0;
+		void OnChanged(object? sender, ItemUserDataChangedEventArgs e) => told += e.ItemId == item.Id ? 1 : 0;
+
+		ItemUserData.Changed += OnChanged;
+		try
+		{
+			plays.WindowGone();
+			Play(item, "ps-1", 20 * Minute);
+			_events.OnNext(Reported(item.Id!.Value, "ps-1", "sent"));
+			await plays.CatchingUp;
+		}
+		finally
+		{
+			ItemUserData.Changed -= OnChanged;
+		}
+
+		Assert.Equal(0, told);
 	}
 
 	// ---- Home: the play at once, then the server's answers

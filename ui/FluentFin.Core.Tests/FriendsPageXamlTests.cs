@@ -210,7 +210,7 @@ public sealed class FriendsPageXamlTests
 	public void Focus_stops_at_buttons_and_reaches_a_posters_actions()
 	{
 		var lists = Page.Descendants().Where(e => e.Name.LocalName == "ItemsControl").ToList();
-		Assert.Equal(6, lists.Count);
+		Assert.Equal(8, lists.Count);
 		Assert.All(lists, l => Assert.Equal("False", At(l, "IsTabStop")));
 		Assert.Contains("open.XYFocusDown = shown.FirstOrDefault();", Code);
 		Assert.Contains("b.XYFocusUp = open", Code);

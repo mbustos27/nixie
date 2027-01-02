@@ -38,6 +38,9 @@ public sealed class PartyStarter(
 
 	internal Action<string> Say { get; init; } = _ => { };
 
+	/// <summary>1.26 (Watch together lock): the lock that keeps a title from starting in this party; null: it may.</summary>
+	internal Func<BaseItemDto, Task<Core.Social.Locks.LockEntry?>> HeldBy { get; init; } = item => Core.Social.Locks.WatchLockGate.App?.HeldAsync(item) ?? Task.FromResult<Core.Social.Locks.LockEntry?>(null);
+
 	private readonly object _lock = new();
 	private HashSet<string> _started = []; // the queue the party started last
 
@@ -90,6 +93,12 @@ public sealed class PartyStarter(
 
 			if (Place(title) is not var (item, ids) || item.Id is not { } id)
 			{
+				return false;
+			}
+
+			if (await HeldBy(item).ConfigureAwait(false) is { } withOther)
+			{
+				post(() => Say(Core.Social.Locks.WatchLockText.Together(withOther))); // 1.26 (Watch together lock): this party is with somebody else
 				return false;
 			}
 

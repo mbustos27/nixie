@@ -16,7 +16,9 @@ param(
     # the gate's own (tools\gate\README.md, Kind 'script')
     [string]$Theme,
     [string]$Cache,
-    [string]$Backend
+    [string]$Backend,
+    # 1.26: another check with the same relay and the same Sam (offscreen\then-126-lock.ps1)
+    [string]$Then = 'then-123-watchflow.ps1'
 )
 $ErrorActionPreference = 'Stop'
 if ($Theme) { $env:NIXIE_LAYOUT = $Theme }
@@ -52,7 +54,7 @@ try {
     $settings = @("FriendInboxRelay=http://127.0.0.1:$port")
     if ($env:NIXIE_WATCH_DIRECT -eq '1') { $settings += 'DirectLink=true', 'StunServers=192.0.2.1:3478' }
     & (Join-Path $PSScriptRoot '..\run-offscreen.ps1') @more -Exe $Exe -DataDir (Join-Path $Out 'data') -Out (Join-Path $Out 'run') -Python $Python -Script 'wait:1', 'close' -NoA11y `
-        -Setting $settings -Then (Join-Path $PSScriptRoot '..\offscreen\then-123-watchflow.ps1')
+        -Setting $settings -Then (Join-Path $PSScriptRoot "..\offscreen\$Then")
     $code = $LASTEXITCODE
     Copy-Item -LiteralPath (Join-Path $Out 'run\result.json') -Destination $Out -ErrorAction SilentlyContinue
 }

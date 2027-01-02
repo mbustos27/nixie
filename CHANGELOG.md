@@ -1,5 +1,38 @@
 # Changelog
 
+## 1.26.0 - 2027-01-02
+
+Watch something only together with a friend, and start a show over.
+
+- **Watch only together**
+  - You and a friend can agree to watch a film or show only together. Choose "Only watch with" and their name in its menu;
+    nothing is locked until they say yes. For a show it covers every episode.
+  - It then plays for either of you only in a watch party together. Play shows a panel with one press to invite them, or to
+    join them when they have invited you.
+  - If your friend leaves, it pauses. If their connection drops, it pauses after 2 minutes.
+  - Ending it takes both of you. With no answer for 3 days, you can end it alone.
+  - Play all and Shuffle skip titles you watch only with a friend, and say so.
+  - The Friends page lists what you watch only together, and the questions that wait for you.
+  - Both of you need Nixie 1.26 or newer.
+- **Start over**
+  - Clear the watched marks and resume points of a show or one season, to watch it again. Undo is there for 30 seconds, and
+    one that is cut off when Nixie closes is finished at the next start.
+  - On Silo, Up next goes to the first episode of what you started over.
+- **Shows**
+  - "Go to series" from an episode opens the show on its first season.
+  - On Silo, marking an earlier season or episode unwatched no longer moves Play back to it: Play goes on after what you
+    watched last. To watch a season again from its start, use Start season over.
+- **Updates**
+  - Fixed: with two Nixie windows open, an update download could fail just as the other window finished.
+- **Closing**
+  - Fixed: closing Nixie right after something played could end in a crash once the window was gone. Nothing was lost by it.
+
+Known: the lock holds in Nixie only; another app still plays the title. On Jellyfin, Up next can still point past a season
+you started over. A list sent from another device can pause at a title you watch only with a friend. On Silo, marking
+an episode watched ends its season's start over, also when you unmark it again.
+
+Not checked: the lock between two real homes, and Start over on a real server of someone's own.
+
 ## 1.25.3 - 2027-01-02
 
 Fixes for watching a show again, commentary tracks and short plays.

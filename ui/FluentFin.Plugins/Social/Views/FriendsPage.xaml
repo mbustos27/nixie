@@ -747,6 +747,68 @@
                                 </StackPanel>
                             </local:FriendFrame>
 
+                            <!--  Nixie 1.26: what is watched only together with a friend, and their questions  -->
+                            <ItemsControl
+                                IsTabStop="False"
+                                ItemsSource="{x:Bind ViewModel.TogetherOnly}"
+                                Visibility="{x:Bind ViewModel.HasTogetherOnly, Mode=OneWay}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Spacing="20" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="social:LocksWithFriend">
+                                        <local:FriendFrame Heading="{x:Bind Heading}" Style="{ThemeResource FriendsBoardStyle}">
+                                            <ItemsControl
+                                                AutomationProperties.Name="{x:Bind Heading}"
+                                                IsTabStop="False"
+                                                ItemsSource="{x:Bind Rows}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Spacing="16" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate x:DataType="social:LockRow">
+                                                        <StackPanel Spacing="8">
+                                                            <StackPanel Spacing="2">
+                                                                <TextBlock
+                                                                    FontWeight="SemiBold"
+                                                                    Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                                                                    Text="{x:Bind Name, Mode=OneWay}"
+                                                                    TextWrapping="Wrap" />
+                                                                <TextBlock Style="{ThemeResource FriendsLineStyle}" Text="{x:Bind Line, Mode=OneWay}" />
+                                                            </StackPanel>
+                                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                                <Button
+                                                                    x:Name="LockFirst"
+                                                                    MinHeight="40"
+                                                                    AutomationProperties.Name="{x:Bind FirstName, Mode=OneWay}"
+                                                                    Click="OnLockFirst"
+                                                                    Content="{x:Bind FirstText, Mode=OneWay}"
+                                                                    Style="{ThemeResource NixieButtonStyle}"
+                                                                    Tag="{x:Bind}"
+                                                                    Visibility="{x:Bind HasFirst, Mode=OneWay}" />
+                                                                <Button
+                                                                    x:Name="LockSecond"
+                                                                    MinHeight="40"
+                                                                    AutomationProperties.Name="{x:Bind SecondName, Mode=OneWay}"
+                                                                    Click="OnLockSecond"
+                                                                    Content="{x:Bind SecondText, Mode=OneWay}"
+                                                                    Style="{ThemeResource NixieSubtleButtonStyle}"
+                                                                    Tag="{x:Bind}"
+                                                                    Visibility="{x:Bind HasSecond, Mode=OneWay}" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </local:FriendFrame>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
                             <!--  Our list: one for each friend it is kept with  -->
                             <ItemsControl
                                 IsTabStop="False"

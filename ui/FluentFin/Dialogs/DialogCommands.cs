@@ -111,9 +111,14 @@ public partial class DialogCommands(IContentDialogService dialogService)
 	/// </summary>
 	public async Task<bool> PlayOnAnotherDeviceAsync(BaseItemDto dto)
 	{
+		if (await SessionPickerViewModel.IsHeldAsync(dto))
+		{
+			return false; // 1.26 (Watch together lock): no picker for what may not play there
+		}
+
 		var vm = App.GetService<SessionPickerViewModel>();
 		await vm.Initialize(dto);
-		return await dialogService.ShowDialog(vm, dialog => CloseOnlyOnCloseAndPrimaryButtonClick(dialog, vm)) == ContentDialogResult.Primary;
+		return await dialogService.ShowDialog(vm, dialog => CloseOnlyOnCloseAndPrimaryButtonClick(dialog, vm)) == ContentDialogResult.Primary && !vm.WasHeld;
 	}
 
 	[RelayCommand]

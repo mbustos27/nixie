@@ -2,6 +2,7 @@
 using CommunityToolkit.Mvvm.Input;
 using FluentFin.Core;
 using FluentFin.Core.Contracts.Services;
+using FluentFin.Core.Social.Locks;
 using FluentFin.ViewModels;
 using Jellyfin.Sdk.Generated.Models;
 
@@ -15,6 +16,22 @@ namespace FluentFin.Dialogs.ViewModels;
 public partial class SessionPickerViewModel(IJellyfinClient jellyfinClient) : ObservableObject, IHandleClose
 {
 	private IEnumerable<Guid?> _itemIds = [];
+	private BaseItemDto? _item;
+
+	/// <summary>1.26 (Watch together lock): the device was picked, and a lock kept the item from playing there.</summary>
+	public bool WasHeld { get; private set; }
+
+	/// <summary>Whether a lock holds the item; says so when it does. On another device too it plays only in a watch party with that friend.</summary>
+	public static async Task<bool> IsHeldAsync(BaseItemDto? item)
+	{
+		if (WatchLockGate.App is not { } gate || await gate.HeldAsync(item) is not { } held)
+		{
+			return false;
+		}
+
+		ItemUserData.Say(WatchLockText.Together(held));
+		return true;
+	}
 
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(IsEmpty))]
@@ -42,6 +59,7 @@ public partial class SessionPickerViewModel(IJellyfinClient jellyfinClient) : Ob
 	public async Task Initialize(BaseItemDto dto)
 	{
 		PlaysItem = true;
+		_item = dto;
 		Sessions = await OtherSessions();
 		_itemIds = await GetItemIds(dto);
 	}
@@ -67,7 +85,8 @@ public partial class SessionPickerViewModel(IJellyfinClient jellyfinClient) : Ob
 
 		if (PlaysItem)
 		{
-			if (_itemIds.Any())
+			WasHeld = await IsHeldAsync(_item); // asked again at the press: the picker may have been open for long
+			if (!WasHeld && _itemIds.Any())
 			{
 				await jellyfinClient.PlayOnSession(id, _itemIds);
 			}

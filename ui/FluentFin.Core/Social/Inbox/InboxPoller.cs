@@ -126,6 +126,9 @@ public sealed record InboxArrival(InboxAddress From, SuggestionPack? Pack, strin
 {
 	/// <summary>1.23: a word about a watch invite, when that is what came.</summary>
 	public WatchNote? Note { get; init; }
+
+	/// <summary>1.26: a word about a Watch together lock.</summary>
+	public Locks.LockWord? Lock { get; init; }
 }
 
 /// <summary>What became of one pack from the relay. All but <see cref="NotSaved"/> are deleted there.</summary>
@@ -233,6 +236,9 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 
 	/// <summary>1.23: queues a word about a watch invite; false when it isn't one.</summary>
 	public bool EnqueueNote(InboxAddress to, WatchNote note) => Queue(to, SealedPack.SealNote(note, me, to, _now()));
+
+	/// <summary>1.26: queues a word about a Watch together lock; false when it isn't one.</summary>
+	public bool EnqueueLock(InboxAddress to, Locks.LockWord word) => Queue(to, SealedPack.SealLock(word, me, to, _now()));
 
 	private bool Queue(InboxAddress to, string? text, DateTimeOffset? until = null)
 	{
@@ -405,7 +411,7 @@ public sealed class InboxPoller(InboxClient client, InboxIdentity me, Func<IRead
 
 			try
 			{
-				received(new InboxArrival(opened.From!, opened.Pack, opened.WatchCode) { Note = opened.Note });
+				received(new InboxArrival(opened.From!, opened.Pack, opened.WatchCode) { Note = opened.Note, Lock = opened.Lock });
 			}
 			catch (Exception)
 			{

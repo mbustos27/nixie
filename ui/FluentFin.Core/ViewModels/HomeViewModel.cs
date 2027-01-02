@@ -875,7 +875,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		try
 		{
 			HomeReads.StartAfterNow(JellyfinClient);
-			await UpdateNextUpItems();
+			await Task.WhenAll(UpdateContinueItems(), UpdateNextUpItems()); // 1.26: both (an Undo finished after the start); one read on Silo
 		}
 		catch (Exception)
 		{

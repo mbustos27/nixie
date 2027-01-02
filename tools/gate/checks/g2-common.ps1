@@ -382,7 +382,9 @@ function Test-G2Menu {
     Check "${Id} [$Name]: a $(if ($Flyout) { 'flyout' } else { 'menu' }) opens" ($names.Count -gt 0) $(if ($names.Count) { $names -join ' | ' } else { "nothing opened; focus on $(G2-Focused)" })
     if (-not $names.Count) { return $null }
     $odd = @($names | Where-Object { $Allowed.Count -and $_ -notin $Allowed })
-    $twice = @($names | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+    # the player's flyout lists audio, then subtitles: a language may be in both, once each
+    $most = if ($Flyout) { 2 } else { 1 }
+    $twice = @($names | Group-Object | Where-Object { $_.Count -gt $most } | ForEach-Object { $_.Name })
     $missing = @($Required | Where-Object { $_ -notin $names })
     $banned = @($names | Where-Object { $_ -in $Forbidden })
     Check "${Id} [$Name]: only this menu's items, each once" ($odd.Count -eq 0 -and $twice.Count -eq 0 -and $missing.Count -eq 0 -and $banned.Count -eq 0) `

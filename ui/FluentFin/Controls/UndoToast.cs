@@ -46,11 +46,13 @@ internal static class UndoToast
 		ItemUserData.UndoOffered += (_, offer) => App.MainWindow.DispatcherQueue.TryEnqueue(() => Show(offer.Message, offer));
 		// 1.7.5: a toggle that sprang back says why (the sign-in ended, the server's error, the connection), with no Undo
 		ItemUserData.Refused += (_, message) => App.MainWindow.DispatcherQueue.TryEnqueue(() => Show(message, null));
+		ItemUserData.Working += (_, work) => App.MainWindow.DispatcherQueue.TryEnqueue(() => Show(work.Text, null, work)); // 1.26
 		// 1.12 (the 1.12 bug hunt, m4): a sign-in, a restore or a profile switch: the notice was the last sign-in's, and so was its Undo
 		App.GetService<Core.Services.HomeCache>().SigningIn += (_, _) => App.MainWindow.DispatcherQueue.TryEnqueue(() =>
 		{
 			if (!App.IsClosing)
 			{
+				s_promised.Clear();
 				Close();
 			}
 		});
@@ -64,6 +66,27 @@ internal static class UndoToast
 				App.MainWindow.DispatcherQueue.TryEnqueue(SayUndoKeys);
 			}
 		};
+	}
+
+	// 1.26: what the notice that shows is, and what comes back after it
+	private static readonly PromisedUndos s_promised = new();
+	private static UndoOffer? s_offer;
+	private static ItemUserDataWork? s_work;
+
+	// the notice's time is up, or it was closed: one it took the place of comes back
+	private static void CloseAndReturn()
+	{
+		Close();
+		if (App.IsClosing)
+		{
+			return;
+		}
+
+		var (offer, work) = s_promised.Next();
+		if (work is not null || offer is not null)
+		{
+			Show(work?.Text ?? offer!.Message, offer, work);
+		}
 	}
 
 	// the Undo button of the notice that shows, when it has one
@@ -83,21 +106,25 @@ internal static class UndoToast
 	}
 
 	/// <summary>Whether the notice should still show: its time is not up, or the pointer or the keyboard is on it.</summary>
-	internal static bool StaysOpen(TimeSpan shown, bool pointerOver, bool focusWithin) => shown < ShowFor || pointerOver || focusWithin;
+	/// <param name="showFor">1.26: the offer's own time (<see cref="UndoOffer.ShowFor"/>); null: <see cref="ShowFor"/>.</param>
+	internal static bool StaysOpen(TimeSpan shown, bool pointerOver, bool focusWithin, TimeSpan? showFor = null) => shown < (showFor ?? ShowFor) || pointerOver || focusWithin;
 
-	private static void Show(string message, UndoOffer? offer)
+	private static void Show(string message, UndoOffer? offer, ItemUserDataWork? work = null)
 	{
 		// 1.13 (clear): a change's notice, with its Undo, can be off (NoticeKinds); a failure (no Undo) is always said
-		if (offer is not null && Core.Hints.NoticeKinds.IsHidden(Settings, Core.Hints.NoticeKinds.Changes))
+		if (offer is { Always: false } && Core.Hints.NoticeKinds.IsHidden(Settings, Core.Hints.NoticeKinds.Changes))
 		{
 			return;
 		}
 
+		s_promised.Replaced(s_offer, work is null ? s_work : null); // 1.26
 		Close();
 		if (App.MainWindow.Content is not FrameworkElement root || root.XamlRoot is null)
 		{
 			return;
 		}
+
+		(s_offer, s_work) = (offer, work);
 
 		var text = new TextBlock { Text = message, MaxWidth = 460, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
 		var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
@@ -114,7 +141,7 @@ internal static class UndoToast
 
 		// 1.13 (clear): "Don't show these again" for the kind, on a change's notice (one with Undo): the notice then says where they come back
 		Button? hide = null;
-		if (offer is not null)
+		if (offer is { Always: false }) // 1.26: not on one that was promised
 		{
 			hide = new Button { Content = Core.Hints.NoticeKinds.HideText, MinHeight = 32, VerticalAlignment = VerticalAlignment.Center };
 			ToolTipService.SetToolTip(hide, Core.Hints.NoticeKinds.HideHelp(Core.Hints.NoticeKinds.Changes));
@@ -135,7 +162,7 @@ internal static class UndoToast
 		};
 		AutomationProperties.SetName(close, "Close the notice");
 		ToolTipService.SetToolTip(close, "Close");
-		close.Click += (_, _) => Close();
+		close.Click += (_, _) => CloseAndReturn();
 		panel.Children.Add(close);
 
 		var card = new Border
@@ -200,9 +227,9 @@ internal static class UndoToast
 			}
 
 			var focusWithin = FocusManager.GetFocusedElement(root.XamlRoot) is DependencyObject focused && IsWithin(focused, card);
-			if (!StaysOpen(DateTime.UtcNow - opened, pointerOver, focusWithin))
+			if (work is not null ? work.Done.IsCompleted : !StaysOpen(DateTime.UtcNow - opened, pointerOver, focusWithin, offer?.ShowFor))
 			{
-				Close();
+				CloseAndReturn();
 			}
 		};
 		s_timer.Start();
@@ -255,6 +282,7 @@ internal static class UndoToast
 		s_timer = null;
 		s_place = null;
 		s_undo = null;
+		(s_offer, s_work) = (null, null);
 		if (s_popup is not null)
 		{
 			// 1.12 (BH-112-M2): the keyboard on it (Undo or Close pressed, by a key or the gamepad) goes back where it came from, not nowhere

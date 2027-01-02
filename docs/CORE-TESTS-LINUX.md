@@ -22,7 +22,7 @@ test again alone. One that then passes is a flake to fix or report; one that fai
 
 ## Skipped off Windows
 
-54 test methods. A pass on Linux says nothing about these: run them on Windows before a release.
+55 test methods. A pass on Linux says nothing about these: run them on Windows before a release.
 
 | Test | Why |
 |---|---|
@@ -42,6 +42,7 @@ test again alone. One that then passes is a flake to fix or report; one that fai
 | `SiloTwoWindowsSaveTests.TheReadOfTheSavedPair_WaitsForAnotherWindowsWrite` | needs Windows: DPAPI, and the named locks two windows of the app share |
 | `SiloTwoWindowsSaveTests.WithNoSiloPairs_ASaveIsAsBefore_AndAnUnreadablePairOnDiskNeverReplacesMine` | needs Windows: DPAPI, and the named locks two windows of the app share |
 | `LocalSettingsServiceTests.ASaveWhoseWriteFailed_IsWrittenWithTheNextSave_NotTakenBackFromTheFile` | needs Windows: a file held open can't be replaced (elsewhere it can) |
+| `UpdaterTests.TheOtherWindowLetsGo_JustAfterItsLockRefusedThisOne_TheDownloadGoesOn` | needs Windows: a file held open can't be replaced (elsewhere it can) |
 | `StoredDeviceIdTests.AWriteThatFails_LeavesNoTempFile` | needs Windows: a file held open can't be replaced (elsewhere it can) |
 | `InstallDeviceIdCurrentTests.TheCurrentId_WithTheFirstSlotHeldByAnAdministratorsWindow_IsTheSecondWindows` | needs Windows: a mutex with an access control list |
 | `StoredDeviceIdTests.ASlotThisWindowMayNotOpen_IsTaken_AndTheNextIsClaimed` | needs Windows: a mutex with an access control list |

@@ -734,6 +734,42 @@ public sealed class UpdaterTests : IDisposable
 	}
 
 	/// <summary>
+	/// The other window lets go between the refusal and the look for its file: the lock file is gone by then, and the download still waits its
+	/// turn (it failed, now and then, in the test above).
+	/// </summary>
+	[WindowsFact(NeedsWindows.HeldFile)]
+	public async Task TheOtherWindowLetsGo_JustAfterItsLockRefusedThisOne_TheDownloadGoesOn()
+	{
+		var release = TheRelease();
+		var msi = Bytes(200_000);
+		var assets = new AssetServer { Release = release, Installer = _ => msi, HashText = $"{Sha(msi)} *{release.MsiName}\n" };
+		var target = Path.Combine(_folder, release.MsiName!);
+		var path = target + UpdateDownloader.LockSuffix;
+		Directory.CreateDirectory(_folder);
+		var other = new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+		var refused = 0;
+		var mine = new UpdateDownloader(new HttpClient(assets), _folder) { TurnPoll = TimeSpan.FromMilliseconds(20) };
+		var open = mine.OpenTurn;
+		mine.OpenTurn = file =>
+		{
+			try
+			{
+				return open(file);
+			}
+			catch (IOException)
+			{
+				refused++;
+				other.Dispose(); // now, before the download looks for the file
+				Assert.False(File.Exists(file));
+				throw;
+			}
+		};
+
+		Assert.Equal(target, await mine.DownloadAsync(release).WaitAsync(TimeSpan.FromSeconds(20)));
+		Assert.Equal(1, refused);
+	}
+
+	/// <summary>
 	/// U2: Cancel followed at once by Download did nothing: the cancelled download had not ended yet, so the new one was the
 	/// old task, and the page stayed at "available". (The same drop lost a newer release found during a download.)
 	/// </summary>

@@ -247,6 +247,14 @@ public sealed class RecentPlays : IDisposable
 		}
 	}
 
+	private volatile bool _windowGone;
+
+	/// <summary>
+	/// 1.26: the window closes now, its last play reported and all saved. The server's answer about that play can still be on its way: a card told of
+	/// it once the window is gone ends Nixie in an access violation.
+	/// </summary>
+	public void WindowGone() => _windowGone = true;
+
 	public void Dispose()
 	{
 		SignInState.Changed -= OnSignInChanged;
@@ -477,6 +485,10 @@ public sealed class RecentPlays : IDisposable
 
 			_heard.AddOrUpdate(e.UserData, said);
 			DropOwed(e.ItemId);
+			if (e.StartOver == StartOverStep.Done)
+			{
+				_recent.Clear(); // 1.26: one of its episodes, just played, was shown at its old place for up to a minute (which show a play is of isn't known here)
+			}
 		}
 	}
 
@@ -598,7 +610,7 @@ public sealed class RecentPlays : IDisposable
 				{
 					_ui.Schedule(() =>
 					{
-						if (play.IsOf(_client.BaseUrl, _client.UserId))
+						if (!_windowGone && play.IsOf(_client.BaseUrl, _client.UserId))
 						{
 							ItemUserData.Publish(play.ItemId, answer);
 						}
@@ -639,7 +651,13 @@ public sealed class RecentPlays : IDisposable
 					break; // signed in elsewhere since: not this server's to read
 				}
 
-				data = (await _client.GetItem(play.ItemId))?.UserData;
+				var item = await _client.GetItem(play.ItemId);
+				data = item?.UserData;
+				if (item is not null && play.Guess == PlayGuess.Watched && play.ShownBy(data) && play.IsOf(_client.BaseUrl, _client.UserId))
+				{
+					HomeReads.FinishedHere(_client, item); // 1.26: before anything reads the rows or the show's page again
+				}
+
 				if (play.ShownBy(data) || attempt >= CatchUpRetries.Count)
 				{
 					break;
@@ -666,7 +684,7 @@ public sealed class RecentPlays : IDisposable
 		{
 			try
 			{
-				if (play.IsOf(_client.BaseUrl, _client.UserId))
+				if (!_windowGone && play.IsOf(_client.BaseUrl, _client.UserId))
 				{
 					ItemUserData.Publish(play.ItemId, data);
 				}

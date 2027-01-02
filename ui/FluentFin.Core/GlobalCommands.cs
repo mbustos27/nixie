@@ -32,6 +32,11 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		// Nixie 1.19 (social, Watch together, Beta): SyncPlay works with the mpv player too (docs/BRIDGE.md section 6)
 		if (SessionInfo.GroupId is not null)
 		{
+			if (await HeldElsewhere(dto))
+			{
+				return; // 1.26 (Watch together lock): a group on the server isn't a party with the friend
+			}
+
 			var ids = await GetItemIds(dto);
 			var info = await jellyfinClient.GetItem(ids[0]!.Value);
 
@@ -45,6 +50,11 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		}
 		else if (!string.IsNullOrEmpty(SessionInfo.RemoteSessionId) && SessionInfo.SessionId != SessionInfo.RemoteSessionId)
 		{
+			if (await HeldElsewhere(dto))
+			{
+				return; // 1.26 (Watch together lock)
+			}
+
 			await jellyfinClient.PlayOnSession(SessionInfo.RemoteSessionId, await GetItemIds(dto));
 		}
 		else
@@ -67,11 +77,23 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	/// playlist's next item). With the mpv player only (FluentFin's own players keep <see cref="Play"/>); a remote session
 	/// gets the playlist from that item. <paramref name="items"/> are what the page plays (the items it can play).
 	/// </summary>
-	public async Task PlayInOrder(IReadOnlyList<BaseItemDto> items, int start, bool fromBeginning = false)
+	/// <param name="anyStart">1.26 (Watch together lock): the person picked the list, not this item of it: one that may not play now is skipped.</param>
+	public async Task PlayInOrder(IReadOnlyList<BaseItemDto> items, int start, bool fromBeginning = false, bool anyStart = false)
 	{
 		if (start < 0 || start >= items.Count)
 		{
 			return;
+		}
+
+		var remote = !string.IsNullOrEmpty(SessionInfo.RemoteSessionId) && SessionInfo.SessionId != SessionInfo.RemoteSessionId;
+		if (anyStart && (remote || settings.MediaPlayer != MediaPlayerType.Mpv) && Social.Locks.WatchLockGate.App is { IsNeeded: true } gate)
+		{
+			// FluentFin's own players have no such queue, and another device's isn't this PC's: the first that may play goes
+			(start, var skipped) = await gate.FirstFreeAsync(items, start);
+			if (skipped is not null)
+			{
+				ItemUserData.Say(skipped);
+			}
 		}
 
 		var item = items[start];
@@ -86,7 +108,21 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		if (!string.IsNullOrEmpty(SessionInfo.RemoteSessionId) && SessionInfo.SessionId != SessionInfo.RemoteSessionId)
 		{
 			_plays++;
-			await jellyfinClient.PlayOnSession(SessionInfo.RemoteSessionId, [.. playable.Skip(at).Select(p => p.x.Id)]);
+			if (await HeldElsewhere(item))
+			{
+				return; // 1.26 (Watch together lock)
+			}
+
+			var free = new List<Guid?>();
+			foreach (var (x, _) in playable.Skip(at))
+			{
+				if (Social.Locks.WatchLockGate.App is not { } locked || await locked.HeldAsync(x) is null)
+				{
+					free.Add(x.Id);
+				}
+			}
+
+			await jellyfinClient.PlayOnSession(SessionInfo.RemoteSessionId, free);
 			return;
 		}
 
@@ -94,9 +130,21 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 		_plays++;
 		var ticks = fromBeginning ? 0 : item.UserData?.PlaybackPositionTicks ?? 0;
 		navigationService.NavigateTo("FluentFin.ViewModels.VideoPlayerViewModel", new Mpv.QueuePlayRequest(item,
-			Mpv.BridgePlayRequest.FromPlaylist(playable.Select(p => p.x.Id!.Value), at, ticks, selection: null)));
+			Mpv.BridgePlayRequest.FromPlaylist(playable.Select(p => p.x.Id!.Value), at, ticks, selection: null)) { Items = [.. playable.Select(p => p.x)], AnyStart = anyStart });
 	}
 	// end 1.5 qacheck
+
+	/// <summary>1.26 (Watch together lock): a play on another device never opens the player here, so the gate is asked before it is sent, and the answer is said.</summary>
+	private static async Task<bool> HeldElsewhere(BaseItemDto dto)
+	{
+		if (Social.Locks.WatchLockGate.App is not { } gate || await gate.HeldAsync(dto) is not { } held)
+		{
+			return false;
+		}
+
+		ItemUserData.Say(Social.Locks.WatchLockText.Together(held));
+		return true;
+	}
 
 	// 1.21 (what's new)
 	/// <summary>Shuffle's dice (tests fix them).</summary>
@@ -183,7 +231,7 @@ public partial class GlobalCommands(INavigationServiceCore navigationService,
 	{
 		if (queue is { Count: > 0 })
 		{
-			return PlayInOrder(queue, 0);
+			return PlayInOrder(queue, 0, anyStart: true);
 		}
 
 		var name = NameOf(of);

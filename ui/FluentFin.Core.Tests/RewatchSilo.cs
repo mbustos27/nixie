@@ -48,6 +48,9 @@ internal sealed class RewatchSilo(SiloBudget budget)
 	/// <summary>Shows hidden from Home, on any device: in neither row, and nothing else says so.</summary>
 	public HashSet<int> Hidden { get; } = [];
 
+	/// <summary>1.26: shows with no outside id: their episodes' ids ("local7-1-2") don't name the show.</summary>
+	public HashSet<int> NoOutsideId { get; } = [];
+
 	/// <summary>A path (its start) that answers this instead; called with the request's token.</summary>
 	public Dictionary<string, Func<CancellationToken, Task>> Before { get; } = new(StringComparer.Ordinal);
 
@@ -111,12 +114,17 @@ internal sealed class RewatchSilo(SiloBudget budget)
 	private Episode? NextOf(int show)
 	{
 		var all = Of(show).Where(x => x.Season > 0).ToList();
+		if (_unmarked.Contains(show) && all.All(x => x.Position == 0) && all.Where(x => x.Played).MaxBy(x => x.At) is { } last)
+		{
+			return all.Skip(all.IndexOf(last) + 1).FirstOrDefault(x => !x.Played); // the QA server, after one season's reset
+		}
+
 		return all.Where(x => x.Position > 0).MaxBy(x => x.At) ?? all.Skip(all.FindLastIndex(x => x.Played) + 1).FirstOrDefault(x => !x.Played);
 	}
 
 	public async Task<JsonDocument> Read(string path, CancellationToken cancellationToken)
 	{
-		var route = path.Split('?')[0];
+		var route = NoOutsideId.Aggregate(path.Split('?')[0], (x, show) => x.Replace($"local{show}-", $"episode-tvdb-{show}-", StringComparison.Ordinal));
 		lock (_lock)
 		{
 			Asked.Add(route);
@@ -131,9 +139,72 @@ internal sealed class RewatchSilo(SiloBudget budget)
 
 		lock (_lock)
 		{
-			return JsonDocument.Parse(Answer(route).ToJsonString());
+			return JsonDocument.Parse(NoOutsideId.Aggregate(Answer(route).ToJsonString(), (x, show) => x.Replace($"episode-tvdb-{show}-", $"local{show}-", StringComparison.Ordinal)));
 		}
 	}
+
+	// ---- 1.26: what Start over sends
+
+	/// <summary>Silo's clock for the writes; each moves it on by a second.</summary>
+	public DateTimeOffset Clock { get; set; } = Now;
+
+	/// <summary>The writes taken, as "DELETE watched/season-tvdb-5-4".</summary>
+	public List<string> Written { get; } = [];
+
+	/// <summary>A write's start ("DELETE watched/") that does this first.</summary>
+	public Dictionary<string, Func<Task>> BeforeWrite { get; } = new(StringComparer.Ordinal);
+
+	// shows something was unmarked of: their page plays the first unwatched one, Home's row what follows the last watched (the QA server)
+	private readonly HashSet<int> _unmarked = [];
+
+	public async Task<JsonDocument> Write(HttpMethod method, string path, object? body)
+	{
+		await Task.Yield();
+		var what = $"{method.Method} {path["/api/v2/".Length..]}";
+		if (BeforeWrite.FirstOrDefault(x => what.StartsWith(x.Key, StringComparison.Ordinal)).Value is { } before)
+		{
+			await before();
+		}
+
+		lock (_lock)
+		{
+			Written.Add(what);
+			Clock = Clock.AddSeconds(1);
+			var id = path.Split('/')[4];
+			if (path == "/api/v2/sync/progress")
+			{
+				var items = JsonSerializer.SerializeToNode(body)!["items"]!.AsArray();
+				foreach (var item in items)
+				{
+					(this[(string)item!["media_item_id"]!].Position, this[(string)item["media_item_id"]!].At) = ((long)item["position_ms"]! / 1000.0, Clock);
+				}
+
+				return JsonDocument.Parse(new JsonObject { ["items"] = new JsonArray([.. items.Select(_ => new JsonObject { ["status"] = "success" })]) }.ToJsonString());
+			}
+
+			if (method == HttpMethod.Post)
+			{
+				(this[id].Played, this[id].Position, this[id].At) = (true, 0, Clock);
+				_history[this[id].Show] = (id, Clock, true, "manual");
+			}
+			else if (path.EndsWith("/position", StringComparison.Ordinal))
+			{
+				Remove(id, Clock);
+			}
+			else
+			{
+				foreach (var episode in Episodes.Where(x => x.Id == id || id == $"series-tvdb-{x.Show}" || id == $"season-tvdb-{x.Show}-{x.Season}"))
+				{
+					(episode.Played, episode.Position) = (false, 0);
+					_unmarked.Add(episode.Show);
+				}
+			}
+
+			return JsonDocument.Parse("{}");
+		}
+	}
+
+	private Episode? PageNextOf(int show) => _unmarked.Contains(show) ? Of(show).Where(x => x.Season > 0).OrderByDescending(x => x.Position > 0).FirstOrDefault(x => !x.Played || x.Position > 0) : NextOf(show);
 
 	/// <summary>The path answers 429 with this pause, until taken off.</summary>
 	public void Busy(string path, TimeSpan pause) => Before[path] = _ =>
@@ -201,7 +272,7 @@ internal sealed class RewatchSilo(SiloBudget budget)
 			var played = Of(show).Where(x => x.Season > 0).All(x => x.Played);
 			return new JsonObject
 			{
-				["content_id"] = $"series-tvdb-{show}", ["type"] = "series", ["title"] = $"Show {show}", ["play_content_id"] = NextOf(show)?.Id,
+				["content_id"] = $"series-tvdb-{show}", ["type"] = "series", ["title"] = $"Show {show}", ["play_content_id"] = PageNextOf(show)?.Id,
 				["user_state"] = new JsonObject { ["played"] = played },
 				["user_data"] = new JsonObject { ["played"] = played, ["in_progress_count"] = Of(show).Count(x => x.Position > 0) },
 			};

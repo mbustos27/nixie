@@ -32,7 +32,9 @@ $g2ItemTexts = @('Play', 'Mark as watched', 'Mark as unwatched', 'Add to favorit
     # "Details" in Play's place (c9f2d390, 4-clicks.ps1's check); the first Home card in those two themes is one
     'Details',
     # 1.19: the title menus' own entries (Friends and Watch together); what they do is checked by the clear113-hints row
-    'Suggest to a friend', 'Watch together (Beta)') + $g2AdminTexts
+    'Suggest to a friend', 'Watch together (Beta)',
+    # 1.26: a show's and a season's own; what they do is startover126's
+    'Start over', 'Start season over') + $g2AdminTexts
 $g2CardClasses = @('BaseItemDtoCard', 'CinematicStill', 'Showtime', 'EditorialPoster', 'EditorialStill', 'EpisodeRow')
 $g2Admin = $true
 Say "menus: theme $g2Theme, sizes $($g2Sizes -join ', ')"
@@ -239,6 +241,8 @@ if ($g2Theme -eq 'Editorial') {
     $g2Gen = Find-Ui -Name 'All genres' -Type 'Hyperlink' -OffscreenToo
     if ($g2Gen) {
         [void][OffscreenUi]::SetFocus($g2Gen); Start-Sleep -Milliseconds 600
+        # the focus scrolls it into view: pressed once it has its place on the screen
+        [void](Wait-Until { $b = Find-Ui -Name 'All genres' -Type 'Hyperlink'; $b -and (G2-OnScreen $b) } -Seconds 4 -PollMs 100)
         [void](Test-G2Menu -Id $g2Id -Name "Home, All genres, Enter" -Opener (Find-Ui -Name 'All genres' -Type 'Hyperlink') -Open { Key $g2Vk.Enter })
         [void](Test-G2Menu -Id $g2Id -Name "Home, All genres, a click" -Opener (Find-Ui -Name 'All genres' -Type 'Hyperlink') -Open { G2-Click (Find-Ui -Name 'All genres' -Type 'Hyperlink') })
     }

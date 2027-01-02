@@ -116,6 +116,7 @@ public sealed class SiloRewatchRuleTests
 /// Silo's Next Up modes, through the app's own mapper and budget. Show 5 has five seasons of three episodes seen long ago and a sixth,
 /// unwatched, which is Silo's next; shows 4 and 6 are first watches around it.
 /// </summary>
+[Collection(ItemUserDataCollection.Name)] // 1.26: with SiloStartOverTests: HomeReads.Late is heard by all, and both read one home
 public sealed class SiloRewatchTests : IDisposable
 {
 	private readonly SiloBudget _budget = SiloBudget.Fresh();

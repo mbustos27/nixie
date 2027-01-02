@@ -72,6 +72,11 @@ changed in each version is in [CHANGELOG.md](../CHANGELOG.md); every key is in [
   - **On your other devices:** a row on Home with what you play on each of your other devices. **Continue here** starts it
     at the same place; the other device keeps playing. The row is read again every 30 seconds while Home is on screen.
     Jellyfin only.
+- **Start over** (1.26): in the menu of a show's page, and in a season's menu, to watch it again. Every episode of it
+  is unwatched and its resume points are gone; **Undo** is there for 30 seconds, in the notice and in the same menu, and puts back
+  what each episode was at. An episode you watch in between stays watched. An Undo cut off when Nixie closes is finished at the
+  next start. On Silo, Undo brings back watched marks and resume
+  points, not play dates or counts.
 - **Friends and Watch together** (1.19, beta).
   - **Friends**, a tab in the top bar that says how many things wait there. One switch, off by default, turns it on, on the
     page or in **Settings → Other devices**; a line beside it says what its server can see, and **Details** has the rest.

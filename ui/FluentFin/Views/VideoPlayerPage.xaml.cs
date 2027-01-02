@@ -73,6 +73,13 @@ public sealed partial class VideoPlayerPage : Page
 		ViewModel.IsFullScreen = () => _switch.Target;
 		ViewModel.FocusVideo = FocusVideo;
 		ViewModel.GoBack = GoBack;
+		LockPanel.Closed = () =>
+		{
+			if (!_navigatedFrom && ViewModel.IsMpv)
+			{
+				FocusVideo(); // 1.26: the keyboard was on the panel
+			}
+		};
 	}
 
 	protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -609,6 +616,22 @@ public sealed partial class VideoPlayerPage : Page
 	/// </summary>
 	private void OnRootPreviewKeyDown(object sender, KeyRoutedEventArgs e)
 	{
+		if (ViewModel.LockPanel is { IsOpen: true } && !_navigatedFrom)
+		{
+			// Nixie 1.26 (Watch together lock): the panel's buttons have the keys; Esc and a gamepad's B are its Not now
+			if (e.Key == VirtualKey.Escape)
+			{
+				e.Handled = true;
+				_escapeRepeat = true; // the page's Esc does nothing for this press
+				if (!e.KeyStatus.WasKeyDown)
+				{
+					LockPanel.NotNow();
+				}
+			}
+
+			return;
+		}
+
 		if (e.Key != VirtualKey.Escape)
 		{
 			if (ViewModel.UsesFluentFinControls && !_navigatedFrom)

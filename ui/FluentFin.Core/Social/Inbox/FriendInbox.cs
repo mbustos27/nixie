@@ -369,6 +369,13 @@ public sealed class FriendInbox : IAsyncDisposable
 					: $"{arrival.From.Name} answered your invite. Open Watch together to connect.", true);
 			}
 		}
+		else if (arrival.Lock is not null)
+		{
+			// 1.26: it stays on the relay until something keeps it
+			(TakesLock ?? throw new InvalidOperationException("nothing keeps the locks"))(arrival);
+			running.Book.Keep(running.Poller);
+			return;
+		}
 		else if (arrival.Note is not null)
 		{
 			running.Book.Keep(running.Poller);
@@ -398,6 +405,12 @@ public sealed class FriendInbox : IAsyncDisposable
 
 	/// <summary>1.23: queues a word about a watch invite. False when the inbox isn't running.</summary>
 	public bool SendNote(InboxAddress to, WatchNote note) => _running?.Live.SendNote(to, note) == true;
+
+	/// <summary>1.26 (Watch together lock): takes a friend's word about a lock and keeps it, or throws; then it comes again. On the inbox's thread.</summary>
+	public Action<InboxArrival>? TakesLock { get; set; }
+
+	/// <summary>1.26: queues a word about a Watch together lock. False when the inbox isn't running.</summary>
+	public bool SendLock(InboxAddress to, Locks.LockWord word) => _running?.Live.SendLock(to, word) == true;
 
 	/// <summary>1.23: something queued for this friend is not with the relay yet. What waits for another friend (a full box keeps its packs queued) says nothing about this one.</summary>
 	public bool HasOutgoing(InboxAddress to) => _running?.Poller.OutgoingTo(to) > 0;

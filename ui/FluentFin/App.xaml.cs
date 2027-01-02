@@ -136,6 +136,7 @@ public partial class App : Application
 		var flow = GetService<Core.Social.WatchFlow>();
 		flow.CanShow = () => Services.FriendLinks.CanTell;
 		flow.Said += Core.ItemUserData.Say;
+		WireWatchLocks();
 		_ = GetService<Core.Social.IWatchParty>(); // 1.23.12: listens from here on; the party's bar says each line on every page, so no notice does
 		// standby, in one handler so the order is one thing: the party ends and the word that its invite is off goes out, and only then is the
 		// inbox's connection let go (two handlers ran the inbox's first, and a friend's card stayed up while this PC slept); back, it connects again
@@ -168,6 +169,19 @@ public partial class App : Application
 		{
 			// a Windows that can't say: the other word and the guard remain
 		}
+	}
+
+	private static Core.Social.Locks.WatchLockNews? s_lockNews; // 1.26
+
+	/// <summary>Nixie 1.26 (Watch together lock): the locks listen before the inbox starts (a friend's word with nobody to keep it stays on the relay), and the player asks the gate.</summary>
+	private static void WireWatchLocks()
+	{
+		var locks = GetService<Core.Social.Locks.WatchLocks>();
+		Core.Social.Locks.WatchLocks.App = locks;
+		Core.Social.Locks.WatchLockGate.App = GetService<Core.Social.Locks.WatchLockGate>();
+		locks.Start();
+		var names = GetService<Core.Social.SuggestionNames>();
+		s_lockNews = new Core.Social.Locks.WatchLockNews(locks, () => Services.FriendLinks.CanTell, () => names.IsOpen, Core.ItemUserData.Say, () => FluentFin.Plugins.Social.Views.FriendsPage.IsShown);
 	}
 
 	/// <summary>Nixie 1.21 (friend inbox): its questions and lines in this window, and the connection let go for sleep. It starts in <see cref="OnLaunched"/>, if it is on.</summary>
@@ -396,6 +410,9 @@ public partial class App : Application
 			// 1.6 collections: the library index Nixie's collections are built from, and what the user keeps of them (on this PC)
 			services.AddSingleton<Core.SmartCollections.LibraryIndex>();
 		services.AddSingleton<Core.SmartCollections.SiloNotInterested>(); // 1.10 (silo, B2): Silo's Not interested in the title menu
+		services.AddSingleton<Core.Services.UpNextHolds>(); // 1.26
+		services.AddSingleton<Core.Services.StartOverNotes>();
+		services.AddSingleton<Core.Services.StartOver>();
 		services.AddSingleton<Core.Services.HiddenShows>(); // 1.12 (BH-112-M2): the shows each profile hid from Home's two rows, on this PC
 			services.AddSingleton<Core.SmartCollections.SmartCollectionStore>();
 			services.AddSingleton<Core.SmartCollections.TextPass>(); // 1.9 (stream text): the summaries' pass, behind the index
@@ -563,6 +580,14 @@ public partial class App : Application
 			{
 				Titles = sp.GetRequiredService<Core.Social.IWatchTitles>(),
 			});
+			// Nixie 1.26 (Watch together lock): what two friends watch only together, and the gate every play goes through
+			services.AddSingleton(sp => new Core.Social.Locks.WatchLocks(new Core.Social.Locks.FileLockStore(Path.Combine(knownFolders.ApplicationData, Core.Social.Locks.FileLockStore.FileName)),
+				sp.GetRequiredService<Core.Social.Inbox.FriendInbox>(), () => Core.SessionInfo.CurrentUser?.Id is { } user && Core.SessionInfo.ServerId is { Length: > 0 } server ? $"{server}|{user}" : null,
+				log: sp.GetRequiredService<ILoggerFactory>().CreateLogger("WatchLock")));
+			services.AddSingleton(sp => new Core.Social.Locks.LockParty(sp.GetRequiredService<Core.Social.WatchTogetherSession>(), sp.GetRequiredService<Core.Social.WatchFlow>()));
+			services.AddSingleton(sp => new Core.Social.Locks.WatchLockGate(sp.GetRequiredService<Core.Social.Locks.WatchLocks>(), sp.GetRequiredService<Core.Social.Locks.LockParty>(),
+				id => sp.GetRequiredService<IJellyfinClient>().GetItem(id), id => sp.GetRequiredService<Core.SmartCollections.LibraryIndex>().Current?.Entries.FirstOrDefault(e => e.Id == id)?.ToDto(),
+				sp.GetRequiredService<ILoggerFactory>().CreateLogger("WatchLock")));
 			services.AddSingleton(sp => new Core.Social.SuggestionNames(sp.GetRequiredService<IJellyfinClient>(), sp.GetRequiredService<Core.SmartCollections.LibraryIndex>(),
 				sp.GetRequiredService<Core.Services.HomeCache>(), () => sp.GetRequiredService<ITitleBarViewModel>().User)
 			{
@@ -718,6 +743,8 @@ public partial class App : Application
 			// 1.12 (silo, B4): a rating Silo has now (sent, or brought by the Journal's sync) is in Made by Nixie at once (for the app's life)
 			_ = Core.SmartCollections.RatedTitles.Follow(GetService<Core.Journal.JournalService>(), GetService<Core.SmartCollections.LibraryIndex>());
 			Core.Services.Watchlists.App = GetService<IJellyfinClient>(); // 1.12 (Silo extras, B6): the watchlist of the sign-in in use (none on Jellyfin)
+			Core.Services.UpNextHolds.App = GetService<Core.Services.UpNextHolds>(); // 1.26: the episode Next up has for a show started over, on Silo
+			Core.Services.StartOver.App = GetService<Core.Services.StartOver>(); // 1.26: the show's and the season's menu start it over
 			Core.Services.HiddenShows.App = GetService<Core.Services.HiddenShows>(); // 1.12 (BH-112-M2): a hidden show's menu shows it again
 			// 1.9 (the ui stream; wire's review, Minor 9): every 1.8.1 kind off keeps Made by Nixie off: the categories go off too,
 			// once, before anything reads the kinds (the summaries' pass below, the index, the pages)
@@ -832,6 +859,7 @@ public partial class App : Application
 			{
 				inbox.SayWhoAsks(); // 1.21.1: what waited for the player to close, or for a sign-in
 				watchFlow.Look(); // 1.23: and a friend's watch invite
+				s_lockNews?.Look(); // 1.26: and what friends said about what is watched together
 			});
 			Services.FriendLinks.Start(Dialogs);
 
@@ -942,6 +970,7 @@ public partial class App : Application
 			log.LogInformation("[close] the reports and the backend: done after {Ms} ms", s_closing.ElapsedMilliseconds);
 			// fluentfin-mpv player controls: the in-process mpv after the backend that used it (bounded)
 			GetService<MpvCompositionVideo>().Dispose();
+			await GetService<Core.Services.StartOver>().CloseAsync(TimeSpan.FromSeconds(5)); // 1.26: an Undo being sent; the rest of it is in its note
 			// 1.11 (silo, S7; the review's Minor 3): Silo's events socket gets its normal close with the app (bounded, 3 s)
 			await GetService<Core.Services.SiloLive>().CloseAsync();
 			await GetService<Core.Services.SiloClient>().SettingsWrittenAsync(TimeSpan.FromSeconds(5)); // 1.21: a Silo setting changed just before
@@ -960,6 +989,7 @@ public partial class App : Application
 			Services.CloseWatch? watch = null;
 			try
 			{
+				GetService<Core.Services.RecentPlays>().WindowGone(); // 1.26: no card is told of a play from here on
 				WatchExit(log);
 				// 1.7.5 (g4): one close waited 25 s in here with nothing said; now it says each step and, while it lasts, the last
 				watch = WatchWindowClose(log);

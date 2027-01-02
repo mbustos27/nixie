@@ -1,6 +1,6 @@
 # Nixie's privacy policy
 
-*Last updated for Nixie 1.25 (December 2026).*
+*Last updated for Nixie 1.26 (January 2027).*
 
 Nixie is a free, open-source (GPL-3.0) Windows app for watching films and shows from a Jellyfin or Silo server. It has no account of its own, no
 analytics, no telemetry and no crash reporting. **Nixie collects nothing about you.** What it keeps, it keeps on your PC,
@@ -133,12 +133,13 @@ anything arrived. While it is off, Nixie never contacts that server: no status i
     join right now, that you took your invite back, or that you'll meet them in the relay room.
   - Permission grants and sealed statuses, only with Friend status on (below).
   - The list you keep with a friend, encrypted the same way, for that friend alone (below).
+  - Messages about a title you and a friend watch only together (1.26), encrypted the same way (below).
   - Room traffic, only during a watch party that goes through the relay (below).
   - Your inbox's public key, the time and a signature on every request; and your IP address, which Cloudflare sees.
 - **What the server can see:** which key wrote to which key, when, about how long the message is, and
   when your Nixie is connected. It can't see names, titles or notes. Nixie never sends it the media server's address or
   your account. What you watch passes through it only when you choose to send it (a suggestion, a watch invite, a title
-  you add to a list with a friend, or "What I'm watching" for a friend you picked), and always sealed, so the server can't read it.
+  you add to a list with a friend or ask to watch only together, or "What I'm watching" for a friend you picked), and always sealed, so the server can't read it.
 - **What it keeps about keys:** to stop floods, each inbox counts the day's messages by sender and by network address. It
   keeps those counts under scrambled marks, not the key or address, and deletes them when the day is over. Friend status
   and relay rooms are kept differently: there the server stores key ids as they are (a key id is the fingerprint of a
@@ -157,7 +158,8 @@ anything arrived. While it is off, Nixie never contacts that server: no status i
 - **What stays on your PC:** your inbox's private key (encrypted for your Windows account), the names and public keys
   of the people you added, removed, turned down or haven't answered, what you chose to share with each friend, which
   friends you have answered that question for, and the lists you keep with friends or are asked to keep (titles, who
-  added each and when). Nixie keeps one copy of that last file beside it, always of what it holds now. A damaged file is
+  added each and when), and what you and a friend watch only together (the title, who it is with, and who said what and
+  when). Nixie keeps one copy of each of the last two files beside it. A damaged file is
   kept under another name (`.unreadable-`).
 - **Your friend link** holds the name you chose and your public key. Whoever has the link can ask to be added, so send
   it only to friends. Nobody is added until you say yes. In a web link, that part comes after the `#`, which browsers
@@ -196,6 +198,16 @@ A list of films and shows you keep with one friend. Nothing is sent until you ad
 - **Leaving** deletes the list on this PC and your copy on the server, where a short sealed note that you left takes its place for
   30 days at most. Your friend keeps the titles on their own PC; nobody can take those back.
 - **What the server sees:** which key wrote to which, when, and about how long the list is. It can't read a title, or tell what the list is.
+
+### Watched only together
+
+*From 1.26.* You and a friend can agree that a film or show plays only when you watch it together. Nothing is sent until you ask a
+friend, or a friend asks you. From then on your two copies of Nixie keep each other up to date by themselves.
+
+- **What your friend gets:** the title's name, year and public ids, and what you said about it and when: that you ask, say yes or no,
+  take it back, or want to end it. Also that a message of theirs arrived. When you remove the friend or the agreement ends, their Nixie is told that it is over.
+- **Pressing Play tells your friend nothing.** They hear from you only when you press Invite, as with any watch invite.
+- **What the server sees:** one more sealed message, like the others. It can't read the title, or tell what the message is about.
 
 ### The relay room
 

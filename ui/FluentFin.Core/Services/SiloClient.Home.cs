@@ -42,6 +42,9 @@ public interface IHomeReads
 {
 	/// <summary>The next ask for Home's rows starts a read of its own.</summary>
 	void StartAfterNow();
+
+	/// <summary>1.26: this was finished, or marked watched, in Nixie.</summary>
+	void FinishedHere(BaseItemDto item);
 }
 
 /// <summary>Nixie 1.23.11 (M3): through the app's router; nothing to do on a Jellyfin server (each ask there is a request of its own).</summary>
@@ -53,6 +56,14 @@ public static class HomeReads
 	public static event Action<string>? Late;
 
 	internal static void SayLate(string home) => Late?.Invoke(home);
+
+	/// <summary>1.26: what a show's Play goes on with came in after its episodes were answered; they say it now (<see cref="ItemPlay"/>): the show.</summary>
+	public static event Action<Guid>? PlayLate;
+
+	internal static void SayPlayLate(Guid series) => PlayLate?.Invoke(series);
+
+	/// <summary>1.26: a play finished in Nixie, as the server has it now.</summary>
+	internal static void FinishedHere(IJellyfinClient? client, BaseItemDto item) => ((client is ServerClient router ? router.Active : client) as IHomeReads)?.FinishedHere(item);
 }
 
 /// <summary>Nixie 1.11 (silo, S4): the dismissals of the client in use, through the app's router; null for a Jellyfin server.</summary>
@@ -1152,6 +1163,10 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		}
 
 		ItemUserData.LogMark(_logger, played ? "watched" : "unwatched", dto);
+		if (played)
+		{
+			((IHomeReads)this).FinishedHere(dto); // 1.26
+		}
 
 		var data = Copy(dto.UserData, id);
 		data.Played = played;

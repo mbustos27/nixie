@@ -41,6 +41,8 @@ public sealed partial class SiloClient
 
 	private sealed record RewatchShow(string Series, IReadOnlyList<SiloRewatch.Done> Done, string? Next, string Key)
 	{
+		/// <summary>1.26: a rewatch that went on with its held episode after an Undo (<see cref="GoneOn"/>).</summary>
+		public SiloRewatch.Done? GoneOn { get; init; }
 		public SiloEpisodeId? NextEpisode { get; } = SiloEpisodeId.Of(Next);
 	}
 
@@ -48,7 +50,8 @@ public sealed partial class SiloClient
 	private sealed record ListedEpisode(string Id, int Number, bool Played, bool UnderWay);
 
 	// a show's card where it was last found to go on, in place of Silo's own next (null: in neither row, added); when it was last watched then
-	internal sealed record RewatchKnown(string Series, string? Next, BaseItemDto Card, string Id, long Watched);
+	// 1.26: HeldSince: started over, and when (UpNextHold)
+	internal sealed record RewatchKnown(string Series, string? Next, BaseItemDto Card, string Id, long Watched, long? HeldSince = null);
 
 	// by profile, in the order they were shown
 	private readonly ConcurrentDictionary<string, IReadOnlyList<RewatchKnown>> _rewatchShown = new(StringComparer.Ordinal);
@@ -150,20 +153,35 @@ public sealed partial class SiloClient
 	// spot was removed (it has no length) at the removal (the QA server, 2027-01-01)
 	internal static bool NotItsEnd(JsonElement entry) => SiloShortPlay.Number(entry, "position_seconds") > 0 || SiloShortPlay.Number(entry, "duration_seconds") == 0;
 
-	// the page's shows, and what it held (when that is another list, something was watched since)
-	private static (IReadOnlyList<(string Series, IReadOnlyList<SiloRewatch.Done> Done)> Shows, string Held) Finished(JsonElement page)
+	// the newest page of the titles finished: by show, and what it held (when that is another list, something was watched since). 1.26:
+	// Ended, each title dated at its end; All, every one; More, there are older ones
+	private sealed record FinishedTitles(IReadOnlyList<(string Series, IReadOnlyList<SiloRewatch.Done> Done)> Shows, string Held,
+		IReadOnlyList<(string Id, long At)> Ended, IReadOnlyList<(string Id, long At)> All, bool More)
 	{
-		return (SiloRewatch.Shows(HomeJson.Items(page)
-			.Where(x => !NotItsEnd(x))
-			.Select(x => (Id: HomeJson.Text(x, "media_item_id"), At: InstantMs(HomeJson.Text(x, "updated_at"))))
-			.Where(x => x.Id is not null && x.At is not null)
-			.Select(x => (x.Id!, x.At!.Value))), string.Join('|', HomeJson.Items(page).Select(x => $"{HomeJson.Text(x, "media_item_id")}@{HomeJson.Text(x, "updated_at")}")));
+		public long? Newest => All.Count > 0 ? All.Max(x => x.At) : null;
+
+		/// <summary>Whether everything finished after <paramref name="at"/> is in <see cref="All"/>.</summary>
+		public bool KnownSince(long at) => !More || (All.Count > 0 && All.Min(x => x.At) <= at);
 	}
 
-	private async Task<(IReadOnlyList<(string Series, IReadOnlyList<SiloRewatch.Done> Done)> Shows, string Held)> FinishedAsync(ISiloHomeSession session, CancellationToken cancellationToken)
+	private static FinishedTitles Finished(JsonElement page)
 	{
+		static (string Id, long At)? Title(JsonElement x) => HomeJson.Text(x, "media_item_id") is { } id && InstantMs(HomeJson.Text(x, "updated_at")) is { } at ? (id, at) : null;
+
+		List<(string Id, long At)> ended = [.. HomeJson.Items(page).Where(x => !NotItsEnd(x)).Select(Title).OfType<(string, long)>()];
+		return new(SiloRewatch.Shows(ended), string.Join('|', HomeJson.Items(page).Select(x => $"{HomeJson.Text(x, "media_item_id")}@{HomeJson.Text(x, "updated_at")}")),
+			ended, [.. HomeJson.Items(page).Select(Title).OfType<(string, long)>()], HomeJson.NextCursor(page) is not null);
+	}
+
+	private async Task<FinishedTitles> FinishedAsync(ISiloHomeSession session, CancellationToken cancellationToken)
+	{
+		var home = HomeKey;
 		using var page = await SpareReadAsync(session, $"/api/v2/progress?status=completed&limit={FinishedPage}", cancellationToken);
-		return Finished(page.RootElement);
+		var finished = Finished(page.RootElement);
+		var byShow = finished.All.Select(x => (SiloEpisodeId.Of(x.Id)?.Series, x.At)).Where(x => x.Series is not null).GroupBy(x => x.Series!, StringComparer.Ordinal)
+			.ToDictionary(x => x.Key, x => x.Max(y => y.At), StringComparer.Ordinal);
+		_finishedAt[home] = (finished.Newest, byShow);
+		return finished;
 	}
 
 	// each show's last watch, read once for a list of the finished and shared; null when it can't be read (asked again next time)
@@ -215,7 +233,11 @@ public sealed partial class SiloClient
 	{
 		string? ContentId(BaseItemDto card) => card.Id is { } id ? session.NativeId(id, SiloIdKind.Item) : null;
 
-		if (!FollowsRewatches)
+		// 1.26: an episode's id names its show only where the show has an outside id; else the card does
+		string? SeriesOf(BaseItemDto card) => SiloEpisodeId.Of(ContentId(card))?.Series ?? (card.SeriesId is { } of ? session.NativeId(of, SiloIdKind.Item) : null);
+
+		var holds = HoldsNow(); // 1.26: the shows started over
+		if (!FollowsRewatches && holds.Count == 0)
 		{
 			return;
 		}
@@ -224,19 +246,19 @@ public sealed partial class SiloClient
 		var listed = new Dictionary<string, (int At, string Id)>(StringComparer.Ordinal);
 		for (var i = 0; i < nextUp.Cards.Count; i++)
 		{
-			if (ContentId(nextUp.Cards[i]) is { } id && SiloEpisodeId.Of(id) is { } episode)
+			if (ContentId(nextUp.Cards[i]) is { } id && SeriesOf(nextUp.Cards[i]) is { } series)
 			{
-				listed.TryAdd(episode.Series, (i, id));
+				listed.TryAdd(series, (i, id));
 			}
 		}
 
-		adds &= !nextUp.Full;
-		if (listed.Count == 0 && !adds)
+		adds &= !nextUp.Full && FollowsRewatches;
+		if (listed.Count == 0 && !adds && holds.Count == 0)
 		{
 			return;
 		}
 
-		var underWay = continuing.Cards.Select(x => SiloEpisodeId.Of(ContentId(x))?.Series).OfType<string>().ToHashSet(StringComparer.Ordinal);
+		var underWay = continuing.Cards.Select(SeriesOf).OfType<string>().ToHashSet(StringComparer.Ordinal);
 		var home = HomeKey;
 		var silos = listed.ToDictionary(x => x.Key, x => x.Value.Id);
 		var look = LookUp(token => RewatchesAsync(session, home, silos, underWay, adds, token));
@@ -250,16 +272,18 @@ public sealed partial class SiloClient
 			Told(home, null);
 		}
 
-		foreach (var (series, _, card, _, _) in again)
+		foreach (var one in again.Where(x => listed.ContainsKey(x.Series)))
 		{
-			if (listed.TryGetValue(series, out var place))
+			nextUp.Cards[listed[one.Series].At] = one.Card;
+			nextUp.Followed++;
+		}
+
+		PlaceHeld(nextUp, home, again.Where(x => x.HeldSince is not null && !listed.ContainsKey(x.Series)), SeriesOf);
+		foreach (var one in again.Where(x => x.HeldSince is null && !listed.ContainsKey(x.Series)))
+		{
+			if (!nextUp.Full)
 			{
-				nextUp.Cards[place.At] = card;
-				nextUp.Followed++;
-			}
-			else if (!nextUp.Full)
-			{
-				nextUp.Cards.Add(card);
+				nextUp.Cards.Add(one.Card);
 				nextUp.UpNext++;
 				nextUp.Followed++;
 			}
@@ -311,9 +335,15 @@ public sealed partial class SiloClient
 	private List<RewatchKnown> AsLastKnown(ISiloHomeSession session, string home, Dictionary<string, string> listed, HashSet<string> underWay, bool adds)
 	{
 		var hidden = HiddenOnHome(session);
+		var holds = HoldsNow();
+		bool Held(RewatchKnown x) => holds.Any(y => y.Series == x.Series);
 		return [.. _rewatchShown.GetValueOrDefault(home, []).Where(x => !underWay.Contains(x.Series) && x.Next == listed.GetValueOrDefault(x.Series)
-			&& (x.Next is not null || (adds && !IsHidden(hidden, x.Series, x.Watched))))];
+			&& StillAt(x, holds) && (x.Next is not null || ((adds || Held(x)) && !IsHidden(hidden, x.Series, x.Watched))))];
 	}
+
+	// 1.26: a show started over since isn't at its old episode any more, and one whose hold is gone isn't at that one's
+	private bool StillAt(RewatchKnown known, List<UpNextHold> holds) =>
+		holds.FirstOrDefault(x => x.Series == known.Series) is { } hold ? hold.Again || hold.Episode == known.Id : FollowsRewatches && known.HeldSince is null;
 
 	// the shows hidden from Home on this PC, by Silo's id, and when (ms)
 	private Dictionary<string, long> HiddenOnHome(ISiloHomeSession session)
@@ -339,14 +369,30 @@ public sealed partial class SiloClient
 				session.NativeId(x, SiloIdKind.Item) is { } series && last.TryGetValue(series, out var at) ? DateTimeOffset.FromUnixTimeMilliseconds(at) : null);
 		}
 
-		var hidden = adds ? HiddenOnHome(session) : [];
+		var holds = HoldsNow();
+		var hidden = adds || holds.Count > 0 ? HiddenOnHome(session) : [];
 		bool Hidden(string series, long watched) => IsHidden(hidden, series, watched);
+
+		// 1.26: the shows started over first (UpNextHold); one under way is Continue watching's, and one hidden stays away unless Silo lists it
+		bool MayShow(UpNextHold hold) => listed.ContainsKey(hold.Series) || !Hidden(hold.Series, hold.Since);
+		var held = (await Task.WhenAll(holds.Where(x => !underWay.Contains(x.Series) && MayShow(x)).Take(HeldShows).Select(async x =>
+			(await HeldCardAsync(session, home, x, finished, cancellationToken)).Card is { } card ? new RewatchKnown(x.Series, listed.GetValueOrDefault(x.Series), card, x.Episode, x.Since, x.Since) : null)))
+			.OfType<RewatchKnown>().ToList();
+		var apart = held.Select(x => x.Series).ToHashSet(StringComparer.Ordinal);
+		if (!FollowsRewatches)
+		{
+			shows = [];
+		}
+
+		SiloRewatch.Done? Gone(string series, IReadOnlyList<SiloRewatch.Done> done) => GoneOn(holds.FirstOrDefault(x => x.Series == series), done);
 		List<RewatchShow> candidates =
 		[
-			.. shows.Where(x => listed.ContainsKey(x.Series)).Select(x => new RewatchShow(x.Series, x.Done, listed[x.Series], RewatchKey(home, x.Done)))
+			.. shows.Where(x => listed.ContainsKey(x.Series) && !apart.Contains(x.Series))
+				.Select(x => new RewatchShow(x.Series, x.Done, listed[x.Series], RewatchKey(home, x.Done)) { GoneOn = Gone(x.Series, x.Done) })
 				.Where(x => SiloRewatch.MayBeAhead(x.Done, x.NextEpisode)).OrderBy(x => SiloRewatch.OpensNextSeason(x.NextEpisode, x.Done[0].Episode)),
 			// known apart: a show in neither row goes on from one episode, a listed one from a run
-			.. adds ? shows.Where(x => !listed.ContainsKey(x.Series) && !Hidden(x.Series, x.Done[0].At)).Take(RewatchShows).Select(x => new RewatchShow(x.Series, x.Done, null, AddedKey(home, x.Done))) : [],
+			.. adds ? shows.Where(x => !listed.ContainsKey(x.Series) && !apart.Contains(x.Series) && !Hidden(x.Series, x.Done[0].At)).Take(RewatchShows)
+				.Select(x => new RewatchShow(x.Series, x.Done, null, AddedKey(home, x.Done)) { GoneOn = Gone(x.Series, x.Done) }) : [],
 		];
 
 		var ends = new Dictionary<string, SiloRewatch.Done>(StringComparer.Ordinal);
@@ -366,10 +412,11 @@ public sealed partial class SiloClient
 		var before = _rewatchShown.GetValueOrDefault(home, []);
 		var cards = await Task.WhenAll(candidates.Select(CardAsync));
 		cancellationToken.ThrowIfCancellationRequested();
-		hidden = adds ? HiddenOnHome(session) : []; // one may have been hidden meanwhile
-		var found = cards.OfType<RewatchKnown>().Where(x => x.Next is not null || !Hidden(x.Series, x.Watched)).ToList();
+		hidden = adds || holds.Count > 0 ? HiddenOnHome(session) : []; // one may have been hidden meanwhile
+		List<RewatchKnown> found = [.. held, .. cards.OfType<RewatchKnown>()];
+		found.RemoveAll(x => x.Next is null && Hidden(x.Series, x.Watched));
 		// not asked for the added ones (the combined mode): they stay as they were
-		_rewatchShown[home] = adds ? found : [.. before.Where(x => x.Next is null && !listed.ContainsKey(x.Series)), .. found];
+		_rewatchShown[home] = adds ? found : [.. before.Where(x => x.Next is null && x.HeldSince is null && !listed.ContainsKey(x.Series) && !apart.Contains(x.Series)), .. found];
 		return found;
 
 		async Task<RewatchKnown?> CardAsync(RewatchShow show)
@@ -426,7 +473,7 @@ public sealed partial class SiloClient
 		}
 
 		var watch = watches.GetValueOrDefault(show.Series);
-		var last = show.Next is null ? SiloRewatch.Last(show.Done, watch) : SiloRewatch.Run(show.Done, watch);
+		var last = show.GoneOn ?? (show.Next is null ? SiloRewatch.Last(show.Done, watch) : SiloRewatch.Run(show.Done, watch));
 		if (last is not null && !SiloRewatch.Follows(show.NextEpisode, last.Episode))
 		{
 			return last;
@@ -486,24 +533,66 @@ public sealed partial class SiloClient
 	private static int? Number(JsonElement e, string name) =>
 		e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
 
-	// what a show watched again goes on with; no id: Silo's own stands
-	private sealed record RewatchGoes(string? Id);
+	// what a show watched again goes on with; no id: Silo's own stands. 1.26: its card, when that was read
+	private sealed record RewatchGoes(string? Id, BaseItemDto? Card = null);
+
+	/// <summary>The most shows started over one read of Home asks for (a card each).</summary>
+	private const int HeldShows = 8;
 
 	/// <summary>
 	/// The episode a show's page goes on with when the show is watched again and Silo's <paramref name="next"/> is another one. Null: it can't
 	/// be read. By the same rules as Home, each knowing what the other found.
 	/// </summary>
 	private async Task<RewatchGoes?> GoesOnAsync(ISiloHomeSession session, string home, string series, string? next,
-		Func<RewatchShow, SiloRewatch.Done, CancellationToken, Task<string?>> after, CancellationToken cancellationToken)
+		Func<RewatchShow, SiloRewatch.Done, CancellationToken, Task<string?>> after, CancellationToken cancellationToken, bool held = true,
+		Func<SiloRewatch.Done, CancellationToken, Task<string?>>? open = null)
 	{
 		var finished = await FinishedAsync(session, cancellationToken);
-		var done = finished.Shows.FirstOrDefault(x => x.Series == series).Done;
-		if (done is null || (next is not null && !SiloRewatch.MayBeAhead(done, SiloEpisodeId.Of(next))))
+		var hold = held ? HoldsNow().FirstOrDefault(x => x.Series == series) : null; // 1.26: started over: at its episode first, as on Home
+		if (hold is not null)
 		{
-			return new(null);
+			var (card, known) = await HeldCardAsync(session, home, hold, finished, cancellationToken);
+			if (card is not null)
+			{
+				return new(hold.Episode == next ? null : hold.Episode, card);
+			}
+
+			if (!known)
+			{
+				return null;
+			}
 		}
 
-		var show = new RewatchShow(series, done, next, next is null ? AddedKey(home, done) : RewatchKey(home, done));
+		var done = finished.Shows.FirstOrDefault(x => x.Series == series).Done;
+		var page = next;
+		if (open is not null && done is not null && SiloEpisodeId.Of(next) is { } named && done.Any(x => SiloRewatch.IsBehind(named, x.Episode)))
+		{
+			// 1.26: an episode skipped after a start over: on after the one finished last, as Silo's Home does; a rewatch goes by that one
+			if (await HistoryAsync(session, home, finished.Held) is not { } watched)
+			{
+				return null;
+			}
+
+			// several marked by hand make no last play, but Silo's Home goes on after the newest of them (the QA server)
+			var last = SiloRewatch.Last(done, watched.GetValueOrDefault(series)) ?? done.Where(x => x.At == done[0].At).MaxBy(x => (x.Episode.SeasonNumber, x.Episode.Number))!;
+			if (SiloRewatch.IsBehind(named, last.Episode) && await open(last, cancellationToken) is { } ahead)
+			{
+				next = ahead;
+			}
+		}
+
+		var own = next == page ? null : next;
+		if (!FollowsRewatches)
+		{
+			return new(own);
+		}
+
+		if (done is null || (next is not null && !SiloRewatch.MayBeAhead(done, SiloEpisodeId.Of(next))))
+		{
+			return new(own);
+		}
+
+		var show = new RewatchShow(series, done, next, next is null ? AddedKey(home, done) : RewatchKey(home, done)) { GoneOn = GoneOn(hold, done) };
 		if (!_rewatchNext.TryGetValue(show.Key, out var goesOn))
 		{
 			if (await HistoryAsync(session, home, finished.Held) is not { } watches)
@@ -514,44 +603,94 @@ public sealed partial class SiloClient
 			goesOn = EndOf(show, watches) is { } last ? await after(show, last, cancellationToken) : null;
 		}
 
-		return new(goesOn is { Length: > 0 } && goesOn != next ? goesOn : null);
+		return new(goesOn is { Length: > 0 } ? goesOn == page ? null : goesOn : own);
 	}
 
 	// the card Home last had for the show in place of Silo's next
 	private RewatchKnown? LastKnownOf(string home, string series, string? next) =>
-		_rewatchShown.GetValueOrDefault(home, []).FirstOrDefault(x => x.Series == series && x.Next == next);
+		_rewatchShown.GetValueOrDefault(home, []).FirstOrDefault(x => x.Series == series && x.Next == next && StillAt(x, HoldsNow()));
+
+	private bool IsHeld(string series) => HoldsNow().Any(x => x.Series == series);
 
 	/// <summary>A show's Next up when it is watched again: the episode's card; null: Silo's own stands.</summary>
 	private async Task<BaseItemDto?> RewatchCardAsync(ISiloHomeSession session, string series, string? next)
 	{
-		if (!FollowsRewatches)
+		if (!FollowsRewatches && !IsHeld(series) && !_finishedHere.ContainsKey((HomeKey, series)))
 		{
 			return null;
 		}
 
 		var home = HomeKey;
 		var found = await InTimeAsync(LookUp(async token =>
-			await GoesOnAsync(session, home, series, next, (show, last, t) => AfterAsync(session, show, last, t), token) is { } goes
-				? new RewatchPage(goes.Id is { } id ? await SpareCardAsync(session, id, "image_size=medium", token) : null) : null));
-		return found is null ? LastKnownOf(home, series, next)?.Card : found.Card;
+			await GoesOnAsync(session, home, series, next, (show, last, t) => AfterAsync(session, show, last, t), token, open: (last, t) => OpenAfterAsync(session, last, t)) is { } goes
+				? new RewatchPage(goes.Id is { } id ? goes.Card ?? await SpareCardAsync(session, id, "image_size=medium", token) : null) : null));
+		if (found is not null)
+		{
+			return found.Card;
+		}
+
+		if (LastKnownOf(home, series, next) is { } last)
+		{
+			return last.Card;
+		}
+
+		// 1.26: started over, and what was finished since didn't come (in time): its episode's own card says whether it is still to be watched
+		return HoldsNow().FirstOrDefault(x => x.Series == series && !x.Again) is { } hold && hold.Episode != next
+			&& await InTimeAsync(LookUp(token => SpareCardAsync(session, hold.Episode, "image_size=medium", token))) is { } card && IsUntouched(card) ? card : null;
 	}
+
+	private static bool IsUntouched(BaseItemDto episode) => episode.UserData is { } data && data.Played != true && data.PlaybackPositionTicks is not > 0;
+
+	// the first unwatched episode after this one, in its season or the next few
+	private async Task<string?> OpenAfterAsync(ISiloHomeSession session, SiloRewatch.Done last, CancellationToken cancellationToken)
+	{
+		var (here, number) = (last.Episode, last.Episode.Number);
+		for (var seasons = 0; seasons < 4; seasons++)
+		{
+			if ((await EpisodesListedAsync(session, here.Season, cancellationToken)).Where(x => x.Number > number && !x.Played).MinBy(x => x.Number) is { } open)
+			{
+				return open.Id;
+			}
+
+			if (await SeasonAfterAsync(session, here, cancellationToken) is not { } season
+				|| (await EpisodesListedAsync(session, season, cancellationToken)).Select(x => SiloEpisodeId.Of(x.Id)).OfType<SiloEpisodeId>().FirstOrDefault() is not { } next)
+			{
+				return null;
+			}
+
+			(here, number) = (next, 0);
+		}
+
+		return null;
+	}
+
+	// by profile and show: the episode finished or marked watched last in Nixie
+	private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Home, string Series), Guid> _finishedHere = new();
 
 	private sealed record RewatchPage(BaseItemDto? Card);
 
-	/// <summary>A show's Play when it is watched again: the episode among the show's own (<paramref name="all"/>, which have each one's state); null: Silo's own stands.</summary>
-	private async Task<BaseItemDto?> RewatchPlayAsync(CatalogSession catalog, Guid seriesId, string? next, IReadOnlyList<BaseItemDto> all)
+	/// <param name="Episode">What Play goes on with; null: Silo's own stands.</param>
+	/// <param name="Late">The lookup, when it wasn't in yet (<see cref="TellPlayLateAsync"/>).</param>
+	private sealed record RewatchPlay(BaseItemDto? Episode, Task<RewatchGoes?>? Late = null);
+
+	/// <summary>A show's Play when it is watched again: the episode among the show's own (<paramref name="all"/>, which have each one's state).</summary>
+	private async Task<RewatchPlay> RewatchPlayAsync(CatalogSession catalog, Guid seriesId, string? next, IReadOnlyList<BaseItemDto> all)
 	{
+		string? Id(BaseItemDto episode) => episode.Id is { } id ? ContentId(catalog, id, SiloIdKind.Item) : null;
+		BaseItemDto? OpenAfter(BaseItemDto last) => all.SkipWhile(x => x != last).Skip(1).FirstOrDefault(x => x.ParentIndexNumber is not 0 && x.UserData?.Played != true);
+
+		// one watched after Silo's next: it was skipped (SiloRewatch.IsBehind)
+		var skipped = all.SkipWhile(x => Id(x) != next).Any(x => x.UserData?.Played == true && x.ParentIndexNumber is not 0);
+
 		// one under way is Silo's next, and a show with fewer than two watched has no run: nothing is asked
-		if (!FollowsRewatches || HomeSession is not { } session || ContentId(catalog, seriesId, SiloIdKind.Item) is not { } series
-			|| all.Any(x => x.UserData?.PlaybackPositionTicks is > 0) || all.Count(x => x.UserData?.Played == true && x.ParentIndexNumber is not 0) < 2)
+		if (HomeSession is not { } session || ContentId(catalog, seriesId, SiloIdKind.Item) is not { } series || all.Any(x => x.UserData?.PlaybackPositionTicks is > 0)
+			|| (!IsHeld(series) && !skipped && (!FollowsRewatches || all.Count(x => x.UserData?.Played == true && x.ParentIndexNumber is not 0) < 2)))
 		{
-			return null;
+			return new(null);
 		}
 
-		string? Id(BaseItemDto episode) => episode.Id is { } id ? ContentId(catalog, id, SiloIdKind.Item) : null;
-
 		var home = HomeKey;
-		var goes = await InTimeAsync(LookUp(token => GoesOnAsync(session, home, series, next, (show, last, _) =>
+		var look = LookUp(token => GoesOnAsync(session, home, series, next, (show, last, _) =>
 		{
 			if (!all.Any(x => Id(x) == last.Id))
 			{
@@ -562,8 +701,83 @@ public sealed partial class SiloClient
 			var id = after?.UserData?.Played == true ? Id(after) ?? "" : "";
 			RememberRewatch(show.Key, id);
 			return Task.FromResult<string?>(id);
-		}, token)));
-		var goesOn = goes is null ? LastKnownOf(home, series, next)?.Id : goes.Id;
-		return goesOn is null ? null : all.FirstOrDefault(x => Id(x) == goesOn);
+		}, token, open: (last, _) => Task.FromResult(all.FirstOrDefault(x => Id(x) == last.Id) is { } ended && OpenAfter(ended) is { } on ? Id(on) : null)));
+		if (await InTimeAsync(look) is { } goes)
+		{
+			return new(goes.Id is null ? null : all.FirstOrDefault(x => Id(x) == goes.Id));
+		}
+
+		var late = look.IsCompleted ? null : look;
+		if (skipped && _finishedHere.TryGetValue((home, series), out var here) && all.SkipWhile(x => Id(x) != next).FirstOrDefault(x => x.Id == here) is { UserData.Played: true } lastHere)
+		{
+			return new(OpenAfter(lastHere), late); // 1.26: this PC knows it without the lookup
+		}
+
+		if (HoldsNow().FirstOrDefault(x => x.Series == series && !x.Again) is { } hold)
+		{
+			// 1.26: started over: at its episode, by the list just read, or after the last of its season watched since. One of another season
+			// watched since is known only by the lookup
+			var begins = all.FirstOrDefault(x => Id(x) == hold.Episode);
+			var since = begins is null ? null : all.LastOrDefault(x => x.ParentIndexNumber == begins.ParentIndexNumber && x.UserData?.Played == true);
+			return new(since is not null ? OpenAfter(since) : begins is not null && IsUntouched(begins) && hold.Episode != next ? begins : null, late);
+		}
+
+		return new(LastKnownOf(home, series, next) is { } known ? all.FirstOrDefault(x => Id(x) == known.Id) : null, late);
+	}
+
+	// the show's Play went on without this lookup: once it is in with another episode, the same list says so and the open page shows it.
+	// Nothing is asked again, so a slow Silo can't make it go round
+	private async Task TellPlayLateAsync(Task<RewatchGoes?> late, string home, Guid seriesId, IReadOnlyList<BaseItemDto> all, BaseItemDto? shown, BaseItemDto? own, Func<BaseItemDto, string?> id)
+	{
+		if (await late is not { } goes || home != HomeKey)
+		{
+			return;
+		}
+
+		var on = goes.Id is null ? own : all.FirstOrDefault(x => id(x) == goes.Id);
+		if (ReferenceEquals(on, shown) || (on is null && goes.Id is not null) || (shown is not null && !ItemPlay.IsSaid(shown))) // marked meanwhile: the page asks anew
+		{
+			return;
+		}
+
+		SayPlay(all, goes.Id is null ? null : on, own);
+		_logger.LogInformation("[silo] Where a show is watched again came after its page: Play follows");
+		HomeReads.SayPlayLate(seriesId);
+	}
+
+	private static void SayPlay(IReadOnlyList<BaseItemDto> all, BaseItemDto? again, BaseItemDto? own)
+	{
+		ItemPlay.Forget(all);
+		if (again is not null)
+		{
+			ItemPlay.RewatchSays(again); // 1.25.3: watched again: its Play goes on where that is
+		}
+		else if (own is not null)
+		{
+			ItemPlay.ServerSays(own);
+		}
+	}
+
+	/// <summary>1.26: an episode (or a whole season or show) was finished or marked watched in Nixie: a start over of its show is over, before Silo says so.</summary>
+	void IHomeReads.FinishedHere(BaseItemDto item)
+	{
+		if (HomeSession is not { } session || item.Id is not { } id || HoldStore is not { } store)
+		{
+			return;
+		}
+
+		var native = session.NativeId(id, SiloIdKind.Item);
+		var episode = SiloEpisodeId.Of(native);
+		var series = item.Type is BaseItemDto_Type.Series ? native : episode?.Series ?? (item.SeriesId is { } of ? session.NativeId(of, SiloIdKind.Item) : null);
+		var season = episode?.SeasonNumber ?? (item.Type is BaseItemDto_Type.Season ? item.IndexNumber : item.ParentIndexNumber);
+		if (series is not null && season is not 0 && item.Type is not (BaseItemDto_Type.Series or BaseItemDto_Type.Season))
+		{
+			_finishedHere[(HomeKey, series)] = id;
+		}
+
+		foreach (var hold in store.All(BaseUrl, UserId).Where(x => x.Series == series && !x.Again && (season is not 0 || SiloEpisodeId.Of(x.Episode)?.SeasonNumber == 0)))
+		{
+			store.End(BaseUrl, UserId, hold);
+		}
 	}
 }

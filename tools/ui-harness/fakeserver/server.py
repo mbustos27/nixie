@@ -1684,6 +1684,13 @@ class Server:
                     return self._json(200, {"episodes": [{"id": e["Id"], "name": e["Name"], "season": e["parent_index"],
                                                           "index": e["index"], "runtime": outer.lib.runtime / 1e7}
                                                          for e in eps]})
+                # Nixie 1.26 (Start over): {"series": id}: what the test user's episodes of a series are at
+                if low == "/__harness/userdata" and method == "POST":
+                    eps = outer.lib.episodes_of((outer.lib.get(str(self._body().get("series") or "")) or {}).get("Id"))
+                    return self._json(200, {"episodes": [{"id": e["Id"], "season": e["parent_index"], "index": e["index"],
+                                                          "played": bool((outer.lib.user.get(e["Id"]) or {}).get("played")),
+                                                          "position": int((outer.lib.user.get(e["Id"]) or {}).get("position") or 0)}
+                                                         for e in eps]})
                 # Nixie 1.12.2 (F1): {"id": item, "seconds": s}: the test user's resume point, as from another device a moment ago
                 # (its last-played date now, so it leads Continue watching; clients hear UserDataChanged); 0 takes it out
                 if low == "/__harness/position" and method == "POST":

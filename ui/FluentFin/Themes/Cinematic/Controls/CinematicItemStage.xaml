@@ -120,6 +120,8 @@
                     Style="{StaticResource NixieLinkButtonStyle}"
                     Visibility="Collapsed" />
             </StackPanel>
+            <!--  Nixie 1.26: with whom a film or show is watched only together; nothing for most titles  -->
+            <controls:LockLine x:Name="TogetherLine" Margin="0,16,0,0" />
             <ctk:WrapPanel
                 xmlns:ctk="using:CommunityToolkit.WinUI.Controls"
                 x:Name="ButtonStrip"

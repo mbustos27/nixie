@@ -172,6 +172,9 @@ public static class ItemPlay
 	/// </summary>
 	public static void RewatchSays(BaseItemDto episode) => ServerNext.AddOrUpdate(episode, Again);
 
+	/// <summary>Nixie 1.26: whether this copy is still the one named (<see cref="ServerSays"/>, <see cref="RewatchSays"/>).</summary>
+	internal static bool IsSaid(BaseItemDto episode) => ServerNext.TryGetValue(episode, out _);
+
 	/// <summary>The watch state of these copies changed on this PC (a mark, an Undo): what the server said before no longer stands.</summary>
 	public static void Forget(IEnumerable<BaseItemDto> episodes)
 	{

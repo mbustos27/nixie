@@ -29,17 +29,20 @@ public sealed class UpdateDownloader(HttpClient http, string folder, string? use
 	/// <summary>U3: how often a window waiting for another's download looks again.</summary>
 	internal TimeSpan TurnPoll { get; set; } = TimeSpan.FromMilliseconds(500);
 
+	/// <summary>Takes the lock file, or throws when another window has it. Tests give their own, to let go at a set moment.</summary>
+	internal Func<string, FileStream> OpenTurn { get; set; } = path => new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+
 	private async Task<FileStream> TurnAsync(string path, CancellationToken cancellation)
 	{
 		for (var denied = 0; ; )
 		{
 			try
 			{
-				return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+				return OpenTurn(path);
 			}
-			catch (IOException) when (File.Exists(path))
+			catch (IOException ex) when (IsHeld(ex) || File.Exists(path))
 			{
-				// another window has it
+				// another window has it, or had it: the file goes with its lock, so one that let go since left none to see
 			}
 			catch (UnauthorizedAccessException) when (denied++ < 10)
 			{
@@ -49,6 +52,9 @@ public sealed class UpdateDownloader(HttpClient http, string folder, string? use
 			await Task.Delay(TurnPoll, cancellation).ConfigureAwait(false);
 		}
 	}
+
+	/// <summary>ERROR_SHARING_VIOLATION (32) or ERROR_LOCK_VIOLATION (33).</summary>
+	private static bool IsHeld(IOException ex) => (ex.HResult & 0xFFFF) is 32 or 33;
 
 	/// <summary>How often progress is reported while bytes arrive.</summary>
 	public static readonly TimeSpan ReportEvery = TimeSpan.FromMilliseconds(250);

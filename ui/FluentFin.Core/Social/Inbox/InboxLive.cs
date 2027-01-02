@@ -120,6 +120,9 @@ public sealed class InboxLive(InboxPoller poller, IInboxSocket socket, Action<In
 	/// <summary>1.23: a word about a watch invite ("not now", "through the room", "it's off").</summary>
 	public bool SendNote(InboxAddress to, WatchNote note) => Woken(poller.EnqueueNote(to, note));
 
+	/// <summary>1.26: a word about a Watch together lock.</summary>
+	public bool SendLock(InboxAddress to, Locks.LockWord word) => Woken(poller.EnqueueLock(to, word));
+
 	private bool Woken(bool queued)
 	{
 		if (queued)

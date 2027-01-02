@@ -43,6 +43,15 @@ public sealed record ItemTrail(TrailCrumb? Series, TrailCrumb? Season)
 		_ => false,
 	};
 
+	// Nixie 1.26: the page's parameter itself, so Back and Refresh to the same entry know it too
+	private sealed class FromItsStart : BaseItemDto;
+
+	/// <summary>
+	/// Nixie 1.26 (the owner): whether the show's page was opened by the trail's "Go to series" from one of its episodes or seasons: it opens
+	/// on the first season then. The season of the episode has its own crumb ("Go to Season 3").
+	/// </summary>
+	public static bool OpensFromItsStart(BaseItemDto? opened) => opened is FromItsStart;
+
 	private static bool CarriesSeries(BaseItemDto item) => item.SeriesId is not null && !string.IsNullOrWhiteSpace(item.SeriesName);
 
 	/// <summary>
@@ -63,7 +72,7 @@ public sealed record ItemTrail(TrailCrumb? Series, TrailCrumb? Season)
 		var series = new TrailCrumb(
 			seriesName ?? "Series",
 			seriesName is null ? "Go to the series" : $"Go to series {seriesName}",
-			new BaseItemDto { Id = seriesId, Type = BaseItemDto_Type.Series });
+			new FromItsStart { Id = seriesId, Type = BaseItemDto_Type.Series });
 		if (type == BaseItemDto_Type.Season || (item.SeasonId ?? season?.Id) is not { } seasonId)
 		{
 			return new ItemTrail(series, null);

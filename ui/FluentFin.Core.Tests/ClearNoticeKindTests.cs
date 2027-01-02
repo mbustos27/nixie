@@ -259,7 +259,8 @@ public sealed class ClearNoticeKindTests : IDisposable
 		Assert.Contains("NoticeFocus.OnKeyDown(e, ownKeys: false, undo, hide, close)", slot); // Left/Right reach it
 
 		var toast = ClearPaths.Text("FluentFin", "Controls", "UndoToast.cs");
-		Assert.Contains("if (offer is not null && Core.Hints.NoticeKinds.IsHidden(Settings, Core.Hints.NoticeKinds.Changes))", toast);
+		// 1.26: not Start over's: its question promised the Undo (UndoOffer.Always)
+		Assert.Contains("if (offer is { Always: false } && Core.Hints.NoticeKinds.IsHidden(Settings, Core.Hints.NoticeKinds.Changes))", toast);
 		Assert.Contains("new Control?[] { undo, hide, close }", toast);
 		Assert.Contains("Show(Core.Hints.NoticeKinds.HiddenSaid(Core.Hints.NoticeKinds.Changes), null);", toast);
 

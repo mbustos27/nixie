@@ -963,8 +963,10 @@ public partial class VideoPlayerViewModel
 				ClearStartFailure(); // an earlier failure's words are stale once something plays (a refused first report, say)
 			}
 
-			IsMpvVideoVisible = true;
+			_lockState = state.State;
+			IsMpvVideoVisible = !LockHidesVideo; // 1.26 (Watch together lock)
 			MpvControls?.OnState(state);
+			LookAtLock();
 			if (WaitsOverTheVideo)
 			{
 				// Nixie 1.12.2: still opening; the loading screen stays (and comes back for a new attempt after a failed start)
@@ -1248,6 +1250,7 @@ public partial class VideoPlayerViewModel
 		logger.LogInformation("Player page (generation {Generation}): {Reason}", _mpvGeneration, reason);
 		StopWatch(); // Nixie 1.19 (social)
 		StopStatus(); // Nixie 1.23 (friend status)
+		LeaveLock(); // 1.26 (Watch together lock)
 		_mpvDisposables.Dispose();
 		_siloSaves.Cancel(); // 1.10 silo (B3): a save to Silo in flight goes no further
 		IsMpvVideoVisible = false;
@@ -1265,6 +1268,11 @@ public partial class VideoPlayerViewModel
 	/// </summary>
 	public async Task<bool> OnPageRemoved(bool navigatedFrom, bool loadedAgain)
 	{
+		if (!navigatedFrom && !loadedAgain && LeaveLock())
+		{
+			return true; // 1.26 (Watch together lock): a held page, taken away by a sign-out: nothing had started
+		}
+
 		if (navigatedFrom || loadedAgain || !IsMpv || _mpvLeaving)
 		{
 			return false;

@@ -120,8 +120,8 @@ public sealed class ItemLayoutXamlTests
 		var doc = Load("FluentFin/Views/SeriesPage.xaml");
 		var body = doc.Descendants().First(e => e.Name.LocalName == "StackPanel" && (string?)e.Attribute("Margin") == "48,28,48,56");
 
-		// the episodes come first under the hero
-		var first = body.Elements().First();
+		// the episodes come first under the hero (1.26: but for the Watch together lock's line, which most shows don't have)
+		var first = body.Elements().First(e => e.Name.LocalName != "LockLine");
 		var list = first.Descendants().Single(e => e.Name.LocalName == "EpisodeList");
 		Assert.Equal("{x:Bind ViewModel.Episodes, Mode=OneWay}", (string?)list.Attribute("ItemsSource"));
 		Assert.Contains(list.Descendants(), e => e.Name.LocalName == "EpisodeRow");

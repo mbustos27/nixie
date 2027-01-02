@@ -790,6 +790,9 @@ public sealed partial class SiloClient
 		return null;
 	}
 
+	/// <summary>1.26: the last late lookup of a show's Play (tests wait for it).</summary>
+	internal Task PlaySettled { get; private set; } = Task.CompletedTask;
+
 	public async Task<BaseItemDtoQueryResult?> GetSeriesEpisodes(Guid seriesId)
 	{
 		if (_catalog is not { } session)
@@ -843,13 +846,14 @@ public sealed partial class SiloClient
 			}
 
 			var named = await next;
-			if (missing == 0 && await RewatchPlayAsync(session, seriesId, named, all) is { } again)
+			string? Id(BaseItemDto x) => x.Id is { } id ? ContentId(session, id, SiloIdKind.Item) : null;
+			var home = HomeKey;
+			var play = missing == 0 ? await RewatchPlayAsync(session, seriesId, named, all) : new RewatchPlay(null);
+			var own = named is null ? null : all.FirstOrDefault(x => Id(x) == named);
+			SayPlay(all, play.Episode, own);
+			if (play.Late is { } late)
 			{
-				ItemPlay.RewatchSays(again); // 1.25.3: watched again: its Play goes on where that is
-			}
-			else if (named is not null && all.FirstOrDefault(x => x.Id is { } id && ContentId(session, id, SiloIdKind.Item) == named) is { } episode)
-			{
-				ItemPlay.ServerSays(episode);
+				PlaySettled = TellPlayLateAsync(late, home, seriesId, all, play.Episode ?? own, own, Id);
 			}
 
 			SaveIds();

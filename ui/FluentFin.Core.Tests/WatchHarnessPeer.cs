@@ -2,6 +2,7 @@ using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Settings;
 using FluentFin.Core.Social;
 using FluentFin.Core.Social.Inbox;
+using FluentFin.Core.Social.Locks;
 using FluentFin.Core.Social.Relay;
 
 namespace FluentFin.Core.Tests;
@@ -36,6 +37,8 @@ public sealed class WatchHarnessPeer
 		Assert.NotNull(inbox.Book);
 		using var session = new WatchTogetherSession { Relay = WatchRelay.FromInbox(inbox, settings), Player = new WatchRelayTests.FakePlayer() };
 		using var flow = new WatchFlow(session, social, inbox);
+		using var locks = new WatchLocks(new FileLockStore(Path.Combine(own, FileLockStore.FileName)), inbox, () => "sam"); // 1.26
+		locks.Start();
 		var gate = new object();
 		void Note()
 		{
@@ -72,7 +75,16 @@ public sealed class WatchHarnessPeer
 				continue;
 			}
 
-			var verb = (await File.ReadAllTextAsync(cmd)).Trim();
+			string verb;
+			try
+			{
+				verb = (await File.ReadAllTextAsync(cmd)).Trim();
+			}
+			catch (IOException)
+			{
+				continue; // still being written
+			}
+
 			var app = inbox.Recipients().FirstOrDefault();
 			var result = verb switch
 			{
@@ -83,6 +95,9 @@ public sealed class WatchHarnessPeer
 				"notnow" => NotNow(flow),
 				"leave" => Leave(session),
 				"direct-on" => Direct(session, true),
+				"lock-ask" when app is not null => locks.Ask(app, new PackTitle(PackTitle.Movie, "Electric Ravenmoor", Tmdb: "15429541"), null).Text, // 1.26
+				"lock-end" when locks.Live is [var held, ..] => locks.AskToEnd(held).Text,
+				"lock-state" => locks.Live is [var held, ..] ? held.State.ToString() : "none",
 				"direct-off" => Direct(session, false),
 				_ => "not done",
 			};

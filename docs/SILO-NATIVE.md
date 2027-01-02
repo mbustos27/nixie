@@ -395,6 +395,25 @@ The QA server refused `rating`, `random`, `play_count` and `viewed_at` (422).
   - An unwatched next episode, the show's end and an id not in the packed form leave Silo's answer.
   - Two kinds of entry in the finished list aren't dated at an end, and are left out: a watched episode with a spot (dated at the spot;
     it is under way again), and one with `duration_seconds` 0 (a short play's place Nixie kept, removed since; dated at the removal).
+- **Start over** (1.26; Nixie TV 1.5.6 has the same; `StartOver`, `SiloClient.StartOver.cs`): `DELETE watched/{show or season}`, then
+  `DELETE progress/{episode}/position` for a resume point Silo kept. What each episode is at is read before, every page of it, and
+  the Undo goes by it: `POST watched/{id}` for each that was watched, then `sync/progress` for the resume points (100 at once, with no
+  date, so Silo dates them now). Play dates and counts don't come back: Silo takes neither.
+  - Silo's next episode after it is another one than the first of what started over. So Next up and the show's Play hold that first
+    episode (`UpNextHold`, a file per server and profile, 20 at most) until an episode of the show is watched, or a year has passed. A
+    finished hold is deleted, so a later reset can't bring it back. A special watched, or an episode taken out of Continue
+    watching, doesn't end it.
+  - A show held this way is placed by the time it started over: after the shows watched since. Undo puts back what Next up had, a
+    rewatch's place too; that one counts only while "Include shows I'm rewatching" is on.
+  - A read that failed is no answer: the held episode's last known card stays, and no hold ends while the history can't be read. When the
+    lookup is late or fails, the show's Play is at the held episode if the episodes just read have nothing of its season watched; a late
+    answer that differs moves it on the open page, with nothing asked again. What is finished or marked watched in Nixie ends the hold
+    at once.
+  - After a season was unmarked, `play_content_id` is the show's first unwatched episode even when a later one was watched since (the
+    first one skipped); Silo's Home goes on after that one, and so do the show's Play and Next up (`SiloRewatch.IsBehind`).
+  - What is to be put back is in a file per server and profile (`StartOver`, ids and states only) from before the reset until its Undo is
+    over, on Jellyfin too. An Undo that was pressed and cut off is finished at the profile's next sign-in, within a day; one never
+    pressed is dropped. The close waits up to 5 s for what is being sent.
 - **A short play's place** (1.25.3; Nixie TV 1.5.6's rule, `SiloShortPlay`; facts from the QA server, 2027-01-01): Silo drops a spot
   under `playback.min_resume_threshold`, a share of the title Nixie can't read (a minute of a 22-minute episode was lost). What it held
   before stays, and the stop's answer is the same as for a kept spot.

@@ -87,6 +87,12 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 		// saved home page by now (a refresh it started is saved stale), the visit after it asks the server again
 		homeCache.MarkStale();
 
+		if (LeaveLock())
+		{
+			_disposables.Dispose();
+			return; // 1.26 (Watch together lock): held, so nothing ever started: nothing to stop or to report
+		}
+
 		// the mpv backend reports the stop itself, FluentFin's own reporting must not run as well
 		if (await OnNavigatedFromMpv())
 		{
@@ -117,6 +123,14 @@ public partial class VideoPlayerViewModel(IJellyfinClient jellyfinClient,
 		homeCache.MarkStale();
 
 		MediaPlayerType = settings.MediaPlayer;
+
+		// 1.26 (Watch together lock): every play comes through here, whatever asked for it, and no player has anything to do yet
+		if (await PassLockAsync(parameter) is not { } allowed)
+		{
+			return; // left while it was held
+		}
+
+		parameter = allowed;
 
 		// with the mpv player the backend does PlaybackInfo, the stream and every report (docs/BRIDGE.md §6)
 		if (await OnNavigatedToMpv(parameter))

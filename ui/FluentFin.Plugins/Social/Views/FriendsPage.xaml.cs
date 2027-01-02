@@ -26,6 +26,11 @@ public sealed partial class FriendsPage : Page
 	/// <summary>Set by the app: the page takes the layout theme's margins, its title's place and capitals, and whether its top runs under the bar.</summary>
 	public static Action<Page, FrameworkElement, TextBlock>? Dress { get; set; }
 
+	private static volatile FriendsPage? s_shown;
+
+	/// <summary>1.26: this page is in the window; from any thread.</summary>
+	public static bool IsShown => s_shown is not null;
+
 	public FriendsPage()
 	{
 		InitializeComponent();
@@ -37,6 +42,8 @@ public sealed partial class FriendsPage : Page
 		// replaced before it was shown gets no Unloaded, so it never left, and the app's services kept its view model for good
 		Loaded += (_, _) => ViewModel.Load();
 		Unloaded += (_, _) => ViewModel.Leave();
+		Loaded += (_, _) => s_shown = this;
+		Unloaded += (_, _) => s_shown = ReferenceEquals(s_shown, this) ? null : s_shown; // a refresh has the next one up before this one goes
 		KeepFocusInTheLists();
 		KeepFocusWhenTheInboxTurnsOn();
 		KeepFocusWhenAPartyComesOrGoes();
@@ -440,6 +447,36 @@ public sealed partial class FriendsPage : Page
 			UpdateLayout();
 			(list.CanLeave && part is not null && Find(part, "ListMenu") is Control menu ? menu : AddFriendButton).Focus(state);
 		}
+	}
+
+	// Nixie 1.26 (Watch together lock)
+	private void OnLockFirst(object sender, RoutedEventArgs e) => AnswerLock(sender, ViewModel.LockFirstCommand);
+
+	private void OnLockSecond(object sender, RoutedEventArgs e) => AnswerLock(sender, ViewModel.LockSecondCommand);
+
+	/// <summary>The button, or its whole row, can go with the answer: the keyboard goes to the row's first button, else to the page's first control.</summary>
+	private void AnswerLock(object sender, CommunityToolkit.Mvvm.Input.IRelayCommand<LockRow?> answer)
+	{
+		if (sender is not Button { Tag: LockRow row } button)
+		{
+			return;
+		}
+
+		var state = button.FocusState;
+		var buttons = VisualTreeHelper.GetParent(button);
+		answer.Execute(row);
+		if (state == FocusState.Unfocused || !IsLoaded)
+		{
+			return;
+		}
+
+		UpdateLayout();
+		if (button is { IsLoaded: true, Visibility: Visibility.Visible })
+		{
+			return;
+		}
+
+		(buttons is not null && Find(buttons, "LockFirst") is Button { IsLoaded: true, Visibility: Visibility.Visible } first ? first : AddFriendButton).Focus(state);
 	}
 
 	/// <summary>The list's "...": leaving takes a second press, as it can't be undone (the friend is told).</summary>

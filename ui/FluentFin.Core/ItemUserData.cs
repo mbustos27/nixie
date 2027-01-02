@@ -9,8 +9,11 @@ namespace FluentFin.Core;
 /// <param name="mixed">A series or season whose episodes were put back one by one (an Undo): not all the same, so nothing
 /// marks them all; pages show it as the server has it.</param>
 /// <param name="toldAgain">1.23.12: a change told before, told again to a page Back shows (<see cref="ItemUserData.PublishAgain"/>).</param>
-public sealed class ItemUserDataChangedEventArgs(Guid itemId, UserItemDataDto userData, bool failed, bool partial = false, bool mixed = false, bool toldAgain = false) : EventArgs
+/// <param name="startOver">1.26: a show or season that started over, or was put back after it (<see cref="Services.StartOver"/>).</param>
+public sealed class ItemUserDataChangedEventArgs(Guid itemId, UserItemDataDto userData, bool failed, bool partial = false, bool mixed = false, bool toldAgain = false,
+	Services.StartOverStep startOver = Services.StartOverStep.None) : EventArgs
 {
+	public Services.StartOverStep StartOver { get; } = startOver;
 	public bool ToldAgain { get; } = toldAgain;
 
 	public bool Partial { get; } = partial;
@@ -92,6 +95,19 @@ public static class ItemUserData
 	/// <summary>1.12 (B6): what an action did, in the window's notice with no Undo (shown as a refusal is: <see cref="Refused"/>).</summary>
 	public static void Say(string text) => Refused?.Invoke(null, text);
 
+	/// <summary>Nixie 1.26: what an action is at while it takes its time, in the window's notice until <see cref="ItemUserDataWork.Done"/>.</summary>
+	public static event EventHandler<ItemUserDataWork>? Working;
+
+	internal static void SayWhile(string text, Task done) => Working?.Invoke(null, new(text, done));
+
+	/// <summary>
+	/// Nixie 1.26: a watched mark, a resume point reset, or the Undo of one, made by hand and taken by the server: on what, and the episodes it was for
+	/// (null: all of it, or itself).
+	/// </summary>
+	internal static event Action<BaseItemDto, IReadOnlyList<Guid>?>? MarkedByHand;
+
+	internal static void SayMarked(BaseItemDto dto, IReadOnlyList<Guid>? episodes = null) => MarkedByHand?.Invoke(dto, episodes);
+
 	/// <summary>1.7.5: "Couldn't mark Lost, S1 E4 as watched", "Couldn't add Heat to your favorites".</summary>
 	internal static string PlayedNotTaken(BaseItemDto dto, bool played) => $"Couldn't mark {ItemLabels.ActionTarget(dto)} as {(played ? "watched" : "unwatched")}";
 
@@ -106,6 +122,10 @@ public static class ItemUserData
 	/// </summary>
 	public static void Publish(Guid itemId, UserItemDataDto userData) =>
 		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(itemId, userData, failed: false));
+
+	/// <summary>Nixie 1.26: a show or season started over, or was put back; <paramref name="mixed"/>: its episodes aren't all alike.</summary>
+	internal static void PublishStartOver(Guid itemId, UserItemDataDto userData, Services.StartOverStep step, bool mixed) =>
+		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(itemId, userData, failed: false, mixed: mixed, startOver: step));
 
 	/// <summary>
 	/// Nixie 1.23.12 (the 1.23.11 Home review, H5): a change told while a kept page was away, told again to its cards when Back shows it.
@@ -150,7 +170,18 @@ public static class ItemUserData
 	public static Task<bool> SetPlayedAsync(IJellyfinClient client, BaseItemDto dto, bool played) =>
 		dto is { Type: BaseItemDto_Type.Series or BaseItemDto_Type.Season, Id: { } id }
 			? SetPlayedOfManyAsync(client, dto, id, played)
-			: SetAsync(dto, () => client.SetPlayed(dto, played), PlayedNotTaken(dto, played));
+			: SetPlayedOfOneAsync(client, dto, played);
+
+	private static async Task<bool> SetPlayedOfOneAsync(IJellyfinClient client, BaseItemDto dto, bool played)
+	{
+		var took = await SetAsync(dto, () => client.SetPlayed(dto, played), PlayedNotTaken(dto, played));
+		if (took)
+		{
+			SayMarked(dto);
+		}
+
+		return took;
+	}
 
 	private static async Task<bool> SetPlayedOfManyAsync(IJellyfinClient client, BaseItemDto dto, Guid id, bool played)
 	{
@@ -166,6 +197,11 @@ public static class ItemUserData
 		}
 
 		var took = await SetAsync(dto, () => client.SetPlayed(dto, played), PlayedNotTaken(dto, played));
+		if (took)
+		{
+			SayMarked(dto, before?.Select(x => x.Id).OfType<Guid>().ToList());
+		}
+
 		if (!took || before is null)
 		{
 			return took;
@@ -190,6 +226,7 @@ public static class ItemUserData
 
 	private static async Task<bool> UndoAsync(IJellyfinClient client, BaseItemDto dto, Guid id, IReadOnlyList<EpisodeState> states)
 	{
+		SayMarked(dto, [.. states.Select(x => x.Id)]);
 		var all = true;
 		foreach (var state in states)
 		{
@@ -273,6 +310,7 @@ public static class ItemUserData
 		// BH-150-m1: the item as the reset left it replaces its copy and every surface hears it (as the toggles do), so its
 		// cards and rows lose their progress bar and its menu stops offering Reset. It is also the baseline for "played since"
 		// (in case the server dates the reset as a play).
+		SayMarked(dto);
 		var after = await TryGetUserData(client, id);
 		Show(dto, id, after, 0);
 		if (ticks > 0)
@@ -395,6 +433,18 @@ public sealed record UndoOffer(string Message, Func<Task<bool>> Undo)
 	/// nothing more (1.12, B6: the watchlist's Undo says its own words, and one that didn't go back has said why already).
 	/// </summary>
 	public Func<bool, string?> AfterUndo { get; init; } = all => all ? "Undone." : "Some episodes could not be put back. Check your connection, then try again.";
+
+	/// <summary>Nixie 1.26: how long the notice shows; null: the usual time. Start over's question says how long.</summary>
+	public TimeSpan? ShowFor { get; init; }
+
+	/// <summary>
+	/// Nixie 1.26: an Undo that was promised for a time: what its notice says now, and the time left; null once it is over. Another notice doesn't take
+	/// it away for good (<see cref="PromisedUndos"/>).
+	/// </summary>
+	public Func<(string Message, TimeSpan Left)?>? Return { get; init; }
+
+	/// <summary>Nixie 1.26: shown even with these notices turned off, and without the button that does that: it was promised.</summary>
+	public bool Always => Return is not null;
 
 	// 1.12 (the 1.12 bug hunt, m4): whose Undo it is
 	/// <summary>

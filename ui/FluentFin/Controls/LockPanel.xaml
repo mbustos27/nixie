@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Nixie 1.26 (Watch together lock): what the player's page shows instead of a title that two friends watch only together: with whom, what is missing,
+    Invite and Not now. It covers the whole player and its words are WatchLockPanel's. Dark in every theme, as everything over the video is.
+-->
+<UserControl
+    x:Class="FluentFin.Controls.LockPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:themes="using:FluentFin.Themes"
+    xmlns:uic="using:FluentFin.UI.Core"
+    RequestedTheme="Dark"
+    Visibility="Collapsed">
+
+    <UserControl.Resources>
+        <Style x:Key="LockPanelBaseStyle" TargetType="Border">
+            <Setter Property="Background" Value="{ThemeResource GlassPanelStrongBrush}" />
+            <Setter Property="BorderBrush" Value="{ThemeResource GlassStrokeBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="{StaticResource GlassOverlayCornerRadius}" />
+        </Style>
+    </UserControl.Resources>
+
+    <Grid x:Name="Cover" Background="Black">
+        <ScrollViewer VerticalAlignment="Center" VerticalScrollBarVisibility="Auto">
+            <Border
+                MaxWidth="480"
+                Margin="16"
+                Padding="24"
+                HorizontalAlignment="Center"
+                themes:ThemeStyle.Key="PartyBarStyle"
+                AutomationProperties.LandmarkType="Custom"
+                AutomationProperties.LocalizedLandmarkType="Watch together"
+                AutomationProperties.Name="Watch together"
+                Style="{StaticResource LockPanelBaseStyle}"
+                TabFocusNavigation="Cycle"
+                XYFocusKeyboardNavigation="Enabled">
+                <StackPanel Spacing="8">
+                    <TextBlock
+                        x:Name="LockTitle"
+                        FontSize="13"
+                        Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="LockLine"
+                        uic:Live.Says="True"
+                        AutomationProperties.HeadingLevel="Level1"
+                        AutomationProperties.LiveSetting="Polite"
+                        FontSize="20"
+                        FontWeight="SemiBold"
+                        Foreground="{ThemeResource GlassTextPrimaryBrush}"
+                        TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="LockDetail"
+                        uic:Live.Says="True"
+                        AutomationProperties.LiveSetting="Polite"
+                        FontSize="14"
+                        Foreground="{ThemeResource GlassTextSecondaryBrush}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <StackPanel
+                        Margin="0,12,0,0"
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Button
+                            x:Name="LockPrimary"
+                            Click="OnPrimary"
+                            Style="{StaticResource AccentButtonStyle}" />
+                        <Button
+                            x:Name="LockNotNow"
+                            Click="OnNotNow"
+                            Content="Not now" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

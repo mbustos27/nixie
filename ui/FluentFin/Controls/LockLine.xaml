@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!--
+    Nixie 1.26 (Watch together lock): on a film's or a show's page, with whom it is watched only together, or what is asked, and what can be done about it.
+    Not there for a title nothing is asked about. Words and buttons are WatchLockText's.
+-->
+<UserControl
+    x:Class="FluentFin.Controls.LockLine"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:uic="using:FluentFin.UI.Core"
+    HorizontalAlignment="Left"
+    Visibility="Collapsed">
+
+    <StackPanel Spacing="8">
+        <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <FontIcon
+                Margin="0,2,0,0"
+                VerticalAlignment="Top"
+                AutomationProperties.AccessibilityView="Raw"
+                FontSize="16"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                Glyph="&#xE72E;" />
+            <TextBlock
+                x:Name="LockState"
+                Grid.Column="1"
+                MaxWidth="640"
+                uic:Live.Says="True"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                TextWrapping="Wrap" />
+        </Grid>
+        <StackPanel
+            x:Name="LockButtons"
+            Orientation="Horizontal"
+            Spacing="8">
+            <Button x:Name="LockFirst" Click="OnFirst" />
+            <Button x:Name="LockSecond" Click="OnSecond" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

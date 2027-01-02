@@ -588,6 +588,50 @@ public sealed class SeasonSwitchTests
 		Assert.Equal(2, ListsAsked(season));
 	}
 
+	// Nixie 1.26 (the owner): "Go to series" from an episode opens the show on its first season; its season has a button of its own
+	[Fact]
+	public async Task GoToSeries_FromAnEpisode_OpensTheFirstSeason_NotSpecials_NorTheOnePlayStartsIn()
+	{
+		var specials = new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Season, Name = "Specials", IndexNumber = 0, SeriesId = SeriesId };
+		_seasons.Insert(0, specials);
+		_episodes[specials.Id!.Value] = [new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Episode, Name = "Special", IndexNumber = 1, ParentIndexNumber = 0, SeasonId = specials.Id, SeriesId = SeriesId }];
+		foreach (var episode in _seasons.Where(s => s.IndexNumber < 3).SelectMany(s => _episodes[s.Id!.Value]))
+		{
+			episode.UserData = new UserItemDataDto { Played = true };
+		}
+
+		var third = _seasons.Single(s => s.IndexNumber == 3);
+		var from = _episodes[third.Id!.Value][1];
+		from.SeriesName = "A Tide of Seasons";
+		var trail = ItemTrail.From(from);
+		Assert.Equal(third.Id, trail.Season?.Target.Id); // "Go to Season 3" is as it was
+
+		var usual = await OpenSeries(); // from anywhere else: where Play starts
+		Assert.Equal(3, usual.SelectedSeason?.IndexNumber);
+
+		var vm = new SeriesViewModel(_client.Object);
+		await vm.OnNavigatedTo(trail.Series!.Target);
+		Assert.Equal(1, vm.SelectedSeason?.IndexNumber);
+		Assert.Equal(["Season 1 E1", "Season 1 E2", "Season 1 E3"], vm.Episodes.Select(e => e.Name));
+		Assert.Equal(third.Id, _episodes[third.Id!.Value].Single(e => e.Id == vm.PlayTarget.EpisodeId).SeasonId); // Play still goes on where it was
+
+		// Back to it, with another season chosen before: that one
+		var back = new SeriesViewModel(_client.Object);
+		back.ReturnTo(_seasons.Single(s => s.IndexNumber == 4).Id);
+		await back.OnNavigatedTo(trail.Series!.Target);
+		Assert.Equal(4, back.SelectedSeason?.IndexNumber);
+	}
+
+	[Fact]
+	public async Task GoToSeries_OfAShowWithSpecialsAlone_OpensThem()
+	{
+		_seasons.RemoveAll(s => s.IndexNumber != 1);
+		_seasons[0].IndexNumber = 0;
+		var vm = new SeriesViewModel(_client.Object);
+		await vm.OnNavigatedTo(ItemTrail.From(new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Episode, SeriesId = SeriesId, SeriesName = "A Tide of Seasons" }).Series!.Target);
+		Assert.Equal(_seasons[0].Id, vm.SelectedSeason?.Id);
+	}
+
 	private sealed class ManualTime : TimeProvider
 	{
 		public long Now { get; set; } = 1_000;

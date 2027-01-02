@@ -66,6 +66,7 @@ public sealed class WatchFlow : IDisposable
 	private Shown? _partyOf; // the friend's invite whose party this PC is in, until that party is over: its title is opened for that party only
 	private string? _visible; // the invite whose card is up
 	private string? _unseen; // who invited while nothing could be shown
+	private string _waiting = ""; // the invites that could be joined, with or without a place for a card
 	private Timer? _expiry;
 	private int _busy;
 	private bool _disposed;
@@ -135,6 +136,13 @@ public sealed class WatchFlow : IDisposable
 
 	public bool InboxOn => _inbox.Enabled;
 
+	/// <summary>1.26: Friends went on or off, or its friends changed.</summary>
+	public event Action? InboxChanged
+	{
+		add => _inbox.Changed += value;
+		remove => _inbox.Changed -= value;
+	}
+
 	/// <summary>Who can be invited: friends added on both sides, by name.</summary>
 	public IReadOnlyList<InboxRecipient> Friends() => InboxRecipient.All(_inbox);
 
@@ -163,6 +171,35 @@ public sealed class WatchFlow : IDisposable
 
 			return shown is null ? null
 				: new PendingWatch(shown.From.Name, $"{shown.From.Name} invites you to watch together.", shown is { Title: not null, Looked: true, Found: null } && shown.LookedAs == Who() ? TitleMissingText : "") { Invite = WatchNote.IdOf(shown.Invite) };
+		}
+	}
+
+	/// <summary>
+	/// 1.26 (Watch together lock): the invite that waits from somebody, also while no card has a place (the player's page shows its own Join for it), and also
+	/// behind another friend's. Joined with <see cref="JoinAsync"/>.
+	/// </summary>
+	public PendingWatch? InviteFrom(Func<InboxAddress, bool> who) =>
+		_inbox.WaitingInvites.LastOrDefault(a => HasCard(a) && who(a.From)) is { } arrival && WatchInvite.TryParse(arrival.WatchCode) is { } invite
+			? new PendingWatch(arrival.From.Name, $"{arrival.From.Name} invites you to watch together.", "") { Invite = WatchNote.IdOf(invite) }
+			: null;
+
+	/// <summary>1.26: see <see cref="Inbox.FriendRequests.HasNewerTwin"/>.</summary>
+	internal bool HasNewerTwin(string friendId) => _inbox.Book?.HasNewerTwin(friendId) == true;
+
+	/// <summary>1.26 (Watch together lock): the friend the party that is on is with, by their key; null while none is, and for a party made with a pasted code (its friend isn't known here).</summary>
+	public InboxAddress? With
+	{
+		get
+		{
+			if (!_session.IsConnected)
+			{
+				return null;
+			}
+
+			lock (_lock)
+			{
+				return _out is { } sent ? (_session.InviteCode == sent.Code ? sent.To : null) : _session.Role == WatchRole.Guest ? (_partyOf ?? _joined)?.From : null;
+			}
 		}
 	}
 
@@ -480,6 +517,7 @@ public sealed class WatchFlow : IDisposable
 		var arrival = _inbox.WaitingInvites.FirstOrDefault(HasCard); // a friend's on both sides, of a kind Nixie connects by itself, not run out; the oldest
 		var invite = arrival?.WatchCode is { } text ? WatchInvite.TryParse(text) : null;
 		var canShow = CanShow();
+		var waiting = string.Join('|', _inbox.WaitingInvites.Where(HasCard).Select(a => a.WatchCode));
 		Shown? fresh = null;
 		string? missed = null;
 		bool changed;
@@ -496,8 +534,8 @@ public sealed class WatchFlow : IDisposable
 			}
 
 			var visible = canShow ? _shown?.Code : null;
-			changed = visible != _visible;
-			_visible = visible;
+			changed = visible != _visible || waiting != _waiting;
+			(_visible, _waiting) = (visible, waiting);
 			if (_shown is not null)
 			{
 				_shown.Seen |= visible is not null;
@@ -540,16 +578,19 @@ public sealed class WatchFlow : IDisposable
 		// both invited each other: one invite goes on, and both PCs pick the same one (the keys' order). The other host's Nixie takes its own back, and
 		// keeps the card; nobody is joined to anything without a press. Only for an invite a Nixie 1.23 made by itself (the room's, or a one-click direct one):
 		// one made by hand, or by Nixie 1.22, has a host who follows no such rule, so its card shows and this PC's invite stays out, as before
-		if (waits is not null && (waits.Invite.IsRoom || waits.Invite.OneClick) && mine is { Joined: false } && mine.To.Id == waits.From.Id && _inbox.Me?.Me.Id is { } me && !_session.IsConnected && _session.InviteCode == mine.Code)
+		// (1.26: also when theirs waits behind another friend's)
+		if (mine is { Joined: false } && _inbox.WaitingInvites.FirstOrDefault(a => HasCard(a) && a.From.Id == mine.To.Id) is { WatchCode: { } theirs } crossed
+			&& WatchInvite.TryParse(theirs) is { } other && (other.IsRoom || other.OneClick) && _inbox.Me?.Me.Id is { } me && !_session.IsConnected && _session.InviteCode == mine.Code)
 		{
-			if (string.CompareOrdinal(me, waits.From.Id) < 0)
+			if (string.CompareOrdinal(me, crossed.From.Id) < 0)
 			{
-				_inbox.WatchDone(waits.Code); // this PC's invite is the one: theirs is off in a moment, and its card would only be in the way
+				Answered(theirs);
+				_inbox.WatchDone(theirs); // this PC's invite is the one: theirs is off in a moment, and its card would only be in the way
 				Look();
 				return;
 			}
 
-			_session.Leave(PartyText.Crossed(waits.From.Name));
+			_session.Leave(PartyText.Crossed(crossed.From.Name));
 		}
 
 		if (waits is not null)
@@ -923,7 +964,8 @@ public sealed class WatchFlow : IDisposable
 	/// library has is opened. An invite that ran out, was taken back, or whose sender was removed since is not joined.
 	/// </summary>
 	/// <param name="card">The card whose Join was pressed (<see cref="Pending"/>, as it was shown): only its own invite is joined. Null: the invite that is up now.</param>
-	public async Task<string?> JoinAsync(PendingWatch? card = null)
+	/// <param name="opens">False: nothing opens the invite's title (1.26: the player's page waits with it already).</param>
+	public async Task<string?> JoinAsync(PendingWatch? card = null, bool opens = true)
 	{
 		Shown? shown;
 		bool inIts;
@@ -941,6 +983,12 @@ public sealed class WatchFlow : IDisposable
 		// a card answers the invite it showed and no other: after Join the next friend's card is up at once, and a second press that was meant for the
 		// first must not leave that party for the next friend's
 		if (card is not null && (shown is null || WatchNote.IdOf(shown.Invite) != card.Invite))
+		{
+			// 1.26: one that waits behind another friend's (InviteFrom)
+			shown = _inbox.WaitingInvites.Where(HasCard).Select(a => WatchInvite.TryParse(a.WatchCode) is { } invite && WatchNote.IdOf(invite) == card.Invite ? new Shown(a.From, a.WatchCode!, invite) : null).FirstOrDefault(s => s is not null);
+		}
+
+		if (card is not null && shown is null)
 		{
 			Look();
 			return inIts && _session is { IsActive: true, Role: WatchRole.Guest } ? null : GoneText; // joined already, by the first press; or gone
@@ -978,6 +1026,7 @@ public sealed class WatchFlow : IDisposable
 				_partyOf = null; // an earlier party's title has nothing to open now
 			}
 
+			Answered(shown.Code);
 			_inbox.WatchDone(shown.Code);
 			Look(); // the card goes: it is answered
 			var viaRoom = shown.Invite is { IsPunch: true, OneClick: true } && _session.Punch is not { Enabled: true } && _session.Relay is { CanUse: true };
@@ -1021,7 +1070,11 @@ public sealed class WatchFlow : IDisposable
 				_partyOf = _session is { IsActive: true, Role: WatchRole.Guest } ? shown : null; // left already (a quick Leave): nothing opens
 			}
 
-			Opening = OpenTitleAsync(shown); // not waited for: the party is joined, and its screen closes now
+			if (opens)
+			{
+				Opening = OpenTitleAsync(shown); // not waited for: the party is joined, and its screen closes now
+			}
+
 			return null;
 		}
 		catch (Exception ex) when (ex is System.Security.Cryptography.CryptographicException or IOException or UnauthorizedAccessException)
@@ -1057,6 +1110,15 @@ public sealed class WatchFlow : IDisposable
 		}
 
 		Look();
+	}
+
+	/// <summary>1.26: an invite that had no place for a card was answered from a player's page, or crossed this PC's: nobody missed it.</summary>
+	private void Answered(string code)
+	{
+		lock (_lock)
+		{
+			_unseen = _shown?.Code == code ? null : _unseen;
+		}
 	}
 
 	/// <summary>A word about an invite, queued for a friend.</summary>

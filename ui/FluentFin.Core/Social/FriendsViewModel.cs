@@ -1104,6 +1104,12 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 			presence.FriendsChanged(); // friends' status is asked for now, not at the next turn of a pace that can be minutes; a server that asked for time still gets it
 		}
 
+		if (Locks is { } locks)
+		{
+			locks.Changed -= OnInboxChanged;
+			locks.Changed += OnInboxChanged;
+		}
+
 		if (party is not null)
 		{
 			party.Changed -= OnPartyChanged;
@@ -1195,6 +1201,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		RowsInPlace.Update(Suggestions, SuggestionRows(rows),
 			r => r.PackId, (old, now) => old.IsNew == now.IsNew && old.CanList == now.CanList && old.ToString() == now.ToString());
 		ReloadLists();
+		ReloadLocks(); // 1.26
 		LookUp();
 
 		OnPropertyChanged(nameof(HasFriends));
@@ -1340,6 +1347,7 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		{
 			presence?.Forget(friendId);
 			_asked.Forget(friendId);
+			Locks?.Forget(friendId); // 1.26: with a friend who is gone nothing is locked
 		});
 		Notice = name is null ? "Friend removed, with what they sent." : $"Removed {name}, with what they sent.";
 		Reload();
@@ -1389,6 +1397,11 @@ public sealed partial class FriendsViewModel(SocialStore store, INavigationServi
 		if (presence is not null)
 		{
 			presence.Changed -= OnInboxChanged;
+		}
+
+		if (Locks is { } locks)
+		{
+			locks.Changed -= OnInboxChanged;
 		}
 
 		if (party is not null)

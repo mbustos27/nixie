@@ -35,6 +35,7 @@ public sealed partial class WatchFlowTests : IDisposable
 
 	public void Dispose()
 	{
+		_locks.ForEach(l => l.Dispose());
 		foreach (var pc in _pcs)
 		{
 			pc.Flow?.Dispose();

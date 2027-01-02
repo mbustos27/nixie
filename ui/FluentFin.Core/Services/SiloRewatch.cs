@@ -130,6 +130,13 @@ internal static class SiloRewatch
 		return last.At - before.At <= RunMs && NotMarked(before, earlier) ? last : null;
 	}
 
+	/// <summary>
+	/// 1.26: whether <paramref name="next"/> comes before <paramref name="last"/> in the show. After a season was unmarked Silo's page names the first
+	/// unwatched episode, though a later one was watched since; Silo's Home goes on after that one.
+	/// </summary>
+	internal static bool IsBehind(SiloEpisodeId? next, SiloEpisodeId last) =>
+		next is { SeasonNumber: > 0 } && (next.SeasonNumber, next.Number).CompareTo((last.SeasonNumber, last.Number)) < 0;
+
 	/// <summary>Whether <paramref name="next"/> is the episode numbered right after <paramref name="last"/>.</summary>
 	internal static bool Follows(SiloEpisodeId? next, SiloEpisodeId last) => next is not null && next.Season == last.Season && next.Number == last.Number + 1;
 

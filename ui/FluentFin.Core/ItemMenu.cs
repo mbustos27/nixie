@@ -11,6 +11,13 @@ public enum ItemMenuCommand
 	ResetWatchProgress,
 	/// <summary>Seaglass 1.1.4: a card of Home's Continue Watching row: out of the row, its resume point cleared, with an Undo.</summary>
 	RemoveFromContinueWatching,
+
+	/// <summary>Nixie 1.26: a show's page menu and a season's: all of it unwatched, for a rewatch, asked first (<see cref="Services.StartOver"/>).</summary>
+	StartOver,
+
+	/// <summary>Nixie 1.26: its Undo, while it is there: its own command, so the entry does what it said.</summary>
+	UndoStartOver,
+
 	MediaInfo,
 	EditMetadata,
 	EditImages,
@@ -65,6 +72,9 @@ public enum ItemMenuCommand
 
 	/// <summary>Nixie 1.24 (friends): the title onto the list kept with a friend (<see cref="Social.OurListActions"/>); with several friends the entry asks whose.</summary>
 	AddToOurList,
+
+	/// <summary>Nixie 1.26: a film or show watched only together with a friend: asks, or says where it stands and opens to what can be done (<see cref="Social.Locks.WatchLockActions"/>).</summary>
+	WatchLock,
 
 	/// <summary>Nixie 1.21: a show or a season played in a random order (<see cref="WhatsNew.ShuffleSource"/>).</summary>
 	Shuffle,
@@ -124,10 +134,12 @@ public static class ItemMenu
 	/// </param>
 	/// <param name="shuffle">Nixie 1.21: "Shuffle" on a show or a season, on its page too (no other button there has it).</param>
 	/// <param name="ourLists">Nixie 1.24 (friends): the friends a list can be kept with (<see cref="Social.OurListActions.Friends"/>); null or empty: not offered.</param>
+	/// <param name="watchLock">Nixie 1.26: the Watch together lock's line (<see cref="Social.Locks.WatchLockActions.MenuFor"/>); null: none.</param>
 	/// <param name="inHistory">Nixie 1.13 (silo2, #14): the card is on the watch history page: "Remove from watch history".</param>
-	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true,
+	/// <param name="startOver">Nixie 1.26: Start over's entry, or its Undo's (<see cref="Services.StartOver.EntryFor"/>); null: none. Never on a card.</param>
+	public static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> For(BaseItemDto dto, UserDto? user, bool includePlay, bool canEditSegments, bool inContinueWatching = false, bool includeToggles = true, ItemMenuEntry? startOver = null,
 		bool? notInterested = null, bool hideShow = false, bool? onWatchlist = null, bool hiddenShow = false, bool pressPlays = false, bool inHistory = false, bool friends = false, bool shuffle = false,
-		IReadOnlyList<ItemMenuChoice>? ourLists = null)
+		IReadOnlyList<ItemMenuChoice>? ourLists = null, ItemMenuEntry? watchLock = null)
 	{
 		if (dto.Type is not { } type)
 		{
@@ -188,6 +200,11 @@ public static class ItemMenu
 			}
 		}
 
+		if (watchLock is not null)
+		{
+			yours.Add(watchLock); // 1.26
+		}
+
 		// 1.19 (social, Watch together, Beta): a film or an episode can be watched in step with a friend
 		if (friends && type is (BaseItemDto_Type.Movie or BaseItemDto_Type.Episode) && dto.Id is not null)
 		{
@@ -201,6 +218,11 @@ public static class ItemMenu
 		else if (video && dto.UserData?.PlaybackPositionTicks is > 0 && dto.Id is not null)
 		{
 			yours.Add(new(ItemMenuCommand.ResetWatchProgress, "Reset watch progress", ResetDetail));
+		}
+
+		if (startOver is not null && !includePlay && type is BaseItemDto_Type.Series or BaseItemDto_Type.Season)
+		{
+			yours.Add(startOver); // 1.26
 		}
 
 		// 1.12 (silo, B8): Silo's hide, after Remove (which clears one resume point; this drops the whole show)
@@ -278,6 +300,12 @@ public static class ItemMenu
 		if (entry.Command == ItemMenuCommand.RemoveFromHistory && !await confirm(Services.SiloHistory.RemovePrompt(dto)))
 		{
 			return false;
+		}
+
+		// 1.26: its question says whether there is an Undo, which it finds out first
+		if (entry.Command == ItemMenuCommand.StartOver)
+		{
+			return Services.StartOver.App is { } startOver && await startOver.PressAsync(dto, confirm);
 		}
 
 		await run(entry.Command, dto);

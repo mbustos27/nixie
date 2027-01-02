@@ -94,6 +94,44 @@ public sealed class JellyfinClientMpvRequestTests : IAsyncLifetime
 		Assert.Equal(["PlaybackPositionTicks"], body.RootElement.EnumerateObject().Where(p => p.Value.ValueKind != System.Text.Json.JsonValueKind.Null).Select(p => p.Name));
 	}
 
+	// Nixie 1.26: Start over's requests (StartOver has the steps)
+	[Fact]
+	public async Task StartOver_ReadsEveryPage_UnmarksOnce_AndPutsAnEpisodeBackWithItsDateAndCount()
+	{
+		var (show, one, two) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+		_server.Respond("/Items", 200, $$$"""{"Items":[{"Id":"{{{two}}}","ParentIndexNumber":1,"IndexNumber":2,"UserData":{"Played":false,"PlaybackPositionTicks":900}},{"Id":"{{{one}}}","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Played":true,"PlayCount":3,"LastPlayedDate":"2026-05-01T20:00:00Z"}}],"TotalRecordCount":2}""");
+		_server.Respond($"/UserPlayedItems/{show}", 200, "{}");
+		_server.Respond($"/UserItems/{one}/UserData", 200, "{}");
+		_server.Respond($"/UserItems/{two}/UserData", 200, "{}");
+		await LogIn();
+		var on = _client.OpenStartOver()!;
+		var before = _server.ApiRequests.Count;
+
+		var episodes = await on.EpisodesAsync(show);
+		await on.UnmarkAsync(show);
+		await on.ClearPositionAsync(two);
+		await on.RestoreAsync([episodes[0]], episodes.ToDictionary(x => x.Id));
+
+		Assert.Equal([one, two], episodes.Select(x => x.Id));
+		Assert.Equal((true, 3, 900L), (episodes[0].Played, episodes[0].PlayCount, episodes[1].PositionTicks));
+		var sent = _server.ApiRequests.Skip(before).ToList();
+		Assert.Equal(["GET", "DELETE", "POST", "POST"], sent.Select(x => x.Method));
+		Assert.Equal(show, Guid.Parse(sent[0].Query["parentId"]!));
+		Assert.Equal($"/UserPlayedItems/{show}", sent[1].Path, ignoreCase: true);
+		using var back = System.Text.Json.JsonDocument.Parse(sent[3].Body);
+		Assert.Equal((true, 3), (back.RootElement.GetProperty("Played").GetBoolean(), back.RootElement.GetProperty("PlayCount").GetInt32()));
+		Assert.Equal(new DateTimeOffset(2026, 5, 1, 20, 0, 0, TimeSpan.Zero), back.RootElement.GetProperty("LastPlayedDate").GetDateTimeOffset());
+
+		// a list that ends before its end is no list, and another sign-in gets nothing
+		_server.Respond("/Items", 200, $$$"""{"Items":[{"Id":"{{{one}}}"}],"TotalRecordCount":2}""");
+		await Assert.ThrowsAsync<IOException>(() => on.EpisodesAsync(show));
+		_client.UserId = Guid.NewGuid();
+		before = _server.ApiRequests.Count;
+		await Assert.ThrowsAsync<OtherSignInException>(() => on.UnmarkAsync(show));
+		await Assert.ThrowsAsync<OtherSignInException>(() => on.RestoreAsync(episodes, episodes.ToDictionary(x => x.Id)));
+		Assert.Equal(before, _server.ApiRequests.Count);
+	}
+
 	[Fact]
 	public async Task ResetProgress_IsTheSameUserDataRequest_NotTheMetadataEditor()
 	{

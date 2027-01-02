@@ -1,5 +1,6 @@
 ﻿using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using System.Reactive.Concurrency;
 using FluentFin.Contracts.ViewModels;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Services;
@@ -24,6 +25,9 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 	// the season of the episode Play starts (ItemPlay), which the list opens on
 	private Guid? _startSeasonId;
 
+	// Nixie 1.26: opened by an episode's "Go to series" (ItemTrail): on the first season, whatever Play starts
+	private bool _fromItsStart;
+
 	/// <summary>fluentfin-mpv: this series could not be loaded: said on the page, with Retry (docs/research/ux-review.md §3.11).</summary>
 	public LoadState State { get; } = new("this series");
 
@@ -31,9 +35,27 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 	// shown page's asking ahead)
 	private bool _left;
 
+	// Nixie 1.26: what Play goes on with came after the episodes: they say it now, nothing is asked
+	private void OnPlayLate(Guid series) => ReactiveUI.RxSchedulers.MainThreadScheduler.Schedule(() => _ = FollowPlay(series));
+
+	private async Task FollowPlay(Guid series)
+	{
+		if (!_left && Dto?.Id == series && Dto?.Id is { } id)
+		{
+			await UpdatePlayTarget(id, reset: false);
+		}
+	}
+
+	private void ListenToPlayLate()
+	{
+		HomeReads.PlayLate -= OnPlayLate;
+		HomeReads.PlayLate += OnPlayLate;
+	}
+
 	public Task OnNavigatedFrom()
 	{
 		_left = true;
+		HomeReads.PlayLate -= OnPlayLate;
 		ItemUserData.Changed -= OnUserDataChanged;
 		return Task.CompletedTask;
 	}
@@ -98,6 +120,12 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		_left = false;
 		ItemUserData.Changed -= OnUserDataChanged;
 		ItemUserData.Changed += OnUserDataChanged;
+		ListenToPlayLate();
+		if (!stale && Dto?.Id is { } series && _seriesEpisodes.Kept(series) is { } kept)
+		{
+			PlayTarget = ItemPlay.For(Dto, kept); // 1.26: they may say another one since (OnPlayLate)
+		}
+
 		if (stale && Dto?.Id is { } id)
 		{
 			var shown = Dto;
@@ -189,7 +217,7 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 			// the series or the season shown: all of its episodes changed
 			if ((series || e.ItemId == SelectedSeason?.Id) && SelectedSeason is { } shown)
 			{
-				await ShowSeason(shown, fresh: true); // as the server has it now (not the season's kept list)
+				await ShowSeason(series ? SeasonAfter(e, shown) : shown, fresh: true); // as the server has it now (not the season's kept list)
 			}
 
 			await play;
@@ -198,6 +226,28 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 		{
 			// a refresh that fails leaves the page as it was
 		}
+	}
+
+	// Nixie 1.26: the season the whole show was on when it started over, for its Undo
+	private Guid? _seasonBefore;
+
+	// the whole show started over: on its first season; put back: on the one it was on, unless another was chosen meanwhile
+	private BaseItemDto SeasonAfter(ItemUserDataChangedEventArgs e, BaseItemDto shown)
+	{
+		var seasons = Seasons?.Select(x => x.Dto).ToList() ?? [];
+		if (e is { StartOver: StartOverStep.Done, Mixed: false } && EarliestSeason(seasons) is { } first)
+		{
+			_seasonBefore = shown.Id;
+			return first;
+		}
+
+		if (e.StartOver == StartOverStep.Undone && _seasonBefore is { } before)
+		{
+			_seasonBefore = null;
+			return (shown.Id == EarliestSeason(seasons)?.Id ? seasons.FirstOrDefault(x => x.Id == before) : null) ?? shown;
+		}
+
+		return shown;
 	}
 
 	public async Task OnNavigatedTo(object parameter)
@@ -219,7 +269,9 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 		ItemUserData.Changed -= OnUserDataChanged;
 		ItemUserData.Changed += OnUserDataChanged;
+		ListenToPlayLate();
 		_left = false;
+		_fromItsStart = ItemTrail.OpensFromItsStart(dto);
 		if (Dto?.Id != id)
 		{
 			_counted = null; // 1.13 (qol #27): another series' episodes count nothing here
@@ -409,16 +461,26 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 	/// <summary>
 	/// The season the list opens on: the one Play starts in (the series' first episode not watched, as Play's label says),
-	/// else, when the episodes could not be read, the server's Next Up's, else the first.
+	/// else, when the episodes could not be read, the server's Next Up's, else the first. Nixie 1.26: the first at once when an
+	/// episode's "Go to series" opened the page (<see cref="ItemTrail.OpensFromItsStart"/>).
 	/// </summary>
 	internal BaseItemDto? FirstSeason()
 	{
 		var seasons = Seasons?.Select(x => x.Dto).ToList() ?? [];
+		if (_fromItsStart)
+		{
+			return EarliestSeason(seasons);
+		}
+
 		return seasons.FirstOrDefault(s => s.Id is not null && s.Id == _startSeasonId)
 			?? seasons.FirstOrDefault(s => s.Id is not null && s.Id == NextUp?.Dto.SeasonId)
 			?? seasons.FirstOrDefault(s => s.IndexNumber == NextUp?.Dto.ParentIndexNumber && NextUp?.Dto.ParentIndexNumber is not null)
-			?? seasons.OrderBy(s => s.IndexNumber is 0 ? int.MaxValue : s.IndexNumber ?? int.MaxValue).FirstOrDefault();
+			?? EarliestSeason(seasons);
 	}
+
+	// the lowest season number; Specials (0) and a season without a number come after them
+	private static BaseItemDto? EarliestSeason(List<BaseItemDto> seasons) =>
+		seasons.OrderBy(s => s.IndexNumber is 0 ? int.MaxValue : s.IndexNumber ?? int.MaxValue).FirstOrDefault();
 
 	// Nixie 1.4.1: concurrent, so the pills stay enabled while a season loads: a quick second click was dropped (the buttons
 	// bound to the command were disabled until the first answer came), and the latest click wins (ShowSeason's ticket)

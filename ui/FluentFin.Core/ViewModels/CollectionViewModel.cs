@@ -534,7 +534,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 		if (IsPlaylist)
 		{
 			var queue = CollectionBrowse.Ordered(_serverOrder, CollectionOrder.Collection, IsPlaylist, OwnDisplayOrder).Where(CollectionBrowse.IsPlayable).ToList();
-			return commands.PlayInOrder(queue, queue.IndexOf(item), fromBeginning: Next.Again);
+			return commands.PlayInOrder(queue, queue.IndexOf(item), fromBeginning: Next.Again, anyStart: true);
 		}
 
 		return commands.Play(item, null, streamsPicked: false);
@@ -562,7 +562,7 @@ public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalC
 				rest.RemoveAt(at);
 			}
 
-			return commands.PlayInOrder(queue, 0);
+			return commands.PlayInOrder(queue, 0, anyStart: true);
 		}
 
 		return commands.Play(item, null, streamsPicked: false);

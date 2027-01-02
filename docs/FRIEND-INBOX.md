@@ -177,6 +177,67 @@ the person who signed the copy it is in. At most 100 titles. A list from a frien
 - **A friend on 1.23** takes the value as an invitation no screen shows: here the list waits, and everything else works. With friend status off
   there, the write is turned away and tried again at the pace below.
 
+### Watched only together (1.26, `Locks/`, pack kind 5)
+A word about one lock, sealed and signed like any pack, for one friend. The relay needs nothing new: it sees one more pack. Nixie before 1.26 drops kind 5 unread. WATCH-TOGETHER.md says what a lock is.
+
+Each side has one **word** for each lock and a **counter** for it. A pack carries the sender's word as it is now, never a change, so only the newest counts. A lost, doubled, late or overtaken pack does no harm.
+
+| Key | | |
+|---|---|---|
+| `i` | text | the lock's id, 32 hex digits, made by who asked |
+| `t` | object | the title as in a suggestion: `k` ("movie" or "show"), `n`, `y`, and at least one of `tmdb`, `imdb`, `tvdb` |
+| `w` | text | the word, below |
+| `q` | number | the sender's counter: one more for each new word; 0 with "got" only |
+| `a` | number | the newest `q` of the other side's the sender has seen |
+| `at` | number | when it was said, Unix milliseconds |
+| `v` | number | 1. Anything else is dropped |
+| `r` | 1 or absent | the sender hasn't seen that this word arrived: answer with your own word as it is |
+| `e` | number or absent | the newest "end" of the other side's the sender said no to, by its `q` |
+| `d` | list or absent | friend ids of the sender's other devices, 8 at most: a party with one of them is a party with the sender. A PC sends none yet |
+
+| `w` | Says |
+|---|---|
+| `got` | nothing yet; the question came |
+| `ask` | asks |
+| `yes` | yes to an "ask" |
+| `no` | no to an "ask" (last word) |
+| `back` | the "ask" is taken back (last word) |
+| `end` | asks to end it, or says yes to the other's "end" |
+| `keep` | no to the other's "end" (with `e`), or the own "end" taken back |
+| `over` | ended by one: no answer for 3 days, no friends any more, or a lock this device knows nothing of (last word) |
+
+**In** is ask, yes, keep and end. **Where it stands**, worked out from the two newest words in this order:
+1. Either is "over": ended.
+2. Either is "no" or "back": nothing is agreed.
+3. Only mine is in: asked. Only theirs is in: a question here.
+4. Both are in: **locked**. An "end" counts while its `q` is above the other side's `e`. Both "end" count: ended. One counts: still locked, and asked to end.
+
+**Taking a word in:** drop it unless `q` is above the newest seen from that friend for that lock (or the same with a later `at`: an older copy of their file counted to it again), or when their last word was "no", "back" or "over". `e` is taken only as far as your own counter goes. Save before you let the relay forget the pack. Answer when `r` is 1.
+
+**A device that lost its file, or got an older copy of it back,** shows in the counters. Nobody is left locked alone:
+- `a` is above your own `q`: they have seen more than you know of. Say your word again with `q` = `a` + 1. If you have said nothing (your word is "got"), say "over" with `a` + 1.
+- A new `q` with an `a` below what you knew they had seen: theirs is the older copy. Send your word again.
+- A new word after their own last word, and it is no last word: say "over", unless you have.
+- A question from a friend about what is already locked with them: send the old lock's word again. If they have lost it, they end it, and the question shows.
+
+**Sending:** the newest word, once. With no `a` that reaches your `q`, again after 3 days.
+
+**Both ask at the same moment** (two ids, one friend, the same title): the smaller id stays. Who made the larger one says "back" to it and "yes" to the smaller.
+
+**An unknown id:** "ask" with `a` 0 makes a question. "ask" with a higher `a`, "yes", "keep", "end" and "got" are answered with "over" and `q` = `a` + 1. Anything else is dropped.
+
+**A friend's word is a stranger's:** 4,096 bytes at most, counters up to 1,000,000, 20 open questions and 200 locks for one friend. The sender is who sealed the pack, never a field.
+
+Sam asks, Alex says yes, Sam asks to end it, Alex says no:
+```json
+{"i":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","t":{"k":"show","n":"Example Show","y":2020,"tmdb":"1001","tvdb":"2002"},"w":"ask","q":1,"a":0,"at":1700000000000,"v":1,"r":1}
+{"i":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","t":{"k":"show","n":"Example Show","y":2020,"tmdb":"1001","tvdb":"2002"},"w":"yes","q":1,"a":1,"at":1700000060000,"v":1,"r":1}
+{"i":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","t":{"k":"show","n":"Example Show","y":2020,"tmdb":"1001","tvdb":"2002"},"w":"end","q":2,"a":1,"at":1700600000000,"v":1,"r":1}
+{"i":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","t":{"k":"show","n":"Example Show","y":2020,"tmdb":"1001","tvdb":"2002"},"w":"keep","q":2,"a":2,"at":1700600060000,"v":1,"r":1,"e":2}
+```
+
+**Nixie TV** has its own key, so a friend's lock doesn't reach it by itself yet. Two things are missing: the PC passing its locks to the person's own devices (`SyncContact.IsMine`), and `d` filled in so that a party on the TV counts for the friend. The reader's side of `d` is built and tested.
+
 ## Watch together fallback (Durable Object, `src/friends/room.js`)
 - **When (1.23):** for a one-click invite only. At once when either person has Direct link off (the invite then names the room and no address), or after
   a one-click direct invite ended in "couldn't connect". Never for an invite made by hand under "Connect another way". Only while the friend inbox is

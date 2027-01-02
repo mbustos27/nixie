@@ -186,6 +186,14 @@ public sealed class FriendRequests
 			: "Only add them if this link came from them.", person);
 	}
 
+	/// <summary>1.26: a friend has a namesake here who came later: most often the same person with a new key.</summary>
+	public bool HasNewerTwin(string id)
+	{
+		var friends = _saved.Contacts.Where(c => c.Link is InboxLink.Waiting or InboxLink.Mutual).ToList();
+		return friends.FirstOrDefault(c => c.Address.Id == id) is { } friend
+			&& friends.Any(c => c.LastHello > friend.LastHello && string.Equals(c.Name, friend.Name, StringComparison.CurrentCultureIgnoreCase));
+	}
+
 	private bool HasTwin(string name, byte[]? key)
 	{
 		return _saved.Contacts.Any(c => c.Link is InboxLink.Waiting or InboxLink.Mutual && (key is null || !Same(c.PublicKey, key))

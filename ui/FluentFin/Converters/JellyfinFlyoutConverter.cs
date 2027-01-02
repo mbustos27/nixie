@@ -121,6 +121,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	// Seaglass 1.1.4: a card of Home's Continue Watching row (its item record is registered by the row) offers to take it out
 	internal static IReadOnlyList<IReadOnlyList<ItemMenuEntry>> Groups(BaseItemDto dto, bool includePlay, bool includeToggles = true) =>
 		ItemMenu.For(dto, SessionInfo.CurrentUser, includePlay, CanEditSegments(), inContinueWatching: includePlay && ContinueWatchingRows.RowOf(dto) is not null,
+			startOver: includePlay ? null : Core.Services.StartOver.App?.EntryFor(dto), // 1.26: a show's page and a season's menu
 			includeToggles: includeToggles, notInterested: Core.SmartCollections.SiloNotInterested.App?.StateOf(dto.Id, dto.Type), // 1.10 (silo, B2): on Silo only
 			hideShow: includePlay && HomeHides.CanHide(dto), // 1.12 (silo, B8): an episode's card on Home's two rows, on Silo only
 			onWatchlist: Core.Services.Watchlists.MenuState(dto), // 1.12 (B6): on a native Silo sign-in only
@@ -129,6 +130,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			inHistory: includePlay && Core.ViewModels.WatchHistoryGrid.Of(dto) is not null, // 1.13 (silo2, #14)
 			shuffle: true, // 1.21
 			ourLists: Core.Social.OurListActions.Friends(Core.Social.Sync.FriendPresence.App, Core.Social.Inbox.FriendInbox.App), // 1.24 (friends)
+			watchLock: Core.Social.Locks.WatchLockActions.MenuFor(dto, Core.Social.Locks.WatchLocks.App, Core.Social.Inbox.FriendInbox.App), // 1.26
 			friends: true); // 1.19 (social); 1.13 (silo2, #14): inHistory is a card of the watch history page
 
 	// an administrator signed in before the server's plugins were read has no list yet
@@ -143,7 +145,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			foreach (var choice in choices)
 			{
 				var one = new MenuFlyoutItem { Text = choice.Name };
-				Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(one, $"{entry.Text}, with {choice.Name}");
+				Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(one, entry.Command is ItemMenuCommand.WatchLock ? $"{entry.Text}: {choice.Name}" : $"{entry.Text}, with {choice.Name}");
 				OnPress(one, entry, dto, choice);
 				more.Items.Add(one);
 			}
@@ -171,7 +173,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	/// <param name="choice">1.24 (friends): the one of the entry's choices this item is.</param>
 	private static void OnPress(MenuFlyoutItem item, ItemMenuEntry entry, BaseItemDto dto, ItemMenuChoice? choice = null)
 	{
-		Task Run(ItemMenuCommand command, BaseItemDto title) => choice is null ? JellyfinFlyoutConverter.Run(command, title) : AddToOurList(title, choice.Id);
+		Task Run(ItemMenuCommand command, BaseItemDto title) => choice is null ? JellyfinFlyoutConverter.Run(command, title) : command == ItemMenuCommand.WatchLock ? WatchLock(title, choice.Id) : AddToOurList(title, choice.Id);
 		item.Click += async (sender, _) =>
 		{
 			var root = (sender as UIElement)?.XamlRoot;
@@ -192,6 +194,8 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	{
 		ItemMenuCommand.Play => new SymbolIcon { Symbol = Symbol.Play },
 		ItemMenuCommand.ToggleWatched => new FontIcon { Glyph = "" },
+		ItemMenuCommand.StartOver => new FontIcon { Glyph = "\uE892" }, // 1.26: Segoe's "Previous", back to the start ("Refresh" is Refresh metadata's)
+		ItemMenuCommand.UndoStartOver => new FontIcon { Glyph = "\uE7A7" }, // Segoe's "Undo"
 		ItemMenuCommand.RemoveFromContinueWatching => new FontIcon { Glyph = "" },
 		ItemMenuCommand.EditMetadata => new SymbolIcon { Symbol = Symbol.Edit },
 		ItemMenuCommand.EditImages => new FontIcon { Glyph = "" },
@@ -210,6 +214,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		ItemMenuCommand.SuggestToFriend => new FontIcon { Glyph = "\uE72D" }, // 1.19 (social): Segoe's "Share"
 		ItemMenuCommand.WatchTogether => new FontIcon { Glyph = "\uE716" }, // 1.19 (social): Segoe's "Group"
 		ItemMenuCommand.AddToOurList => new FontIcon { Glyph = "\uE8FD" }, // 1.24 (friends): Segoe's "BulletedList"
+		ItemMenuCommand.WatchLock => new FontIcon { Glyph = "\uE72E" }, // 1.26: Segoe's "Lock"
 		ItemMenuCommand.Shuffle => new FontIcon { Glyph = "\uE8B1" }, // 1.21: Segoe's "Shuffle"
 		_ => new FontIcon { Glyph = "" },
 	};
@@ -218,6 +223,9 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 	private static readonly AsyncRelayCommand<BaseItemDto> s_removeFromContinueWatching =
 		new(dto => dto is null ? Task.CompletedTask : ContinueWatchingRows.RowOf(dto)?.Remove(dto) ?? Task.CompletedTask,
 			AsyncRelayCommandOptions.AllowConcurrentExecutions); // two cards taken out in a row: the second does not wait for the first's answer
+
+	// 1.26: a start over's Undo from the menu, where the keyboard and the gamepad have it beside the notice's
+	private static readonly AsyncRelayCommand<BaseItemDto> s_undoStartOver = new(dto => dto is null || Core.Services.StartOver.App is not { } it ? Task.CompletedTask : it.UndoPressAsync(dto));
 
 	// 1.10 (silo, B2): Silo's Not interested and its clear (its Undo is in the window's notice); the review's Minor 7: each its own command, so
 	// the entry does what it said when the menu opened
@@ -244,6 +252,12 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 		Core.Social.OurListActions.RunAsync(dto, friendId, Core.Social.Sync.FriendPresence.App, Core.Social.Inbox.FriendInbox.App, id => App.GetService<Core.Contracts.Services.IJellyfinClient>().GetItem(id));
 
 	private static readonly AsyncRelayCommand<BaseItemDto> s_addToOurList = new(dto => AddToOurList(dto, null));
+
+	// 1.26: a title watched only together with a friend
+	private static async Task WatchLock(BaseItemDto? dto, string? choice) =>
+		ItemUserData.Say(await Core.Social.Locks.WatchLockActions.RunAsync(dto, choice, Core.Social.Locks.WatchLocks.App, Core.Social.Inbox.FriendInbox.App, id => App.GetService<Core.Contracts.Services.IJellyfinClient>().GetItem(id)));
+
+	private static readonly AsyncRelayCommand<BaseItemDto> s_watchLock = new(dto => WatchLock(dto, null));
 
 	// 1.19 (social, Watch together, Beta): the invite screen (the party takes the title the player has)
 	private static readonly AsyncRelayCommand<BaseItemDto> s_watchTogether =
@@ -280,6 +294,8 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.ToggleFavorite => (App.Commands.ToggleFavoriteCommand, dto),
 			ItemMenuCommand.ResetWatchProgress => (App.Commands.ResetWatchProgressOfCommand, dto), // 1.5: with an Undo (L38)
 			ItemMenuCommand.RemoveFromContinueWatching => (s_removeFromContinueWatching, dto),
+			ItemMenuCommand.StartOver => (null, null), // 1.26: asked and run by ItemMenu.RunAsync
+			ItemMenuCommand.UndoStartOver => (s_undoStartOver, dto),
 			ItemMenuCommand.MediaInfo => (App.Dialogs.MediaInfoDialogCommand, dto),
 			ItemMenuCommand.EditMetadata => (App.Dialogs.EditMetadataDialogCommand, dto),
 			ItemMenuCommand.EditImages => (App.Dialogs.EditImagesDialogCommand, dto),
@@ -299,6 +315,7 @@ public partial class JellyfinFlyoutConverter : IValueConverter
 			ItemMenuCommand.SuggestToFriend => (s_suggestToFriend, dto), // 1.19 (social)
 			ItemMenuCommand.WatchTogether => (s_watchTogether, dto), // 1.19 (social)
 			ItemMenuCommand.AddToOurList => (s_addToOurList, dto), // 1.24 (friends)
+			ItemMenuCommand.WatchLock => (s_watchLock, dto), // 1.26
 			ItemMenuCommand.Shuffle => (App.Commands.ShuffleCommand, dto), // 1.21
 			_ => (null, null),
 		};
