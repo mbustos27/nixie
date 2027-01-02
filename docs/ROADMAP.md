@@ -1,5 +1,10 @@
 # Nixie roadmap
 
+Updated 2027-01-02, 9:49 AM PT: **Nixie for TV 1.5.6 is released** (9:47 AM PT, tag v1.5.6). PC 1.26.1 is in its review fixes.
+
+- **Released: TV 1.5.6.** Start over for a show or a season, Go to show opens the first season, Up next and Play follow a rewatch, normal audio instead of commentary, short plays keep their place on Silo. Not checked on a TV with a real server.
+- **PC 1.26.1 also gets:** no moving on during credits with a scene after them, Play that follows a rewatch on Jellyfin, and short plays that keep their place on Jellyfin.
+
 Updated 2027-01-02, 9:16 AM PT: **1.26.0 is released** (9:14 AM PT, tag v1.26.0, built on GitHub from 7d4a9e98). 1.26.1, a small fix release, comes next. TV 1.5.6 waits for the owner's signature.
 
 - **Released: the Watch together lock (1.26.0).** Two friends agree that a film or show plays only in a watch party together. Both need 1.26. Not checked: two real homes.
