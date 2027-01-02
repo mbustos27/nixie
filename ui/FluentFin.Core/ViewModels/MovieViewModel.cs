@@ -7,7 +7,7 @@ using Jellyfin.Sdk.Generated.Models;
 
 namespace FluentFin.Core.ViewModels;
 
-public partial class MovieViewModel(IJellyfinClient jellyfinClient, GlobalCommands commands) : ObservableObject, INavigationAware, IKeptOnBack
+public partial class MovieViewModel(IJellyfinClient jellyfinClient, GlobalCommands commands) : PageObject, INavigationAware, IKeptOnBack
 {
 	[ObservableProperty]
 	[NotifyPropertyChangedFor(nameof(PlayLabel), nameof(HasResumePoint), nameof(PlayNote))]

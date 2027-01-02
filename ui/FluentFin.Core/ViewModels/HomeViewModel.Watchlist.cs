@@ -92,7 +92,7 @@ public partial class HomeViewModel
 
 		var version = Watchlists.Version;
 		var read = await list.ReadNewestAsync(WatchlistRowLength); // 1.12 review (Minor): the pages the row needs; its duration is logged by the read
-		if (read is null || newest?.Invoke() == false)
+		if (read is null || Outdated(newest))
 		{
 			return;
 		}

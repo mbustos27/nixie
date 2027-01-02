@@ -12,7 +12,7 @@ namespace FluentFin.Core.ViewModels;
 /// (<c>/Items?personIds=</c>). Loading, nothing found and a failure are the page's LoadState. 1.6.1 (BH-150-m3): the episodes
 /// they are credited on too (a guest star is credited there only), one card per show, "in 3 episodes" (<see cref="Cards"/>).
 /// </summary>
-public partial class PersonItemsViewModel(IJellyfinClient jellyfinClient, ILogger<PersonItemsViewModel>? logger = null) : ObservableObject, INavigationAware, IKeptOnBack
+public partial class PersonItemsViewModel(IJellyfinClient jellyfinClient, ILogger<PersonItemsViewModel>? logger = null) : PageObject, INavigationAware, IKeptOnBack
 {
 	public IJellyfinClient JellyfinClient { get; } = jellyfinClient;
 

@@ -78,7 +78,7 @@ public static class CollectionPlaces
 /// Shuffle, the Watched and Favourite toggles, an Order menu and Hide watched; no genre filter, and an A to Z only from
 /// <see cref="CollectionBrowse.LettersFrom"/> items. A playlist opens here too, as an ordered list (its own order, 1.3.1's).
 /// </summary>
-public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalCommands commands, Journal.IMyRatings? myRatings = null) : ObservableObject, INavigationAware, IKeptOnBack
+public partial class CollectionViewModel(IJellyfinClient jellyfinClient, GlobalCommands commands, Journal.IMyRatings? myRatings = null) : PageObject, INavigationAware, IKeptOnBack
 {
 	private IReadOnlyList<BaseItemDto> _serverOrder = [];
 

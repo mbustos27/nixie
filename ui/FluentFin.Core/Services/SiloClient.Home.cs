@@ -45,6 +45,9 @@ public interface IHomeReads
 
 	/// <summary>1.26: this was finished, or marked watched, in Nixie.</summary>
 	void FinishedHere(BaseItemDto item);
+
+	/// <summary>1.26.1: a season or show marked watched in Nixie was put back by its Undo, all of it.</summary>
+	void UndoneHere(BaseItemDto item);
 }
 
 /// <summary>Nixie 1.23.11 (M3): through the app's router; nothing to do on a Jellyfin server (each ask there is a request of its own).</summary>
@@ -64,6 +67,8 @@ public static class HomeReads
 
 	/// <summary>1.26: a play finished in Nixie, as the server has it now.</summary>
 	internal static void FinishedHere(IJellyfinClient? client, BaseItemDto item) => ((client is ServerClient router ? router.Active : client) as IHomeReads)?.FinishedHere(item);
+
+	internal static void UndoneHere(IJellyfinClient? client, BaseItemDto item) => ((client is ServerClient router ? router.Active : client) as IHomeReads)?.UndoneHere(item);
 }
 
 /// <summary>Nixie 1.11 (silo, S4): the dismissals of the client in use, through the app's router; null for a Jellyfin server.</summary>
@@ -1166,6 +1171,10 @@ public sealed partial class SiloClient : IHomeDismissals, IItemMarks, IBoxSetsRe
 		if (played)
 		{
 			((IHomeReads)this).FinishedHere(dto); // 1.26
+		}
+		else
+		{
+			TakenBack(dto); // 1.26.1
 		}
 
 		var data = Copy(dto.UserData, id);

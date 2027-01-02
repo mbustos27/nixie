@@ -247,14 +247,6 @@ public sealed class RecentPlays : IDisposable
 		}
 	}
 
-	private volatile bool _windowGone;
-
-	/// <summary>
-	/// 1.26: the window closes now, its last play reported and all saved. The server's answer about that play can still be on its way: a card told of
-	/// it once the window is gone ends Nixie in an access violation.
-	/// </summary>
-	public void WindowGone() => _windowGone = true;
-
 	public void Dispose()
 	{
 		SignInState.Changed -= OnSignInChanged;
@@ -331,6 +323,11 @@ public sealed class RecentPlays : IDisposable
 			var since = _time.GetUtcNow() - KeptFor;
 			_recent.RemoveAll(x => x.At < since || x.PlaySessionId == play.PlaySessionId);
 			_recent.Add(play);
+		}
+
+		if (WindowLife.IsGone)
+		{
+			return; // 1.26.1
 		}
 
 		lock (_publishing)
@@ -610,7 +607,7 @@ public sealed class RecentPlays : IDisposable
 				{
 					_ui.Schedule(() =>
 					{
-						if (!_windowGone && play.IsOf(_client.BaseUrl, _client.UserId))
+						if (play.IsOf(_client.BaseUrl, _client.UserId))
 						{
 							ItemUserData.Publish(play.ItemId, answer);
 						}
@@ -684,7 +681,7 @@ public sealed class RecentPlays : IDisposable
 		{
 			try
 			{
-				if (!_windowGone && play.IsOf(_client.BaseUrl, _client.UserId))
+				if (play.IsOf(_client.BaseUrl, _client.UserId))
 				{
 					ItemUserData.Publish(play.ItemId, data);
 				}

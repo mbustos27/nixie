@@ -22,6 +22,7 @@ namespace FluentFin.Tests;
 /// Nixie 1.26 (Watch together lock): the player page with a title that two friends watch only together. Nothing of a player runs while it is held, whichever
 /// player is chosen, and leaving the page then stops and reports nothing.
 /// </summary>
+[Collection(SavedSignInCollection.Name)]
 public sealed class PlayerLockTests : IDisposable
 {
 	private readonly string _folder = Path.Combine(Path.GetTempPath(), "nixie-playerlock-" + Guid.NewGuid().ToString("N"));
@@ -170,6 +171,52 @@ public sealed class PlayerLockTests : IDisposable
 		_client.Verify(x => x.Stop(), Times.Never);
 		Assert.Empty(_backend.Invocations.Where(i => i.Method.Name == nameof(Core.Mpv.IMpvBackend.SendAsync)));
 		Assert.Null(page.LockPanel);
+	}
+
+	// 1.26.1: the first title goes out at once; the rest follows once it was looked at, without the locked one
+	[Fact]
+	public async Task Another_devices_mixed_list_plays_on_past_a_locked_title_and_says_so()
+	{
+		(SessionInfo.BaseUrl, SessionInfo.ServerId, SessionInfo.AccessToken) = ("http://jf:8096", "server-1", "the-token");
+		SessionInfo.CurrentUser = new UserDto { Id = Guid.NewGuid(), Name = "alice" };
+		SignInState.SignedIn();
+		_settings.SetupGet(x => x.Servers).Returns([new() { Id = "server-1", DisplayName = "Home" }]);
+		var library = new FakeLibrary(_client);
+		BaseItemDto[] list = [library.AddMovie(), library.AddMovie(), library.AddMovie()];
+		_locks = new WatchLocks(new Kept(Entry(list[1], agreed: true)), _inbox, () => "p");
+		var look = new TaskCompletionSource();
+		WatchLockGate.App = new WatchLockGate(_locks, new LockParty(_session, _flow), async id =>
+		{
+			if (id != list[0].Id)
+			{
+				await look.Task;
+			}
+
+			return list.Single(x => x.Id == id);
+		});
+		var backend = new RecordingBackend();
+		_settings.SetupGet(x => x.MediaPlayer).Returns(MediaPlayerType.Mpv);
+		var page = new VideoPlayerViewModel(_client.Object, new TrickplayViewModel(_client.Object), NullLogger<VideoPlayerViewModel>.Instance, Observable.Never<IOutboundWebSocketMessage>(), Mock.Of<INavigationService>(),
+			_settings.Object, Mock.Of<ITaskBarProgress>(), new Core.Mpv.MpvPlaybackService(backend, _client.Object, NullLogger<Core.Mpv.MpvPlaybackService>.Instance), _homeCache) { ListenToKeyboard = false };
+		List<string> said = [];
+		void Hear(object? sender, string text) => said.Add(text);
+		ItemUserData.Refused += Hear;
+		try
+		{
+			await page.OnNavigatedTo(Core.Mpv.BridgePlayRequest.FromPlaylist(list.Select(x => x.Id!.Value), 0, 0, null)).WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal(["set_fullscreen", "play"], backend.Commands);
+			Assert.Equal(list[0].Id!.Value.ToString("N"), (string?)Assert.Single(backend.Args("play")["itemIds"]!.AsArray()));
+			look.SetResult();
+			await page.RestOfQueueHandedOver.WaitAsync(TimeSpan.FromSeconds(10));
+			Assert.Equal([list[0].Id!.Value.ToString("N"), list[2].Id!.Value.ToString("N")], backend.Args("set_queue")["itemIds"]!.AsArray().Select(x => (string?)x));
+			Assert.Equal("Skipped Example Film: you and Alex watch it together.", Assert.Single(said));
+			Assert.NotEqual(true, page.LockPanel?.IsOpen);
+		}
+		finally
+		{
+			ItemUserData.Refused -= Hear;
+			await page.OnNavigatedFrom();
+		}
 	}
 
 	[Fact]

@@ -989,7 +989,7 @@ public partial class App : Application
 			Services.CloseWatch? watch = null;
 			try
 			{
-				GetService<Core.Services.RecentPlays>().WindowGone(); // 1.26: no card is told of a play from here on
+				Core.WindowLife.Gone(); // 1.26.1: no card, row or page is told of anything from here on
 				WatchExit(log);
 				// 1.7.5 (g4): one close waited 25 s in here with nothing said; now it says each step and, while it lasts, the last
 				watch = WatchWindowClose(log);

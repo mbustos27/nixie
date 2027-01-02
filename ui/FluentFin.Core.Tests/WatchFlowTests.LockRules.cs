@@ -323,12 +323,49 @@ public sealed partial class WatchFlowTests
 		});
 		var pass = await gate.PassAsync(Queue(0, list)).WaitAsync(TimeSpan.FromSeconds(5));
 		Assert.Null(pass.Held);
+		var first = Assert.IsType<BridgePlayRequest>(pass.Play);
+		Assert.Equal((list[0].Id!.Value.ToString("N"), true), (Assert.Single(first.ItemIds), first.QueueFollows));
 		open.SetResult();
-		await gate.Reading.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal(Queue(0, list).ItemIds, (await pass.Rest!.WaitAsync(TimeSpan.FromSeconds(10))).Queue.ItemIds);
 		Assert.Equal(30, reads);
 		Assert.InRange(most, 1, 3);
 		await gate.PassAsync(Queue(0, list));
 		Assert.Equal(30, reads); // all known now
+	}
+
+	// 1.26.1: none of the list is known yet: it stopped at the locked titles
+	[Fact]
+	public async Task Another_devices_mixed_list_goes_on_without_the_locked_titles_and_says_so()
+	{
+		var (sam, _) = await Locked(LockedFilm, LockedShow);
+		var (before, last) = (Dto(BaseItemDto_Type.Movie, tmdb: "3001"), Dto(BaseItemDto_Type.Movie, tmdb: "3003"));
+		BaseItemDto[] list = [before, sam.Other, sam.Film, last, sam.Episode];
+		var gate = new WatchLockGate(sam.Locks, sam.Party, id => Task.FromResult(list.Append(sam.Show).FirstOrDefault(d => d.Id == id)));
+		var pass = await gate.PassAsync(Queue(1, list));
+		Assert.Equal((null, null), (pass.Held, pass.SkippedText));
+		Assert.Equal(Queue(0, sam.Other).ItemIds, ((BridgePlayRequest)pass.Play).ItemIds);
+		var rest = await pass.Rest!.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal(Queue(0, before, sam.Other, last).ItemIds, rest.Queue.ItemIds);
+		Assert.Equal((1, "Skipped 2 titles you watch together with a friend."), (rest.Queue.Index, rest.SkippedText));
+
+		// all known now: at once, and a locked one sent first still holds
+		pass = await gate.PassAsync(Queue(1, list));
+		Assert.Equal((3, null, "Skipped 2 titles you watch together with a friend."), (((BridgePlayRequest)pass.Play).ItemIds.Count, pass.Rest, pass.SkippedText));
+		Assert.NotNull((await gate.PassAsync(Queue(2, list))).Held);
+	}
+
+	[Fact]
+	public async Task Another_devices_list_on_a_very_slow_server_goes_on_with_what_is_known()
+	{
+		var (sam, _) = await Locked(LockedFilm);
+		var (never, last) = (new TaskCompletionSource<BaseItemDto?>(), Dto(BaseItemDto_Type.Movie, tmdb: "3003"));
+		BaseItemDto[] list = [sam.Other, sam.Film, last];
+		var gate = new WatchLockGate(sam.Locks, sam.Party, id => id == last.Id ? never.Task : Task.FromResult(list.FirstOrDefault(d => d.Id == id)));
+		Assert.InRange(gate.RestMost.TotalSeconds, 10, 18); // the player's own wait is 20 s
+		gate.RestMost = TimeSpan.FromMilliseconds(300);
+		var rest = await (await gate.PassAsync(Queue(0, list))).Rest!.WaitAsync(TimeSpan.FromSeconds(5));
+		Assert.Equal(Queue(0, sam.Other, last).ItemIds, rest.Queue.ItemIds);
+		never.SetResult(null);
 	}
 
 	[Fact]

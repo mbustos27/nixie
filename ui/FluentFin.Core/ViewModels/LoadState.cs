@@ -220,7 +220,7 @@ public sealed partial class LoadState : ObservableObject
 	public async Task<bool> RefreshBehindAsync(Func<Func<bool>, Task<LoadOutcome>> load)
 	{
 		var run = ++_run;
-		bool Newest() => run == _run;
+		bool Newest() => run == _run && !WindowLife.IsGone;
 		LoadOutcome outcome;
 		try
 		{
@@ -298,6 +298,11 @@ public sealed partial class LoadState : ObservableObject
 
 	private void Set(LoadOutcome outcome)
 	{
+		if (WindowLife.IsGone)
+		{
+			return; // 1.26.1: a page is told nothing once the window is gone
+		}
+
 		var (status, problem) = (Status, HasProblem);
 		Title = outcome.Title;
 		Message = outcome.Message;

@@ -10,7 +10,7 @@ namespace FluentFin.Core.ViewModels;
 
 /// <param name="seriesEpisodes">1.2.0: the app's kept episodes for Play's label (SeriesEpisodes); a page of its own when
 /// none is given.</param>
-public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpisodes? seriesEpisodes = null) : ObservableObject, INavigationAware, IKeptOnBack
+public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpisodes? seriesEpisodes = null) : PageObject, INavigationAware, IKeptOnBack
 {
 	private readonly SeriesEpisodes _seriesEpisodes = seriesEpisodes ?? SeriesEpisodes.ForOnePage(jellyfinClient);
 
@@ -40,7 +40,7 @@ public partial class SeriesViewModel(IJellyfinClient jellyfinClient, SeriesEpiso
 
 	private async Task FollowPlay(Guid series)
 	{
-		if (!_left && Dto?.Id == series && Dto?.Id is { } id)
+		if (!_left && !WindowLife.IsGone && Dto?.Id == series && Dto?.Id is { } id)
 		{
 			await UpdatePlayTarget(id, reset: false);
 		}

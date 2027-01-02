@@ -121,6 +121,7 @@ public sealed partial class MpvCompositionVideo(ILogger<MpvCompositionVideo> log
 					core.SwapChainChanged += OnSwapChainChanged;
 					core.ShutDown += OnShutDown;
 					core.VideoAspectChanged += OnVideoAspectChanged;
+					core.Start(); // only now: nothing it says is missed
 					_sizeSent = size;
 
 					// what the page changed while the core was being made

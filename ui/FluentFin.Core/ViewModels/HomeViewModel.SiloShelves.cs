@@ -235,7 +235,7 @@ public partial class HomeViewModel
 		var kinds = SiloShelves.Shown(layout);
 		var reads = kinds.Select(kind => silo.ReadShelfAsync(kind)).ToList();
 		var shelves = await Task.WhenAll(reads);
-		if (newest?.Invoke() == false)
+		if (Outdated(newest))
 		{
 			return;
 		}

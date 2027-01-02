@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FluentFin.Core.Contracts.Services;
 using FluentFin.Core.Mpv;
 using Jellyfin.Sdk.Generated.Models;
@@ -9,15 +10,25 @@ namespace FluentFin.Core.Social.Locks;
 /// <param name="Held">The lock that holds it: nothing starts. Null: it goes.</param>
 /// <param name="Play">What to play: as it was asked, or a queue without the titles that are held.</param>
 /// <param name="Skipped">The locks whose titles were left out of the queue.</param>
-public sealed record GatePass(LockEntry? Held, object Play, IReadOnlyList<LockEntry> Skipped)
+/// <param name="Rest">1.26.1: a list from another device with titles not known yet: <paramref name="Play"/> is its first one, and this the whole list
+/// once they are read, without those that are held.</param>
+public sealed record GatePass(LockEntry? Held, object Play, IReadOnlyList<LockEntry> Skipped, Task<GateRest>? Rest = null)
 {
 	/// <summary>The one line for what was left out; null for nothing.</summary>
-	public string? SkippedText => Skipped switch
+	public string? SkippedText => TextOf(Skipped);
+
+	internal static string? TextOf(IReadOnlyList<LockEntry> skipped) => skipped switch
 	{
 		[] => null,
 		[var one] => $"Skipped {one.Title.Name}: you and {one.FriendName} watch it together.",
 		var more => $"Skipped {more.Count} titles you watch together with a friend.",
 	};
+}
+
+/// <summary>Nixie 1.26.1: the rest of a list from another device, without the titles that are held (<see cref="GatePass.Rest"/>).</summary>
+public sealed record GateRest(MpvQueueRest Queue, IReadOnlyList<LockEntry> Skipped)
+{
+	public string? SkippedText => GatePass.TextOf(Skipped);
 }
 
 /// <summary>What is known of an item: its lock, or that it is under none; or nothing, when the server gave no answer.</summary>
@@ -34,6 +45,9 @@ public sealed class WatchLockGate(WatchLocks locks, LockParty party, Func<Guid, 
 {
 	/// <summary>A remote's queue is looked through this far. The guard holds what comes later.</summary>
 	internal const int MostRead = 50;
+
+	/// <summary>How long the player waits for the rest of a remote's queue: less than its own wait for it (20 s).</summary>
+	internal TimeSpan RestMost { get; set; } = TimeSpan.FromSeconds(15);
 
 	/// <summary>That many of them are read at a time.</summary>
 	private const int AtATime = 3;
@@ -229,7 +243,8 @@ public sealed class WatchLockGate(WatchLocks locks, LockParty party, Func<Guid, 
 			return new(first, remote, []);
 		}
 
-		// only the first is waited for. Of the rest, what is known without a request is left out now; the others are read while it plays, and the guard holds them
+		// only the first is waited for. What is known of the rest without a request is left out now. With any not known, the first goes alone and the others
+		// follow once they are read, without the held ones (1.26.1: the list stopped at them). The guard holds what is further on, or can't be read
 		List<Guid> unknown = [];
 		for (var i = start + 1; i < ids.Count && i < start + MostRead; i++)
 		{
@@ -241,14 +256,40 @@ public sealed class WatchLockGate(WatchLocks locks, LockParty party, Func<Guid, 
 			}
 		}
 
-		Reading = Parallel.ForEachAsync(unknown, new ParallelOptions { MaxDegreeOfParallelism = AtATime }, async (id, _) => await LookAsync(id).ConfigureAwait(false));
+		if (unknown.Count > 0)
+		{
+			return new(null, remote with { ItemIds = [remote.ItemIds[start]], StartIndex = 0, QueueFollows = true }, [], RestAsync(remote, ids, start, held, unknown));
+		}
 
 		var (kept, place) = Without(remote, held, start);
 		return new(null, kept with { StartIndex = place }, Skipped(held));
 	}
 
-	/// <summary>The rest of a remote's queue, being read (for tests).</summary>
-	internal Task Reading { get; private set; } = Task.CompletedTask;
+	private async Task<GateRest> RestAsync(BridgePlayRequest remote, List<Guid> ids, int start, LockEntry?[] held, List<Guid> unknown)
+	{
+		var found = new ConcurrentDictionary<Guid, LockEntry>();
+		var reading = Parallel.ForEachAsync(unknown, new ParallelOptions { MaxDegreeOfParallelism = AtATime }, async (id, _) =>
+		{
+			if ((await LookAsync(id).ConfigureAwait(false)).Lock is { } entry && !party.IsOn(entry))
+			{
+				found[id] = entry;
+			}
+		});
+		await Task.WhenAny(reading, Task.Delay(RestMost)).ConfigureAwait(false); // a very slow server: what is known by then; the guard has the rest
+		for (var i = start + 1; i < ids.Count; i++)
+		{
+			held[i] ??= found.GetValueOrDefault(ids[i]);
+		}
+
+		var (kept, place) = Without(remote, held, start);
+		if (Skipped(held) is { Count: > 0 } skipped)
+		{
+			log?.LogInformation("[watch lock] left {Count} held titles out of a queue", skipped.Count);
+			return new(new(kept.ItemIds, place, null), skipped);
+		}
+
+		return new(new(kept.ItemIds, place, null), []);
+	}
 
 	private static (BridgePlayRequest Queue, int Start) Without(BridgePlayRequest queue, IReadOnlyList<LockEntry?> held, int start) =>
 		(queue with { ItemIds = [.. queue.ItemIds.Where((_, i) => held[i] is null)] }, held.Take(start).Count(h => h is null));

@@ -24,12 +24,13 @@ Watch something only together with a friend, and start a show over.
     watched last. To watch a season again from its start, use Start season over.
 - **Updates**
   - Fixed: with two Nixie windows open, an update download could fail just as the other window finished.
+- **Playing**
+  - Fixed: on a busy PC, a video could play with a black picture.
 - **Closing**
   - Fixed: closing Nixie right after something played could end in a crash once the window was gone. Nothing was lost by it.
 
 Known: the lock holds in Nixie only; another app still plays the title. On Jellyfin, Up next can still point past a season
-you started over. A list sent from another device can pause at a title you watch only with a friend. On Silo, marking
-an episode watched ends its season's start over, also when you unmark it again.
+you started over. A list sent from another device that starts at a title you watch only with a friend waits there.
 
 Not checked: the lock between two real homes, and Start over on a real server of someone's own.
 

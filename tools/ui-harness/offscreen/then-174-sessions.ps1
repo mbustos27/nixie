@@ -21,7 +21,7 @@
   5. bsC (BS-M3, BS-M4): a saved password the server refuses (stale), three starts: the first opens the sign-in page with
      "The saved sign-in to ... no longer works. Sign in again." and the name; one refused sign-in in all three.
   6. bs9 (BS-M3): the saved address refuses the connection: the server page says "Couldn't sign in to ... Can't reach".
-  7. bsF (BS-M3): the server doesn't answer a sign-in (the fake's hang rule): the server page within 10 s and a little,
+  7. bsF (BS-M3): the server doesn't answer a sign-in (the fake's hang rule): the server page within 13 s and the launch,
      saying it "didn't answer in time".
   8. bsE (BS-m2): Settings > Remove server on the server in use: signed out, the server page without it; signed in again
      through its address with "Remember me", reopened: Home (the server was saved again).
@@ -278,9 +278,10 @@ if ($ssParts -contains 'bs9') {
 if ($ssParts -contains 'bsF') {
     if (-not ((SsServers | Select-Object -First 1).Users | Where-Object { $null -ne $_ })) { [void](SsSignedInRemembered $ssCreds) }
     Set-Rules @(, @('^/Users/AuthenticateByName$', 'hang'))
+    # the start gives the sign-in 13 s (DefaultActivationHandler.SignInTimeout: 10, and 3 for settling the address); the launch before it is counted here too
     $r = SsRestart 'bsF'
     $line = Wait-Until { Find-Ui -Name "didn't answer in time" -Contains -Type 'Text' } -Seconds 5 -PollMs 150
-    Check 'sessions bsF (BS-M3): a server that doesn''t answer at start: the server page within 13 s' ($r.Page -eq 'server' -and $r.Seconds -le 13) "page: $($r.Page) after $($r.Seconds) s (it took 22)"
+    Check 'sessions bsF (BS-M3): a server that doesn''t answer at start: the server page within 16 s' ($r.Page -eq 'server' -and $r.Seconds -le 16) "page: $($r.Page) after $($r.Seconds) s (it took 22)"
     Check 'sessions bsF: ... saying it didn''t answer in time' ([bool]$line) "texts: $(SsTexts)"
     Capture-State 'bsF-no-answer'
     Set-Rules @()

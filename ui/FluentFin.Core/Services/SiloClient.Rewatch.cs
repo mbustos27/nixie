@@ -778,6 +778,78 @@ public sealed partial class SiloClient
 		foreach (var hold in store.All(BaseUrl, UserId).Where(x => x.Series == series && !x.Again && (season is not 0 || SiloEpisodeId.Of(x.Episode)?.SeasonNumber == 0)))
 		{
 			store.End(BaseUrl, UserId, hold);
+			if (_endedHere.GetValueOrDefault((HomeKey, hold.Series))?.Hold != hold)
+			{
+				_endedHere[(HomeKey, hold.Series)] = new(hold);
+			}
+		}
+
+		if (series is not null && _endedHere.GetValueOrDefault((HomeKey, series)) is { } ended)
+		{
+			lock (_endedLock)
+			{
+				ended.By[(item.Type, season)] = ended.By.GetValueOrDefault((item.Type, season), []).Append(id).ToHashSet();
+			}
+		}
+	}
+
+	// 1.26.1: a start over that ended here, and what ended it, by kind and season's number
+	private sealed record EndedHold(UpNextHold Hold)
+	{
+		public Dictionary<(BaseItemDto_Type? Type, int? Season), HashSet<Guid>> By { get; } = [];
+	}
+
+	private readonly Lock _endedLock = new();
+
+	// by profile and show, for this run
+	private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Home, string Series), EndedHold> _endedHere = new();
+
+	void IHomeReads.UndoneHere(BaseItemDto item) => TakenBack(item, undone: true);
+
+	// 1.26.1: marked watched by mistake, then unmarked, or its Undo: the start over that the mark ended is back, unless something else of the show was
+	// finished since. The whole show unmarked is no mistake taken back: it begins at its first episode
+	private void TakenBack(BaseItemDto item, bool undone = false)
+	{
+		if (HomeSession is not { } session || item.Id is not { } id || HoldStore is not { } store)
+		{
+			return;
+		}
+
+		var native = session.NativeId(id, SiloIdKind.Item);
+		var episode = SiloEpisodeId.Of(native);
+		var series = item.Type is BaseItemDto_Type.Series ? native : episode?.Series ?? (item.SeriesId is { } of ? session.NativeId(of, SiloIdKind.Item) : null);
+		if (series is null || _endedHere.GetValueOrDefault((HomeKey, series)) is not { } ended)
+		{
+			return;
+		}
+
+		if (item.Type is BaseItemDto_Type.Series && !undone)
+		{
+			_endedHere.TryRemove((HomeKey, series), out _);
+			return;
+		}
+
+		var season = episode?.SeasonNumber ?? (item.Type is BaseItemDto_Type.Season ? item.IndexNumber : item.ParentIndexNumber);
+		lock (_endedLock)
+		{
+			foreach (var (by, ids) in ended.By.ToList())
+			{
+				ids.Remove(id);
+				if (ids.Count == 0 || (item.Type is BaseItemDto_Type.Season && !undone && by.Season == season))
+				{
+					ended.By.Remove(by);
+				}
+			}
+
+			if (ended.By.Count > 0)
+			{
+				return;
+			}
+		}
+
+		if (!store.All(BaseUrl, UserId).Any(x => x.Series == series))
+		{
+			store.Set(BaseUrl, UserId, series, ended.Hold);
 		}
 	}
 }

@@ -13,6 +13,29 @@ public sealed partial class HomeRows12311Tests
 {
 	private RecentPlay Stopped(Guid id, long at) => new(id, "ps", at, Runtime, "stopped", "sent", Server, User, _clock.GetUtcNow());
 
+	// Nixie 1.26.1: closing, the rows' answers after the last play come once the window is gone
+	[Fact]
+	public async Task ARowsAnswerAfterTheWindowIsGone_IsDropped()
+	{
+		_resume = () => [Episode("Under way", 1, 10 * Minute)];
+		var home = await Home();
+		var changes = 0;
+		await _ui.Run(async () =>
+		{
+			using var window = WindowLife.ForTest();
+			_resume = () =>
+			{
+				window.Gone(); // while it is asked
+				return [Episode("Another", 2, 10 * Minute)];
+			};
+			home.PropertyChanged += (_, _) => changes++;
+			home.ContinueItems.CollectionChanged += (_, _) => changes++;
+			await home.OnPlay(Stopped(Guid.NewGuid(), 20 * Minute));
+		});
+		Assert.Equal("Under way@10", Names(home.ContinueItems));
+		Assert.Equal(0, changes);
+	}
+
 	// ---- H7: Back to a Home with the warning asks again once its wait is over ----------------------------------------------------
 
 	[Fact]

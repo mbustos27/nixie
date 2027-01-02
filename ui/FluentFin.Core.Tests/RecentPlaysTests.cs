@@ -318,7 +318,7 @@ public sealed class RecentPlaysTests : IDisposable
 		Assert.Equal((20 * Minute, false), (e.UserData.PlaybackPositionTicks, e.Failed));
 	}
 
-	// Nixie 1.26: the server's answer about the last play came 45 ms after the window had closed; the card told of it ended Nixie in an access violation
+	// Nixie 1.26.1: in flight as the window goes; Home isn't told either. (1.26:) the server's answer about the last play came 45 ms after the window had closed; the card told of it ended Nixie in an access violation
 	[Fact]
 	public async Task OnceTheWindowIsGone_NoCardIsToldOfAPlay()
 	{
@@ -328,12 +328,17 @@ public sealed class RecentPlaysTests : IDisposable
 		var told = 0;
 		void OnChanged(object? sender, ItemUserDataChangedEventArgs e) => told += e.ItemId == item.Id ? 1 : 0;
 
+		using var window = WindowLife.ForTest();
+		var answer = new TaskCompletionSource<BaseItemDto?>();
+		_client.Setup(x => x.GetItem(item.Id!.Value)).Returns(answer.Task);
 		ItemUserData.Changed += OnChanged;
 		try
 		{
-			plays.WindowGone();
 			Play(item, "ps-1", 20 * Minute);
 			_events.OnNext(Reported(item.Id!.Value, "ps-1", "sent"));
+			using var home = plays.Changes.Subscribe(_ => told++);
+			window.Gone();
+			answer.SetResult(_server[item.Id!.Value]);
 			await plays.CatchingUp;
 		}
 		finally

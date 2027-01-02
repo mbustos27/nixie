@@ -605,7 +605,15 @@ public sealed class SiloRewatchTests : IDisposable
 		Again(50, E(4, 1), E(4, 2));
 		var held = new TaskCompletionSource();
 		var late = new TaskCompletionSource<string>();
-		void Heard(string home) => late.TrySetResult(home);
+		_client.SignedInForTests("https://late.example", Guid.NewGuid()); // the tests that run beside this one say their lookups too
+		void Heard(string home)
+		{
+			if (home == HomeCache.FileKey(_client.BaseUrl, _client.UserId))
+			{
+				late.TrySetResult(home);
+			}
+		}
+
 		_client.RewatchWait = TimeSpan.FromMilliseconds(100);
 		_silo.Before[Finished] = _ => held.Task;
 		HomeReads.Late += Heard;

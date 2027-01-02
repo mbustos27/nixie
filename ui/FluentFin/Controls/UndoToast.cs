@@ -111,6 +111,11 @@ internal static class UndoToast
 
 	private static void Show(string message, UndoOffer? offer, ItemUserDataWork? work = null)
 	{
+		if (App.IsClosing)
+		{
+			return; // 1.26.1: the window is hidden, or gone
+		}
+
 		// 1.13 (clear): a change's notice, with its Undo, can be off (NoticeKinds); a failure (no Undo) is always said
 		if (offer is { Always: false } && Core.Hints.NoticeKinds.IsHidden(Settings, Core.Hints.NoticeKinds.Changes))
 		{

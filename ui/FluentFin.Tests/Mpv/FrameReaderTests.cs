@@ -264,6 +264,7 @@ public sealed class FrameReaderTests
 		using var core = MpvInProcessCore.Create(log, null,
 			[("vo", "null"), ("ao", "null"), ("force-window", "no"), ("hwdec", "no"), ("pause", "yes"), ("ytdl", "no"), ("network-timeout", "5")],
 			new FluentFin.Core.LogLevelChoice(Microsoft.Extensions.Logging.LogLevel.Debug, "test")); // a detailed run: mpv's lines at v
+		core.Start();
 		using var ipc = new Ipc(core.Pipe);
 
 		// the backend's half (open_name.py): the script, the address handed to it and acknowledged, then the NAME loaded

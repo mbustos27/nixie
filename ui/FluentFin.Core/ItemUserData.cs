@@ -43,6 +43,15 @@ public static class ItemUserData
 	/// <summary>Raised on the thread that asked (the UI thread in the app), after the item's copy is updated.</summary>
 	public static event EventHandler<ItemUserDataChangedEventArgs>? Changed;
 
+	// 1.26.1: the one place it is raised: never once the window is gone
+	private static void Tell(ItemUserDataChangedEventArgs e)
+	{
+		if (!WindowLife.IsGone)
+		{
+			Changed?.Invoke(null, e);
+		}
+	}
+
 	/// <summary>
 	/// 1.2.0 (Nixie button review, I4 and I24): marking a whole series or season (un)watched is one click, and offers an Undo
 	/// that puts each of its episodes back as it was (watched or not, its resume point). Shown by the window (UndoToast).
@@ -121,11 +130,11 @@ public static class ItemUserData
 	/// updates (cards, rows, the series and season pages' Play and "Up next"). Raised on the calling thread (the UI thread).
 	/// </summary>
 	public static void Publish(Guid itemId, UserItemDataDto userData) =>
-		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(itemId, userData, failed: false));
+		Tell(new ItemUserDataChangedEventArgs(itemId, userData, failed: false));
 
 	/// <summary>Nixie 1.26: a show or season started over, or was put back; <paramref name="mixed"/>: its episodes aren't all alike.</summary>
 	internal static void PublishStartOver(Guid itemId, UserItemDataDto userData, Services.StartOverStep step, bool mixed) =>
-		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(itemId, userData, failed: false, mixed: mixed, startOver: step));
+		Tell(new ItemUserDataChangedEventArgs(itemId, userData, failed: false, mixed: mixed, startOver: step));
 
 	/// <summary>
 	/// Nixie 1.23.12 (the 1.23.11 Home review, H5): a change told while a kept page was away, told again to its cards when Back shows it.
@@ -133,7 +142,7 @@ public static class ItemUserData
 	/// as out of date by it, and the next visit read every row once more.
 	/// </summary>
 	public static void PublishAgain(Guid itemId, UserItemDataDto userData) =>
-		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(itemId, userData, failed: false, toldAgain: true));
+		Tell(new ItemUserDataChangedEventArgs(itemId, userData, failed: false, toldAgain: true));
 
 	/// <summary>
 	/// 1.25.3: a mark the server took, refused, or gave no clear answer to (<paramref name="refused"/>; it may have taken it): which mark and the
@@ -214,7 +223,7 @@ public static class ItemUserData
 			.ToList();
 		if (changed.Count > 0)
 		{
-			UndoOffered?.Invoke(null, new UndoOffer(UndoOffer.Said(dto, played, changed.Count), () => UndoAsync(client, dto, id, changed)).SignedInAs(client)); // 1.12 (m4)
+			UndoOffered?.Invoke(null, new UndoOffer(UndoOffer.Said(dto, played, changed.Count), () => UndoAsync(client, dto, id, changed, played)).SignedInAs(client)); // 1.12 (m4)
 		}
 
 		return took;
@@ -224,7 +233,7 @@ public static class ItemUserData
 	/// <param name="Favorite">1.23.12: kept as it was where the server's answer doesn't say (Silo's: the episode's heart went out on what was open).</param>
 	public sealed record EpisodeState(Guid Id, bool Played, long PositionTicks, bool? Favorite = null);
 
-	private static async Task<bool> UndoAsync(IJellyfinClient client, BaseItemDto dto, Guid id, IReadOnlyList<EpisodeState> states)
+	private static async Task<bool> UndoAsync(IJellyfinClient client, BaseItemDto dto, Guid id, IReadOnlyList<EpisodeState> states, bool played)
 	{
 		SayMarked(dto, [.. states.Select(x => x.Id)]);
 		var all = true;
@@ -248,7 +257,12 @@ public static class ItemUserData
 
 			answer.IsFavorite ??= state.Favorite;
 
-			Changed?.Invoke(null, new ItemUserDataChangedEventArgs(state.Id, answer, failed: false, partial: true));
+			Tell(new ItemUserDataChangedEventArgs(state.Id, answer, failed: false, partial: true));
+		}
+
+		if (played && all)
+		{
+			Services.HomeReads.UndoneHere(client, dto); // 1.26.1
 		}
 
 		// the series or season itself as the server has it now (some episodes watched, some not): its pages refresh once
@@ -265,7 +279,7 @@ public static class ItemUserData
 		if (now?.UserData is { } data)
 		{
 			dto.UserData = data;
-			Changed?.Invoke(null, new ItemUserDataChangedEventArgs(id, data, failed: false, mixed: true));
+			Tell(new ItemUserDataChangedEventArgs(id, data, failed: false, mixed: true));
 		}
 
 		return all;
@@ -363,7 +377,7 @@ public static class ItemUserData
 		}
 
 		dto.UserData = server;
-		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(id, server, failed: false));
+		Tell(new ItemUserDataChangedEventArgs(id, server, failed: false));
 	}
 
 	/// <summary>The review of 1.5 (m6): the item was played after the reset: it has a resume point again, or a newer last play.</summary>
@@ -412,7 +426,7 @@ public static class ItemUserData
 			dto.UserData = answer;
 		}
 
-		Changed?.Invoke(null, new ItemUserDataChangedEventArgs(id, dto.UserData ?? new UserItemDataDto(), failed: answer is null));
+		Tell(new ItemUserDataChangedEventArgs(id, dto.UserData ?? new UserItemDataDto(), failed: answer is null));
 		if (answer is null)
 		{
 			Refused?.Invoke(null, RefusedText(notTaken, trace));

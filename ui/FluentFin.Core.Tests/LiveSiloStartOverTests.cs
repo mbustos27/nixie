@@ -74,6 +74,8 @@ public sealed class LiveSiloStartOverTests(ITestOutputHelper output)
 					output.WriteLine($"{item.Type}: the second watched: Home is at the one after: {home == wanted}; the page too: {played == wanted}; they agree: {home == played}");
 					Assert.Equal(home, played);
 					Assert.NotNull(await client.SetPlayed(episode, false)); // the Undo is for an episode still unwatched
+					Assert.Equal(first, (await client.GetNextUp())!.Items!.Single(x => x.SeriesId == showId).Id); // 1.26.1: and the start over is back
+					Assert.Equal(first, ItemPlay.For(new BaseItemDto { Id = showId, Type = BaseItemDto_Type.Series }, (await client.GetSeriesEpisodes(showId))!.Items).Episode?.Id);
 
 					Assert.True(await offers[^1].Undo());
 					Assert.Equal(before.Select(x => (x.Id, x.Played, x.PositionTicks)), (await on.EpisodesAsync(showId)).Select(x => (x.Id, x.Played, x.PositionTicks)));

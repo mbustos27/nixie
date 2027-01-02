@@ -335,9 +335,9 @@ Two friends agree on a film or a show. It then plays for either of them only whi
 | `WatchLockGuard` | the open player's page | What comes after without asking: the next episode, mpv's own controls, a remote's Play, a lock agreed in the middle of a film, a friend who left. It pauses, as often as it is started |
 | `LockParty` | Core | Whether the party is with this friend, known by key, and the 2 minutes |
 
-With nothing locked for who is signed in, the gate asks nothing and waits for nothing. A card with no shared ids is looked up in the library index in memory; a title that isn't there is read once, and what was read is known until somebody else signs in. An answer that didn't come is not "not locked": what holds an item holds it on, and the guard asks again after 2 seconds, then twice as late each time, up to 5 minutes. Of a list from another device only the first title is waited for; the others are read 3 at a time while it plays.
+With nothing locked for who is signed in, the gate asks nothing and waits for nothing. A card with no shared ids is looked up in the library index in memory; a title that isn't there is read once, and what was read is known until somebody else signs in. An answer that didn't come is not "not locked": what holds an item holds it on, and the guard asks again after 2 seconds, then twice as late each time, up to 5 minutes. Of a list from another device only the first title is waited for. It starts alone; the others (50 at most) are read 3 at a time while it plays, and the rest of the list follows without the locked ones (`queueFollows` and `set_queue`, BRIDGE.md).
 
-Play all, Shuffle and a playlist's Play leave locked titles out and say so once. A title picked by hand holds.
+Play all, Shuffle, a playlist's Play and a list from another device leave locked titles out and say so once. A list from another device that starts at a locked title holds, and the guard pauses at one further on than the 50, or one not read within 15 seconds (the rest of the list goes out then). One the server gives no answer about plays until it answers; then the guard pauses it. A title picked by hand holds.
 
 ## What doesn't count as a party with the friend
 - A party made by pasting a code: who joined it isn't known. Invite with one click instead.

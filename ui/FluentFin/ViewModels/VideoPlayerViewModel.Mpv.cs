@@ -407,6 +407,7 @@ public partial class VideoPlayerViewModel
 			if (parameter is BridgePlayRequest remote)
 			{
 				request = remote;
+				rest = _lockRest is { } reading ? RestOfListAsync(reading) : null; // 1.26.1
 			}
 			else if (parameter is QueuePlayRequest queue)
 			{

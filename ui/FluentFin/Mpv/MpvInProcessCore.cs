@@ -112,7 +112,7 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 		string.Create(CultureInfo.InvariantCulture, $"fluentfin-mpv-{Environment.ProcessId}-{Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(8)).ToLowerInvariant()}");
 
 	/// <summary>
-	/// Creates and starts a core. <paramref name="extraOptions"/> come after the defaults (tests: <c>ao=null</c>). devlogs: mpv's messages
+	/// Creates a core; its events come once <see cref="Start"/> is called. <paramref name="extraOptions"/> come after the defaults (tests: <c>ao=null</c>). devlogs: mpv's messages
 	/// at <paramref name="log"/>'s level (an installed run's when null: warn and up, as before; a detailed run's: v and up).
 	/// </summary>
 	public static MpvInProcessCore Create(ILogger logger, string? configDir, IEnumerable<(string Name, string Value)>? extraOptions = null, Core.LogLevelChoice? log = null)
@@ -157,10 +157,15 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 		var core = new MpvInProcessCore(logger, ctx, pipe, log?.Detailed == true);
 		Libmpv.mpv_observe_property(ctx, 1, "display-swapchain", Libmpv.FormatInt64);
 		Libmpv.mpv_observe_property(ctx, 2, "video-out-params/aspect", Libmpv.FormatDouble);
-		core._events.Start();
 		logger.LogInformation("Started the in-process mpv core (composition mode), IPC pipe {Pipe}", pipe);
 		return core;
 	}
+
+	/// <summary>
+	/// 1.26: the events begin, once whoever made the core listens. mpv says its swap chain once, as soon as it has one: with the events begun
+	/// before, that could be lost on a busy PC, and the whole video played with a black picture.
+	/// </summary>
+	public void Start() => _events.Start();
 
 	/// <summary>Sets a property without waiting (any thread). False when the core is gone or refused it at once.</summary>
 	public bool SetAsync(string name, string value)
@@ -288,7 +293,11 @@ internal sealed unsafe class MpvInProcessCore : IDisposable
 			Libmpv.mpv_wakeup(Ctx);
 		}
 
-		_events.Join(TimeSpan.FromSeconds(2));
+		if (!_events.ThreadState.HasFlag(ThreadState.Unstarted))
+		{
+			_events.Join(TimeSpan.FromSeconds(2));
+		}
+
 		if (!_use.CloseAndWait(TimeSpan.FromSeconds(2)))
 		{
 			_logger.LogWarning("A read of the in-process mpv core did not end within 2 s; ending the core anyway");

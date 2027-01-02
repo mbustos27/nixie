@@ -25,6 +25,7 @@ public partial class VideoPlayerViewModel : ILockedPlayer
 	private bool _lockWaits; // held before the start: nothing has begun
 	private volatile bool _lockHolds; // held in the middle
 	private string _lockState = ""; // the backend's last active state
+	private Task<GateRest>? _lockRest; // 1.26.1: the rest of a list from another device, while its titles are looked at
 
 	/// <summary>What the page shows while a lock holds the title; null where there are no locks (a test host).</summary>
 	[ObservableProperty]
@@ -74,6 +75,7 @@ public partial class VideoPlayerViewModel : ILockedPlayer
 						ItemUserData.Say(skipped);
 					}
 
+					_lockRest = pass.Rest;
 					_lockGuard = new WatchLockGuard(gate, this, TimeSpan.FromSeconds(1), logger);
 					this.WhenAnyValue(x => x.MediaPlayer).WhereNotNull().Subscribe(mp => mp.Playing.Subscribe(_ => LookAtLock()).DisposeWith(_disposables)).DisposeWith(_disposables);
 					return pass.Play;
@@ -87,6 +89,18 @@ public partial class VideoPlayerViewModel : ILockedPlayer
 		{
 			return null;
 		}
+	}
+
+	// the rest of another device's list for the player, and the one line for what was left out of it
+	private async Task<MpvQueueRest> RestOfListAsync(Task<GateRest> reading)
+	{
+		var rest = await reading;
+		if (!_lockLeft.IsCancellationRequested && rest.SkippedText is { } skipped)
+		{
+			ItemUserData.Say(skipped);
+		}
+
+		return rest.Queue;
 	}
 
 	private static Guid? LockedItemOf(object play) => play switch

@@ -346,6 +346,105 @@ public sealed class SiloStartOverTests : IDisposable
 		await Both(E(6, 1));
 	}
 
+	private async Task Mark(string id, bool played) =>
+		Assert.NotNull(await _client.SetPlayed((await _client.GetSeriesEpisodes(Show.Id!.Value))!.Items!.Single(x => x.Name == id), played));
+
+	// Nixie 1.26.1
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task AnEpisodeMarkedByMistake_AndUnmarked_BringsTheStartOverBack(bool homeReadBetween)
+	{
+		await Restart(Season(4));
+		await Mark(E(4, 2), true);
+		Assert.Empty(Held);
+		if (homeReadBetween)
+		{
+			await Both(E(4, 3));
+		}
+
+		await Mark(E(4, 2), false);
+		Assert.Equal([E(4, 1)], Held);
+		await Both(E(4, 1));
+
+		await Mark(E(4, 1), true); // and the same once more
+		await Both(E(4, 2));
+		await Mark(E(4, 1), false);
+		await Both(E(4, 1));
+	}
+
+	[Fact]
+	public async Task OneOfTwoMarks_TakenBack_LeavesTheStartOverEnded()
+	{
+		await Restart(Season(4));
+		await Mark(E(4, 1), true);
+		await Mark(E(4, 2), true);
+		await Mark(E(4, 1), false);
+		Assert.Empty(Held);
+		await Both(E(4, 3));
+		await Mark(E(4, 2), false);
+		await Both(E(4, 1));
+	}
+
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task ASeasonOrShowMarkedByMistake_AndItsUndo_BringTheStartOverBack(bool season)
+	{
+		await Restart(Season(4));
+		var item = season ? Season(4) : new BaseItemDto { Id = Show.Id, Type = BaseItemDto_Type.Series, Name = "Show 5" };
+		Assert.True(await ItemUserData.SetPlayedAsync(_client, item, true));
+		Assert.Empty(Held);
+		Assert.True(await _offers[^1].Undo());
+		await Both(E(4, 1));
+	}
+
+	// the review: the whole show unmarked begins at its first episode, not at the season started over
+	[Fact]
+	public async Task TheWholeShowMarked_ThenUnmarked_ForgetsTheStartOver()
+	{
+		await Restart(Season(2));
+		Assert.NotNull(await _client.SetPlayed(Show, true));
+		Assert.NotNull(await _client.SetPlayed(Show, false));
+		Assert.Empty(Held);
+		Assert.Equal(E(1, 1), await PagePlays());
+	}
+
+	// the review: an id that doesn't name its show
+	[Fact]
+	public void ASeasonOfALocalShow_MarkedByMistake_AndItsUndo_BringTheStartOverBack()
+	{
+		const string show = "local-00112233445566778899aabbccdd";
+		var series = SiloIds.Compat(SiloIdKind.Item, show);
+		var season = new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Season, SeriesId = series, IndexNumber = 2 };
+		var hold = new UpNextHold(show, "local-ffeeddccbbaa99887766554433aa", 1);
+		_holds.Set(_client.BaseUrl, _client.UserId, show, hold);
+		HomeReads.FinishedHere(_client, season);
+		Assert.Empty(Held);
+		HomeReads.UndoneHere(_client, season);
+		Assert.Equal([hold], _holds.All(_client.BaseUrl, _client.UserId));
+	}
+
+	// 1.26.1: the same rule with no start over before it: marks taken off by hand don't move Play back
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)]
+	public async Task UnmarkedByHand_WithNoStartOver_PlayGoesOnAfterTheLastWatched(bool wholeSeason)
+	{
+		await Both(E(6, 1));
+		if (wholeSeason)
+		{
+			Assert.NotNull(await _client.SetPlayed(Season(2), false));
+		}
+		else
+		{
+			await Mark(E(2, 2), false);
+		}
+
+		Assert.Empty(Held);
+		await Both(E(6, 1));
+	}
+
 	// the review's 3rd: a failed read is no answer
 	[Fact]
 	public async Task WhenItsCardOrTheHistoryCantBeRead_TheStartOverStands_AndHomeKeepsItsCard()

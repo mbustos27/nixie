@@ -191,6 +191,7 @@ public sealed partial class SiloClient : IStartOverServer
 		}
 
 		_finishedHere.TryRemove((home, series), out _);
+		_endedHere.TryRemove((home, series), out _);
 		store.Set(server, user, series, new(series, episode, since, Made: made));
 		return new UpNextBefore(series, before);
 	}
@@ -230,6 +231,7 @@ public sealed partial class SiloClient : IStartOverServer
 
 		if (home == HomeKey)
 		{
+			_endedHere.TryRemove((home, before.Series), out _);
 			HoldStore?.Set(server, user, before.Series, hold);
 		}
 	}

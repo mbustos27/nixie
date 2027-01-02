@@ -240,9 +240,12 @@ if ($g2Theme -eq 'Editorial') {
     # a link-styled button (UI Automation: a Hyperlink), at the genre strip's end below the fold
     $g2Gen = Find-Ui -Name 'All genres' -Type 'Hyperlink' -OffscreenToo
     if ($g2Gen) {
-        [void][OffscreenUi]::SetFocus($g2Gen); Start-Sleep -Milliseconds 600
-        # the focus scrolls it into view: pressed once it has its place on the screen
-        [void](Wait-Until { $b = Find-Ui -Name 'All genres' -Type 'Hyperlink'; $b -and (G2-OnScreen $b) } -Seconds 4 -PollMs 100)
+        # a focus given by a program doesn't scroll the page to it (the strip may be below the fold), the keyboard's does: Tab from
+        # the shelf above, as a person goes
+        $g2From = Find-Ui -Name 'See all' -Contains
+        if (-not $g2From) { $g2From = $g2Gen }
+        [void][OffscreenUi]::SetFocus($g2From); Start-Sleep -Milliseconds 600
+        for ($g2I = 0; $g2I -lt 15 -and -not (G2-HasFocus $g2Gen); $g2I++) { Key 0x09; Start-Sleep -Milliseconds 500 }
         [void](Test-G2Menu -Id $g2Id -Name "Home, All genres, Enter" -Opener (Find-Ui -Name 'All genres' -Type 'Hyperlink') -Open { Key $g2Vk.Enter })
         [void](Test-G2Menu -Id $g2Id -Name "Home, All genres, a click" -Opener (Find-Ui -Name 'All genres' -Type 'Hyperlink') -Open { G2-Click (Find-Ui -Name 'All genres' -Type 'Hyperlink') })
     }

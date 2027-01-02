@@ -378,7 +378,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				failed = unread != HomeParts.None;
 				// 1.23.12 (H6): an older refresh behind Back writes nothing of its result (this Home's), nor does a load that ends after one
 				// begun later has (the saved page's, whichever Home asked): only the rows and the page were guarded
-				var isNewest = newest?.Invoke() != false;
+				var isNewest = !Outdated(newest);
 				var keeps = isNewest && homeCache.LoadEnded(serverUrl ?? "", userId, load);
 				// 1.23.11 (M1): the page is saved as it is, with what it couldn't read: the next visit says so too, and asks again after a
 				// wait that doubles (it was saved as fresh, and for five minutes Home said "Nothing to continue or up next" over a failed read)
@@ -678,9 +678,17 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 	}
 
+	// an answer for a page that is newer by now, or (1.26.1) for a window that is gone
+	private static bool Outdated(Func<bool>? newest) => WindowLife.IsGone || newest?.Invoke() == false;
+
 	// the section's flag follows its list through OnContinueItemsChanged / OnNextUpItemsChanged
 	private void SetContinueItems(IReadOnlyList<BaseItemDto> items)
 	{
+		if (WindowLife.IsGone)
+		{
+			return; // 1.26.1
+		}
+
 		_continueAnswer = items;
 		var visible = ContinueShownOf(items); // Nixie 1.13 (F5): shared with its See all's rest
 
@@ -720,6 +728,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 
 	private void SetNextUpItems(IReadOnlyList<BaseItemDto> items)
 	{
+		if (WindowLife.IsGone)
+		{
+			return; // 1.26.1
+		}
+
 		_nextUpAnswer = items;
 		ShowNextUp();
 		RefreshHero();
@@ -858,7 +871,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				return _continueReads.End(read, false);
 			}
 
-			if (changes == _continueChanges && newest?.Invoke() != false) // 1.8.1 (BH-175-q2)
+			if (changes == _continueChanges && !Outdated(newest)) // 1.8.1 (BH-175-q2)
 			{
 				TakeContinueAnswer(response.Items ?? []); // Nixie 1.13 (F5)
 			}
@@ -866,7 +879,10 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 		finally
 		{
-			IsContinueLoading = false;
+			if (!WindowLife.IsGone)
+			{
+				IsContinueLoading = false;
+			}
 		}
 	}
 
@@ -894,7 +910,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				return _nextUpReads.End(read, false);
 			}
 
-			if (changes == _nextUpChanges && newest?.Invoke() != false) // 1.8.1 (BH-175-q2)
+			if (changes == _nextUpChanges && !Outdated(newest)) // 1.8.1 (BH-175-q2)
 			{
 				TakeNextUpAnswer(response.Items ?? []); // Nixie 1.13 (F5)
 			}
@@ -902,7 +918,10 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 		finally
 		{
-			IsNextUpLoading = false;
+			if (!WindowLife.IsGone)
+			{
+				IsNextUpLoading = false;
+			}
 		}
 	}
 
@@ -930,7 +949,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 
 		var views = libraries.Where(HasLatestRow).Where(x => !NewInHidden(x)).ToList(); // 1.13 (silo2, #18): less the kinds the profile hid on Silo
-		if (!read || (views.Count == 0 && RecentItems.Count > 0) || newest?.Invoke() == false)
+		if (!read || (views.Count == 0 && RecentItems.Count > 0) || Outdated(newest))
 		{
 			return read; // the views could not be read: the cached rows stay (1.8.1: or a newer refresh is on its way)
 		}
@@ -965,7 +984,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	private async Task UpdateHiddenRow(HomeNewRow spec, IReadOnlyList<HomeNewRow> specs, Func<bool>? newest = null)
 	{
 		var row = new NamedQueryResult(spec.Key) { Libraries = spec.Libraries }; // 1.13 (D1): a row's libraries, one or a kind's
-		if (await LatestOf(row) is not { Count: > 0 } items || newest?.Invoke() == false)
+		if (await LatestOf(row) is not { Count: > 0 } items || Outdated(newest))
 		{
 			return; // still nothing recent (or the request failed; 1.8.1: or a newer refresh is on its way)
 		}
@@ -986,7 +1005,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			var items = await LatestOf(row); // 1.13 (D1): a merged row's libraries together
 			// 1.14.5 (the review of wip/1145-minors, Minor 5): each failure in a row lengthens the wait before a visit asks it again
 			// (1.23.12, H6: the newest refresh's only)
-			if (row.Library.Id is { } rowId && newest?.Invoke() != false)
+			if (row.Library.Id is { } rowId && !Outdated(newest))
 			{
 				if (items is null)
 				{
@@ -998,12 +1017,12 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 				}
 			}
 
-			if (items is null && !row.IsLoading && !row.IsFailed)
+			if (WindowLife.IsGone || (items is null && !row.IsLoading && !row.IsFailed))
 			{
 				return; // failed: a cached row stays
 			}
 
-			if (changes != row.Changes || newest?.Invoke() == false)
+			if (changes != row.Changes || Outdated(newest))
 			{
 				return; // asked for before a watch-state change the row shows: older than the row (1.8.1: or than a newer refresh)
 			}
@@ -1034,8 +1053,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 		}
 		finally
 		{
-			row.IsLoading = false;
-			RefreshHero();
+			if (!WindowLife.IsGone)
+			{
+				row.IsLoading = false;
+				RefreshHero();
+			}
 		}
 	}
 
@@ -1283,7 +1305,7 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 	{
 		try
 		{
-			if (!_shown || !play.IsOf(JellyfinClient.BaseUrl, JellyfinClient.UserId))
+			if (!_shown || WindowLife.IsGone || !play.IsOf(JellyfinClient.BaseUrl, JellyfinClient.UserId))
 			{
 				return;
 			}
@@ -1314,6 +1336,11 @@ public partial class HomeViewModel(IJellyfinClient jellyfinClient,
 			var load = homeCache.LoadBegins(); // 1.25.1 (N-1)
 			var takenOut = _takenOut.ToList();
 			await Task.WhenAll(UpdateContinueItems(), UpdateNextUpItems());
+			if (WindowLife.IsGone)
+			{
+				return; // 1.26.1: the rows didn't take it, so nothing is saved of it either
+			}
+
 			var rows = Unread(_continueReads.Read, _nextUpReads.Read); // 1.23.12 (H-3): by each row's newest read
 			if (rows == HomeParts.None)
 			{

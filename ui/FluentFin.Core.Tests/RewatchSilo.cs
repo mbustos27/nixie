@@ -184,8 +184,11 @@ internal sealed class RewatchSilo(SiloBudget budget)
 
 			if (method == HttpMethod.Post)
 			{
-				(this[id].Played, this[id].Position, this[id].At) = (true, 0, Clock);
-				_history[this[id].Show] = (id, Clock, true, "manual");
+				foreach (var episode in Episodes.Where(x => x.Id == id || ((id == $"series-tvdb-{x.Show}" || id == $"season-tvdb-{x.Show}-{x.Season}") && !x.Played)).ToList())
+				{
+					(episode.Played, episode.Position, episode.At) = (true, 0, Clock);
+					_history[episode.Show] = (episode.Id, Clock, true, "manual");
+				}
 			}
 			else if (path.EndsWith("/position", StringComparison.Ordinal))
 			{
