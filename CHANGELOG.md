@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.26.1 - 2027-01-02
+
+Fixes for credits, rewatching and short plays.
+
+- **Player**
+  - The first Play after Nixie starts freezes the window for less time.
+  - On the loading screen, a gamepad's A presses Cancel again.
+  - An episode with a scene after its credits no longer moves on during the credits. Next episode is still there to press,
+    and the next one starts after the scene. A preview of the next episode that the server marks is not waited for,
+    unless "Ads and previews the server marks" is off.
+- **Shows**
+  - On Jellyfin, Play on a show you are watching again goes on with the next episode of your rewatch, as it does on Silo. It
+    starts with the second episode you watch again. "Include shows I'm rewatching" in Settings turns it off.
+- **Continue watching**
+  - On Jellyfin, a film or an episode you stop after half a minute or more keeps its place, as it does on Silo. The server
+    forgets a place in the first 5 percent. This works when you close Nixie too. A place another device left since, and a
+    watched title, stay as they are.
+
 ## 1.26.0 - 2027-01-02
 
 Watch something only together with a friend, and start a show over.

@@ -169,6 +169,18 @@ public static class PlayerKeyRouter
 		or MpvControlsViewModel.Keys.Space or MpvControlsViewModel.Keys.Enter;
 
 	/// <summary>
+	/// Whether the page asks at all: with Nixie's controls, and (1.26.1) on any loading screen, which is up before the controls
+	/// are chosen (a Space right after a click on Play called the start off then). Not for mpv's own controls once its video shows.
+	/// </summary>
+	public static bool Listens(bool nixieControls, bool starting, bool startScreen) => nixieControls || (starting && startScreen);
+
+	/// <summary>
+	/// 1.26.1: whether the loading screen's Space rule is for this press. Not for a gamepad's A, which WinUI hands on as Space: it is the
+	/// press of the focused Cancel, not play and pause (a held one still presses it once).
+	/// </summary>
+	public static bool LoadingRule(bool loading, int originalKey) => loading && originalKey != GamepadA;
+
+	/// <summary>
 	/// The decision for <paramref name="key"/> (a Win32 virtual-key code) with its modifiers. <paramref name="repeat"/>: the key
 	/// was already down (auto-repeat). <paramref name="videoShown"/>: the video is on screen (not the loading or an error screen).
 	/// <paramref name="loading"/>: that screen is the loading screen (its Cancel), not an error's (its Go back).

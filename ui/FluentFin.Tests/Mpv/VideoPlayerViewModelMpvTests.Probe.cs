@@ -48,4 +48,32 @@ public sealed partial class VideoPlayerViewModelMpvTests
 		Assert.Contains("mpv's controls are used", vm.MpvNotice);
 		Assert.Contains("play", _backend.Commands);
 	}
+
+	// 1.26.1: a run's first page and first controls kept the window from answering for 250 to 325 ms after Play, in one go
+	[Theory]
+	[InlineData(false)]
+	[InlineData(true)] // Back in between: nothing more is made or sent
+	public async Task TheFirstControls_AreMadeOnATurnOfTheirOwn_AfterThePageIsUp(bool left)
+	{
+		var movie = Movie();
+		_client.Setup(x => x.GetItem(movie.Id!.Value)).ReturnsAsync(movie);
+		var vm = CreateViewModel();
+		var turn = new TaskCompletionSource();
+		vm.FluentFinControlsChoice = () => (true, null);
+		vm.ControlsTurn = () => turn.Task;
+
+		var opened = vm.OnNavigatedTo(movie);
+		Assert.False(opened.IsCompleted);
+		Assert.True(vm.IsMpvStartScreenVisible); // the page says it is starting
+		Assert.Null(vm.MpvControls);
+		if (left)
+		{
+			await vm.OnNavigatedFrom();
+		}
+
+		turn.SetResult();
+		await opened.WaitAsync(TimeSpan.FromSeconds(10));
+		Assert.Equal(left, vm.MpvControls is null);
+		Assert.Equal(!left, _backend.Commands.Contains("play"));
+	}
 }

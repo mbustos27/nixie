@@ -1284,7 +1284,8 @@ def _found(outer, item):
     out = {"intro": {"start_seconds": 12.0, "end_seconds": 52.0, "source": "detected", "confidence": 0.92,
                      "algorithm": "chromaprint:v1", "detected_at": "2026-11-30T12:00:00.000Z"}}
     if mode == "episodes":
-        out["credits"] = {"start_seconds": round(rt - 45.0, 3), "end_seconds": round(rt, 3), "source": "detected", "confidence": 0.88,
+        end = rt - outer.lib.outro_after
+        out["credits"] = {"start_seconds": round(end - 45.0, 3), "end_seconds": round(end, 3), "source": "detected", "confidence": 0.88,
                           "algorithm": "blackframe:v1", "detected_at": "2026-11-30T12:00:00.000Z"}
     return out
 

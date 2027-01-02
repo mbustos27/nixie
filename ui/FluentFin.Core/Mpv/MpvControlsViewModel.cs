@@ -655,7 +655,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		_nextHasPrevious = false;
 		_nextFollows = false; // 1.13 start
 		_heldMove = 0; // Nixie 1.14 (the review's Minor 1): a press held for the rest of the queue (RestComes) was the item before's
-		_creditsStarts = [];
+		_credits = [];
 		NextItemTitle = null;
 		_backendPosition = 0;
 		_countdownFrom = null; // 1.23.2: this item's own countdown, from where its playback comes into it
@@ -1242,7 +1242,8 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		UpdateSkip();
 
 		// 1.2.0: where the credits start, for the Next pill
-		_creditsStarts = [.. (segments.Segments ?? []).Where(x => x.Type == "Outro").Select(x => x.StartTicks)];
+		_credits = CreditsWithPreviews(Spans("Outro"), Spans("Preview"));
+		List<(long, long)> Spans(string type) => [.. (segments.Segments ?? []).Where(x => x.Type == type).Select(x => (x.StartTicks, x.EndTicks))];
 		UpdateNextPrompt();
 	}
 
@@ -1633,8 +1634,10 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	private bool _queueHasPrevious;
 	private bool _nextHasPrevious;
 
-	/// <summary>Where the item's credits start (its <c>Outro</c> segments, from the server, the file's chapters or online).</summary>
-	private IReadOnlyList<long> _creditsStarts = [];
+	/// <summary>Where the item's credits are (its <c>Outro</c> segments, from the server, the file's chapters or online).</summary>
+	private IReadOnlyList<(long Start, long End)> _credits = [];
+
+	private IEnumerable<long> CreditsStarts => _credits.Select(x => x.Start);
 
 	/// <summary>
 	/// The Next pill shows: there is a next item and the position is near the end (<see cref="NextPromptAt"/>). Also while
@@ -1737,7 +1740,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 	/// The countdown's other button (button review P20, 1.2.0): it does not cancel anything the viewer asked for, it keeps
 	/// this item on. "Watch credits" while the countdown runs in marked end credits, else "Keep watching".
 	/// </summary>
-	public string CancelNextText => CreditsStart(DurationTicks, _creditsStarts) is long credits && PositionTicks >= credits
+	public string CancelNextText => CreditsToTheEnd(DurationTicks, _credits) is long credits && PositionTicks >= credits
 		? "Watch credits"
 		: "Keep watching";
 
@@ -1782,6 +1785,44 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 		return CreditsStart(durationTicks, creditsStarts) is long credits
 			? (credits, Math.Min(credits + length, durationTicks))
 			: (Math.Max(0, durationTicks - length), durationTicks);
+	}
+
+	/// <summary>
+	/// Nixie 1.26.1: credits that end at least this long before the item does have a scene after them. Less is a studio's logo or
+	/// a marker that ends a little early. Longer than <see cref="CountdownSeconds"/>, so the end's own countdown never runs in them.
+	/// </summary>
+	public static readonly TimeSpan SceneAfterCredits = TimeSpan.FromSeconds(15);
+
+	/// <summary>
+	/// Nixie 1.26.1: the credits, each to the end of the marked preview that follows it ("next time"): that is no scene to wait for. A preview
+	/// with no credits before it makes none.
+	/// </summary>
+	public static IReadOnlyList<(long Start, long End)> CreditsWithPreviews(IEnumerable<(long Start, long End)> credits, IReadOnlyList<(long Start, long End)> previews) =>
+		[.. credits.Select(x =>
+		{
+			var end = previews.OrderBy(y => y.Start).Aggregate(x.End, (at, y) => y.Start >= x.Start && y.Start - at < SceneAfterCredits.Ticks ? Math.Max(at, y.End) : at);
+			return (x.Start, end);
+		})];
+
+	/// <summary>
+	/// Nixie 1.26.1: where the credits that run to the item's end start: the countdown's credits. Credits with a scene after them
+	/// (<see cref="SceneAfterCredits"/>) are not: the next item started ten seconds into them, and the scene was never seen. Null: no
+	/// such credits, so the countdown is the item's last seconds, as with none marked. Credits, a scene, and credits again: the last ones.
+	/// </summary>
+	public static long? CreditsToTheEnd(long durationTicks, IEnumerable<(long Start, long End)> credits)
+	{
+		var start = durationTicks;
+		foreach (var part in credits.Where(x => CreditsStart(durationTicks, [x.Start]) is not null).OrderByDescending(x => x.End))
+		{
+			if (start - part.End >= SceneAfterCredits.Ticks)
+			{
+				break;
+			}
+
+			start = Math.Min(start, part.Start);
+		}
+
+		return start < durationTicks ? start : null;
 	}
 
 	/// <summary>
@@ -1877,7 +1918,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 			return;
 		}
 
-		var (start, _) = CountdownSpan(DurationTicks, _creditsStarts);
+		var (start, _) = CountdownSpan(DurationTicks, CreditsToTheEnd(DurationTicks, _credits) is long credits ? [credits] : null);
 		if (PositionTicks < start)
 		{
 			_countdownFrom = null;
@@ -1930,7 +1971,7 @@ public sealed partial class MpvControlsViewModel : ObservableObject
 
 	private void UpdateNextPrompt()
 	{
-		var showNext = ShowsNext && CanNext && !RestComing && !NextUnloaded && PositionTicks >= NextPromptAt(DurationTicks, _creditsStarts);
+		var showNext = ShowsNext && CanNext && !RestComing && !NextUnloaded && PositionTicks >= NextPromptAt(DurationTicks, CreditsStarts);
 		MayAskStill(showNext); // Nixie 1.15 (still): the question takes the pill's place, so it is up before the pill is
 		IsNextPromptVisible = showNext;
 		UpdateStill();

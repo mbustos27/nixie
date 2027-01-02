@@ -1028,7 +1028,10 @@ public partial class App : Application
 		// backend's mpv window is gone before ours is destroyed.
 		// 1.11 (silo, S10): and a native Silo sign-in's plays still open after the backend's stop, stopped (bounded) before the app goes
 		var silo = GetService<Core.Services.SiloClient>();
-		await CloseSequence.RunAsync(GetService<IJellyfinClient>(), GetService<MpvPlaybackService>(), log, stopSiloPlays: () => silo.StopPlaysAsync());
+		var plays = GetService<Core.Services.RecentPlays>();
+		plays.Closing(); // 1.26.1: the backend's shutdown says no other way that the play stopped
+		await CloseSequence.RunAsync(GetService<IJellyfinClient>(), GetService<MpvPlaybackService>(), log,
+			stopSiloPlays: () => Task.WhenAll(silo.StopPlaysAsync(), plays.PlacesAsync())); // 1.26.1: and a short play's place on Jellyfin
 	});
 
 	private static CloseReports? s_closeReports; // UI thread only (the close and the session's end both run there)

@@ -5,6 +5,9 @@
 #            same episode still shows, the Next prompt counts a full countdown from there (in Drive-in under its Up next board,
 #            whose tubes count the same seconds; in any other theme no board), it counts down, and then S1 E2 starts by itself.
 #   resume   back on the season's page, S1 E1 left 28 s before its end, played again from its row: the same.
+#   scene    Nixie 1.26.1: the credits end 25 s before the episode does (a scene after them). Played from just inside them: the
+#            prompt says Next episode with no count, the same episode still shows through the credits and into the scene, and the
+#            count comes in its last ten seconds, then S1 E2.
 #   run-gate.ps1 ... -Checks credits-land, credits-land-silo        (manifest\credits1232.psd1)
 #   run-offscreen.ps1 ... -Script wait:1 -NoA11y -Then tools\gate\checks\6-credits-land.ps1
 # Against the fake server only (its Jellyfin profile marks the last 40 s as credits; its native Silo the last 45 s, and until
@@ -121,6 +124,44 @@ G4-Part 'resume' {
     $script:page = 'player'
     if (-not (Wait-Ui -Id 'PlayPauseButton' -OffscreenToo -Seconds 40)) { throw 'the player did not show' }
     Cl-Landed 'resume' 40
+}
+
+# ---- scene: credits with a scene after them --------------------------------------------------------------------------------------
+G4-Part 'scene' {
+    KM-SetPaused $false
+    Cl-Season
+    # S1 E3, not played yet in this run: a native Silo's markers are read once a file and kept
+    $e3 = @($clS1 | Where-Object { $_.index -eq $clE2.index + 1 })[0]
+    $e4 = @($clS1 | Where-Object { $_.index -eq $clE2.index + 2 })[0]
+    if (-not $e4) { throw 'the fake''s first season has no fourth episode' }
+    $clE1 = $e3; $clE2 = $e4   # in this part only
+    [void](Invoke-Server '/__harness/segments' 'POST' @{ outro_seconds = 45; outro_after = 25 })
+    [void](Invoke-Server '/__harness/played' 'POST' @{ series = $fixture.series.id; played = $false })
+    [void](Invoke-Server '/__harness/position' 'POST' @{ id = $clE1.id; seconds = [math]::Round($clRuntime - 66, 1) })
+    Key 0x52
+    Start-Sleep -Milliseconds 2000
+    $row = Wait-Until { Find-Ui -Name $clE1.name -Type 'ListItem' -Contains -OffscreenToo } -Seconds 20 -PollMs 250
+    if (-not $row) { throw 'no row for the episode on the season''s page' }
+    [void](Invoke-Element $row)
+    $row = $null
+    $script:page = 'player'
+    if (-not (Wait-Ui -Id 'PlayPauseButton' -OffscreenToo -Seconds 40)) { throw 'the player did not show' }
+    $pill = Wait-Until { Cl-Shown 'NextPill' } -Seconds 40 -PollMs 120
+    Start-Sleep -Seconds 2   # Silo's marker takes the place of the file's Credits chapter
+    $pill = Cl-Shown 'NextPill'
+    Shot "$(G4-Id)-scene"
+    G4-Check 'scene' 'in the credits the prompt offers the next episode and counts nothing' ([bool]$pill -and $pill.Current.Name -like 'Next episode*' -and $null -eq (Cl-Count) -and -not (Cl-Shown 'CancelNextButton')) "the prompt '$(if ($pill) { $pill.Current.Name })'"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $counted = $null
+    while ($clock.Elapsed.TotalSeconds -lt 40 -and $null -eq $counted) { Start-Sleep -Milliseconds 400; $counted = Cl-Count }
+    $waited = [math]::Round($clock.Elapsed.TotalSeconds, 1)
+    $left = $clRuntime - (KM-Num 'time-pos')
+    G4-Check 'scene' 'the count comes only in the last ten seconds, after the scene, on the same episode' ($null -eq $counted -or ($left -le 11 -and (Cl-Episode) -like "*$($clE1.name)")) "counting after $waited s, $([math]::Round($left, 1)) s before the end"
+    if ($null -eq $counted) { $counted = Wait-Until { Cl-Count } -Seconds 25 -PollMs 200; $left = $clRuntime - (KM-Num 'time-pos') }
+    G4-Check 'scene' 'the end''s own count runs' ($null -ne $counted -and $left -le 11) "'$counted', $([math]::Round($left, 1)) s before the end"
+    $next = Wait-Until { $t = Cl-Episode; if ($t -like "*$($clE2.name)") { $t } } -Seconds 25 -PollMs 250
+    G4-Check 'scene' 'then the next episode starts by itself' ([bool]$next) "shown '$(Cl-Episode)'"
+    [void](Invoke-Server '/__harness/segments' 'POST' @{ outro_seconds = 40; outro_after = 0 })
 }
 
 [KeysMatrix]::Close()

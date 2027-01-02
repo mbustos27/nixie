@@ -5,6 +5,31 @@ The final pre-commit reviews found nothing of medium severity or above left open
 below is low severity, an accepted cost of the contract, or not verified yet. Each entry
 says where it lives so it can be picked up later. Entries marked "fixed" say what is left.
 
+## Nixie 1.26.1: left open on Jellyfin
+
+- A mark by hand, or Remove from Continue watching, in the moment a short play's place is being written can get the place back.
+- After a sign-out, up to two reads of a short play's place can still go out.
+- With "Ads and previews the server marks" off, the backend sends no Preview segments, so a preview after the credits counts as a scene.
+
+- **Up next on Home after an unwatched episode inside a rewatch.** Home's Up next is Jellyfin's own answer. Its rewatch half names only
+  episodes already watched, so with an unwatched one next (a season started over, one skipped the first time) Home's card is
+  past it. The show's page is right (`JellyfinRewatch`, `ItemPlay.StartIndex`). Home would need that show's episodes: one more request
+  for each show on the row.
+- **A watched episode played again for a minute.** Jellyfin 12 keeps it marked watched, dates it now and clears its place, and
+  nothing in its answer tells that from one played to its end. So Play goes on with the episode after it, and its place isn't kept
+  (`RecentPlays.KeepPlaceAsync` leaves a watched title alone: another device may have finished it).
+- **A short play's place after a quality or track change.** The half minute is counted from the change on.
+- **Two people on one account.** One is further on in a show, the other starts it again from the first season: that is a rewatch to
+  Nixie, so the first one's Play goes on where the other is. Nothing in Jellyfin's answer tells the two apart.
+- **Seasons watched out of order, with an episode started twice.** Jellyfin counts starts. When one of the last two episodes was opened
+  twice the first time, an earlier season watched after a later one counts as a rewatch (`JellyfinRewatch`).
+
+## Nixie 1.26.1: left open in a watch party
+
+- **A scene after the credits, when the friend's side leads.** An older Nixie, or Nixie TV, moves on to the next episode ten seconds into
+  the credits. When that side leads, this one follows it to the next episode (`WatchParty` starts the title the leader went on to), so
+  neither sees the scene. When this side leads, both stay for it.
+
 ## Nixie 1.15.1: Home fixes (wip/home-fix-1.15.1)
 
 - **Watch tonight repeated shows and held the hero's.** Silo sends several episodes of one show; each drew the show's poster. Now one card per show (the first, in Silo's order), and the shows the hero, Up next and Continue watching hold leave the row (kept if one card is left). Tests: SiloUsedMoreTests (2), HomeTitlesTests. Gate: home-repeats-silo.

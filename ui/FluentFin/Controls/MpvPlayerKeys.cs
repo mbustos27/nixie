@@ -180,7 +180,7 @@ public static class MpvPlayerKeys
 			}
 		}
 
-		var decision = Decide(e.Key, e.KeyStatus.WasKeyDown, videoShown, focus, loading);
+		var decision = Decide(e.Key, e.KeyStatus.WasKeyDown, videoShown, focus, PlayerKeyRouter.LoadingRule(loading, (int)e.OriginalKey));
 		switch (decision.Route)
 		{
 			case PlayerKeyRoute.Player when decision.Action is { } action:

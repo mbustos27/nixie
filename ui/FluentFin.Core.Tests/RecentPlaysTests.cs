@@ -134,6 +134,172 @@ public sealed class RecentPlaysTests : IDisposable
 		_reads.Verify(x => x.FinishedHere(It.Is<BaseItemDto>(y => y.Id == item.Id)), finished ? Times.Once() : Times.Never());
 	}
 
+	// ---- Nixie 1.26.1: a short play keeps its place, as on Silo
+
+	private static readonly long Second = TimeSpan.FromSeconds(1).Ticks;
+
+	// watched for so many seconds (the backend's positions), stopped, and the server's answers: its place cleared, then what is written
+	private async Task<RecentPlay> ShortPlay(BaseItemDto item, int seconds, string? reason = "stopped", Action? beforeReported = null)
+	{
+		var id = item.Id!.Value;
+		_client.Setup(x => x.SetResumePosition(id, It.IsAny<long>())).ReturnsAsync((Guid _, long at) => { _server[id] = Copy(_server[id], position: at); return true; });
+		var seen = new List<RecentPlay>();
+		using var _ = _plays.Changes.Subscribe(seen.Add);
+		_events.OnNext(State("playing", id, "ps-1", Runtime));
+		for (var at = 0; at <= seconds; at += 5)
+		{
+			_events.OnNext(Position(at * Second, Runtime));
+			_clock.Advance(TimeSpan.FromSeconds(5));
+		}
+
+		if (reason is not null)
+		{
+			_events.OnNext(Ended(id, reason));
+		}
+
+		_server.TryAdd(id, Copy(item, position: 0));
+		beforeReported?.Invoke();
+		_events.OnNext(Reported(id, "ps-1", "sent"));
+		await _plays.PlacesAsync();
+		await _plays.CatchingUp;
+		return seen.Last(x => x.Reported);
+	}
+
+	[Fact]
+	public async Task AShortPlay_TheServerCleared_KeepsItsPlace_AndHomeShowsIt()
+	{
+		var item = Episode("Pilot", 1);
+		_resume = () => _server.TryGetValue(item.Id!.Value, out var dto) && dto.UserData!.PlaybackPositionTicks > 0 ? [Copy(dto)] : [];
+		var home = await Home();
+
+		var play = await ShortPlay(item, 65);
+
+		_client.Verify(x => x.SetResumePosition(item.Id!.Value, 65 * Second), Times.Once());
+		Assert.Equal((PlayGuess.Resumable, 65 * Second), (play.Guess, play.ServerData!.PlaybackPositionTicks));
+		Assert.True(Until(() => home.ContinueItems.Count == 1), "it is not in Continue watching");
+		Assert.Equal(65 * Second, home.ContinueItems[0].Dto.UserData!.PlaybackPositionTicks);
+	}
+
+	// the review of 1.26.1: a close only shuts the backend down, which reports the play with no `ended` before it
+	[Theory]
+	[InlineData(true)]
+	[InlineData(false)]
+	public async Task AShortPlay_TheCloseStopped_KeepsItsPlace(bool closing)
+	{
+		var item = Episode("Pilot", 1);
+		await ShortPlay(item, 65, reason: null, beforeReported: () =>
+		{
+			if (closing)
+			{
+				_plays.Closing();
+			}
+		});
+		_client.Verify(x => x.SetResumePosition(item.Id!.Value, 65 * Second), closing ? Times.Once() : Times.Never());
+	}
+
+	[Fact]
+	public async Task TheClose_WaitsForThePlace_NotForTheWindowsThread()
+	{
+		var ui = new Mock<IScheduler>(); // never runs what it is given: Windows ending the session holds the UI thread
+		using var plays = new RecentPlays(_events, _client.Object, _clock, ui.Object) { CatchUpRetries = [] };
+		var item = Episode("Pilot", 1);
+		await ShortPlay(item, 65);
+		var watch = System.Diagnostics.Stopwatch.StartNew();
+		await plays.PlacesAsync();
+		Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1.5), $"{watch.ElapsedMilliseconds} ms");
+		Assert.False(plays.CatchingUp.IsCompleted);
+		_client.Verify(x => x.SetResumePosition(item.Id!.Value, 65 * Second), Times.AtLeastOnce());
+	}
+
+	[Theory]
+	[InlineData("before the report", false)]
+	[InlineData("during the read", false)]
+	[InlineData("during the read, its season", false)]
+	[InlineData("during the read, another one", true)]
+	public async Task AMarkByHandSinceTheStop_IsNotUndoneByThePlace(string when, bool written)
+	{
+		var item = Episode("Pilot", 1);
+		var id = item.Id!.Value;
+		_server[id] = Copy(item, position: 0);
+		void Mark()
+		{
+			if (when.EndsWith("season", StringComparison.Ordinal))
+			{
+				ItemUserData.SayMarked(new BaseItemDto { Id = Guid.NewGuid(), Type = BaseItemDto_Type.Season }, [id]);
+			}
+			else
+			{
+				ItemUserData.SayMarked(when.EndsWith("another one", StringComparison.Ordinal) ? Episode("Second", 2) : item);
+			}
+		}
+
+		var reads = 0;
+		_client.Setup(x => x.GetItem(id)).ReturnsAsync(() =>
+		{
+			var answer = Copy(_server[id]);
+			if (reads++ == 0 && when.StartsWith("during", StringComparison.Ordinal))
+			{
+				Mark(); // the answer was made before it
+			}
+
+			return answer;
+		});
+		await ShortPlay(item, 65, beforeReported: when == "before the report" ? Mark : null);
+		_client.Verify(x => x.SetResumePosition(id, It.IsAny<long>()), written ? Times.Once() : Times.Never());
+	}
+
+	[Theory]
+	[InlineData(1)]
+	[InlineData(int.MaxValue)]
+	public async Task AShortPlaysPlace_NotReadBack_IsReadAgain_AndNeverSaidToBeGone(int failures)
+	{
+		var item = Episode("Pilot", 1);
+		var id = item.Id!.Value;
+		_server[id] = Copy(item, position: 0);
+		_client.Setup(x => x.GetItem(id)).ReturnsAsync(() =>
+			_server[id].UserData!.PlaybackPositionTicks > 0 && failures-- > 0 ? throw new HttpRequestException("no answer") : Copy(_server[id]));
+		var play = await ShortPlay(item, 65);
+		var readAgain = failures < 1000;
+		Assert.Equal((readAgain, readAgain ? 65 * Second : null), (play.PlaceKept, play.ServerData?.PlaybackPositionTicks));
+	}
+
+	[Theory]
+	[InlineData("another device went further")]
+	[InlineData("another device finished it")]
+	[InlineData("opened and closed")]
+	[InlineData("left for the next one")]
+	[InlineData("not read")]
+	[InlineData("started again")]
+	public async Task AShortPlaysPlace_IsNotWritten(string why)
+	{
+		var item = Episode("Pilot", 1);
+		var id = item.Id!.Value;
+		var play = await ShortPlay(item, why == "opened and closed" ? 20 : 65, why == "left for the next one" ? "replaced" : "stopped", () =>
+		{
+			switch (why)
+			{
+				case "another device went further": _server[id] = Copy(item, position: 20 * Minute); break;
+				case "another device finished it": _server[id] = Copy(item, position: 0, played: true); break;
+				case "not read": _server.Remove(id); break;
+				case "started again": _events.OnNext(State("playing", id, "ps-2", Runtime)); break;
+			}
+		});
+
+		_client.Verify(x => x.SetResumePosition(It.IsAny<Guid>(), It.IsAny<long>()), Times.Never());
+		Assert.False(play.PlaceKept);
+		Assert.Equal(why == "another device went further" ? 20 * Minute : why == "not read" ? null : 0, play.ServerData?.PlaybackPositionTicks);
+	}
+
+	[Fact]
+	public async Task AShortPlaysPlace_TheServerDoesntTake_IsNotSaidToBeKept()
+	{
+		var item = Episode("Pilot", 1);
+		_server[item.Id!.Value] = Copy(item, position: 0);
+		_client.Setup(x => x.GetItem(item.Id!.Value)).ReturnsAsync(Copy(item, position: 0)); // it answers the write, and drops it
+		var play = await ShortPlay(item, 65);
+		Assert.Equal((false, PlayGuess.NoResumePoint), (play.PlaceKept, play.Guess));
+	}
+
 	// Nixie 1.26: an episode left a moment ago, then its show started over: it isn't laid over Home's rows at its old place
 	[Fact]
 	public void AShowStartedOver_TakesTheLastPlaysAway_AMarkDoesnt()

@@ -38,9 +38,10 @@ public sealed class JellyfinClientMpvRequestTests : IAsyncLifetime
 		return Task.CompletedTask;
 	}
 
-	private async Task LogIn()
+	private async Task LogIn(bool leaveOutRewatching = false)
 	{
 		var settings = new Mock<ISettings>();
+		settings.SetupGet(x => x.LeaveOutRewatching).Returns(leaveOutRewatching);
 		settings.SetupGet(x => x.MediaPlayer).Returns(MediaPlayerType.Mpv);
 		_client = new JellyfinClient(_log, Mock.Of<IObserver<IOutboundWebSocketMessage>>(), Mock.Of<IJumpListService>(), Mock.Of<IDeviceProfileFactory>(), settings.Object, TestHomeCache.Unused());
 		await _client.Initialize(_server.BaseUrl, new AuthenticationResult
@@ -210,6 +211,27 @@ public sealed class JellyfinClientMpvRequestTests : IAsyncLifetime
 		Assert.Equal(episodes, result!.Items!.Select(x => x.Id!.Value));
 		Assert.Equal(4200L, result.Items![1].UserData!.PlaybackPositionTicks);
 		Assert.True(result.Items[0].UserData!.Played);
+	}
+
+	// Nixie 1.26.1: a show watched again goes on where that is, by the dates of that one request (JellyfinRewatchTests has the rule)
+	[Theory]
+	[InlineData(false, 2)]
+	[InlineData(true, 4)] // Settings' "Include shows I'm rewatching" off
+	public async Task SeriesEpisodes_OfAShowWatchedAgain_StartPlayAfterTheOneWatchedLast(bool leftOut, int starts)
+	{
+		var seriesId = Guid.NewGuid();
+		static string Row(int n, string state) => $$$"""{"Id":"{{{Guid.NewGuid():N}}}","Type":"Episode","ParentIndexNumber":1,"IndexNumber":{{{n}}},"UserData":{ {{{state}}} } }""";
+		_server.Respond($"/Shows/{seriesId}/Episodes", 200, $$"""
+			{"Items":[{{Row(1, "\"Played\":true,\"LastPlayedDate\":\"2026-12-20T20:00:00Z\"")}},{{Row(2, "\"Played\":true,\"LastPlayedDate\":\"2026-12-21T20:00:00Z\"")}},
+			{{Row(3, "\"Played\":true,\"LastPlayedDate\":\"2026-02-03T20:00:00Z\"")}},{{Row(4, "\"Played\":true,\"LastPlayedDate\":\"2026-02-04T20:00:00Z\"")}},{{Row(5, "\"Played\":false")}}],"TotalRecordCount":5}
+			""");
+		await LogIn(leftOut);
+		var before = _server.ApiRequests.Count;
+
+		var episodes = (await _client.GetSeriesEpisodes(seriesId))!.Items!;
+
+		Assert.Equal(starts, ItemPlay.StartIndex(episodes));
+		Assert.Single(_server.ApiRequests.Skip(before));
 	}
 
 	[Fact]

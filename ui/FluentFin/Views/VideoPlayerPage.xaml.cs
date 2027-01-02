@@ -216,6 +216,9 @@ public sealed partial class VideoPlayerPage : Page
 				DetachVideo();
 				AttachVideo();
 				break;
+			case nameof(VideoPlayerViewModel.MpvControls) when _videoAttached:
+				WireFrames(); // 1.26.1: a run's first play attaches before it has its controls; nothing when they are wired already
+				break;
 		}
 	}
 
@@ -634,7 +637,7 @@ public sealed partial class VideoPlayerPage : Page
 
 		if (e.Key != VirtualKey.Escape)
 		{
-			if (ViewModel.UsesFluentFinControls && !_navigatedFrom)
+			if (!_navigatedFrom && PlayerKeyRouter.Listens(ViewModel.UsesFluentFinControls, ViewModel.IsMpvStarting, ViewModel.IsMpvStartScreenVisible))
 			{
 				// Nixie 1.12.2: the player's keys once its video is shown and the loading screen is not over it (until then the
 				// screen's Cancel has them)

@@ -49,6 +49,7 @@ subtitle tracks, media segments, trickplay, progress reports). Standard library 
   in 40 films besides, and with FAKESERVER_COLLECTIONS a box set of 40 with a long name. Their names sort right after
   the showcase titles. The fixture's "real_shape" names them (null when off).
 - Segments: POST /__harness/segments {"outro_seconds": N}: the end credits (Outro) run the last N seconds (40).
+  {"outro_after": N}: they end N seconds before the end, with a scene after them (0; Silo's own marker too).
 - Streams: POST /__harness/streams {"stall_after": bytes}: a media answer stops there, its connection open; {"encode_subtitle": true} serves the last embedded subtitle as burnt in
   ("Encode"), so picking it renegotiates the stream (a track change that can fail, with a PlaybackInfo rule).
 - Request log: <out>/requests.jsonl, one line per request (time, method, path, query with keys/tokens redacted,
@@ -72,7 +73,8 @@ subtitle tracks, media segments, trickplay, progress reports). Standard library 
   POST /__harness/art {"art": "white"|"black"|"detail"|""} (Nixie 1.4.0: every image one flat colour from now on, as FAKESERVER_ART
   sets it at start; the image tags change with it, so a client that reads an item again asks for the new picture).
   POST /__harness/played {"series": id, "played": true} (sg-cw: the test user marks a series watched; answers its
-  episodes), POST /__harness/lag {"stopped_ms": N} (sg-cw: Stopped reports applied N ms after they are answered).
+  episodes; "days_ago": N dates them so), POST /__harness/resume {"min_pct": N} (Nixie 1.26.1: a play stopped under N percent
+  loses its place, as on Jellyfin; 0, the default, keeps it), POST /__harness/lag {"stopped_ms": N} (sg-cw: Stopped reports applied N ms after they are answered).
 - Next Up honours EnableRewatching (sg-cw), as Jellyfin's TVSeriesManager does.
 - Devices (1.5.1 fixes, BH-150-M2): as Jellyfin, a sign-in ends the same user's older sessions on the same device id (the
   DeviceId of its Authorization header), so two copies that send one id sign each other out. POST /__harness/revoke
@@ -1255,7 +1257,7 @@ class Server:
                     if method == "POST":
                         return self._send(204)
                     return self._json(200, {"EnableMetrics": False, "ServerName": "Harness Jellyfin (fake)",
-                                            "UICulture": "en-US", "MinResumePct": 5, "MaxResumePct": 90,
+                                            "UICulture": "en-US", "MinResumePct": int(outer.lib.min_resume_pct) or 5, "MaxResumePct": 90,
                                             "MinResumeDurationSeconds": 300, "LibraryMonitorDelay": 60,
                                             "EnableFolderView": False, "IsStartupWizardCompleted": True,
                                             "TrickplayOptions": {"Interval": 10000, "WidthResolutions": [320],
@@ -1632,7 +1634,10 @@ class Server:
                     body = self._body()
                     if "outro_seconds" in body:
                         outer.lib.outro_seconds = float(body["outro_seconds"])
-                    return self._json(200, {"outro_seconds": outer.lib.outro_seconds})
+                    # Nixie 1.26.1: {"outro_after": 30}: a scene of 30 s after the credits (Silo's own marker too)
+                    if "outro_after" in body:
+                        outer.lib.outro_after = float(body["outro_after"])
+                    return self._json(200, {"outro_seconds": outer.lib.outro_seconds, "outro_after": outer.lib.outro_after})
                 # 1.7 keyless: the outside sources a harness run's app asks (NIXIE_OUTSIDE_BASE): /__harness/outside/<host>/... (outside.py)
                 if low.startswith(outside_mod.PREFIX) and outer.outside.handle(
                         self, method, urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)):
@@ -1677,6 +1682,8 @@ class Server:
                     item = outer.lib.set_played(str(body.get("series") or body.get("id") or ""), bool(body.get("played", True)))
                     if not item:
                         return self._json(404, {"error": "no such item"})
+                    if body.get("days_ago") is not None:   # Nixie 1.26.1
+                        outer.lib.set_played_days_ago(item, float(body["days_ago"]))
                     name = outer.creds["username"].lower()
                     uid = next((u for u, v in outer.users.items() if v["name"].lower() == name), None)
                     eps = outer.lib.episodes_of(item["Id"]) if item["kind"] == "series" else []
@@ -1684,6 +1691,10 @@ class Server:
                     return self._json(200, {"episodes": [{"id": e["Id"], "name": e["Name"], "season": e["parent_index"],
                                                           "index": e["index"], "runtime": outer.lib.runtime / 1e7}
                                                          for e in eps]})
+                # Nixie 1.26.1: {"min_pct": 20}: a play stopped under that share of the title loses its place, as on Jellyfin (0: kept)
+                if low == "/__harness/resume" and method == "POST":
+                    outer.lib.min_resume_pct = float(self._body().get("min_pct") or 0)
+                    return self._json(200, {"min_pct": outer.lib.min_resume_pct})
                 # Nixie 1.26 (Start over): {"series": id}: what the test user's episodes of a series are at
                 if low == "/__harness/userdata" and method == "POST":
                     eps = outer.lib.episodes_of((outer.lib.get(str(self._body().get("series") or "")) or {}).get("Id"))

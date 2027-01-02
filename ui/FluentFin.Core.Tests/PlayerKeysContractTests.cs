@@ -1,3 +1,4 @@
+using FluentFin.Core.Mpv;
 using System.Xml.Linq;
 
 namespace FluentFin.Core.Tests;
@@ -59,6 +60,33 @@ public sealed class PlayerKeysContractTests
 			Assert.Equal("False", (string?)element.Attribute("AllowFocusOnInteraction"));
 			Assert.Null(element.Attribute("IsTabStop"));
 		}
+	}
+
+	// 1.26.1: the loading screen is up, its Cancel with the keyboard, before the controls are chosen
+	[Theory]
+	[InlineData(0x0D, true, PlayerKeyRoute.Swallow)] // the Enter still held from Play
+	[InlineData(0x20, false, PlayerKeyRoute.Swallow)]
+	[InlineData(0x20, true, PlayerKeyRoute.Swallow)]
+	[InlineData(0x0D, false, PlayerKeyRoute.Element)] // pressed on Cancel: it cancels
+	public void OnTheLoadingScreen_BeforeTheControlsAreChosen_TheKeysAreWhatTheyAreAfter(int key, bool repeat, PlayerKeyRoute route)
+	{
+		Assert.True(PlayerKeyRouter.Listens(nixieControls: false, starting: true, startScreen: true));
+		Assert.Equal(route, PlayerKeyRouter.Route(key, false, false, false, repeat, videoShown: false, PlayerFocus.Button, loading: true).Route);
+		Assert.True(PlayerKeyRouter.Listens(true, false, false));
+		Assert.False(PlayerKeyRouter.Listens(false, true, false)); // mpv's own controls, its video showing
+		Assert.False(PlayerKeyRouter.Listens(false, false, true)); // an error's Go back, as before
+		var page = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Views", "VideoPlayerPage.xaml.cs"));
+		Assert.Contains("PlayerKeyRouter.Listens(ViewModel.UsesFluentFinControls, ViewModel.IsMpvStarting, ViewModel.IsMpvStartScreenVisible)", page);
+	}
+
+	// 1.26.1: the page attaches the video before a run's first controls exist
+	[Fact]
+	public void TheSeekBarsOwnFrames_AreWired_WhenTheControlsComeAfterTheVideo_AndOnlyOnce()
+	{
+		var page = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Views", "VideoPlayerPage.xaml.cs"));
+		Assert.Matches(@"case nameof\(VideoPlayerViewModel\.MpvControls\) when _videoAttached:\s+WireFrames\(\);", page);
+		var frames = File.ReadAllText(Path.Combine(RepoRoot, "FluentFin", "Views", "VideoPlayerPage.Frames.cs"));
+		Assert.Contains("if (_framesWired || !_attachedComposition || ViewModel.MpvControls is not { FramePreviews: null } controls)", frames);
 	}
 
 	[Fact]
@@ -167,4 +195,13 @@ public sealed class PlayerKeysContractTests
 
 		return dir?.FullName ?? throw new DirectoryNotFoundException("FluentFin.sln not found above " + AppContext.BaseDirectory);
 	}
+
+	/// <summary>1.26.1: a gamepad's A arrives as Space, and presses the loading screen's Cancel once; a keyboard's Space does nothing there.</summary>
+	[Theory]
+	[InlineData(0xC3, false, PlayerKeyRoute.Element)]
+	[InlineData(0xC3, true, PlayerKeyRoute.Swallow)]
+	[InlineData(0x20, false, PlayerKeyRoute.Swallow)]
+	public void OnTheLoadingScreen_AGamepadsAPressesCancel_AndSpaceDoesNot(int originalKey, bool repeat, PlayerKeyRoute route) =>
+		Assert.Equal(route, PlayerKeyRouter.Route(0x20, false, false, false, repeat, videoShown: false, PlayerFocus.Button,
+			PlayerKeyRouter.LoadingRule(true, originalKey)).Route);
 }

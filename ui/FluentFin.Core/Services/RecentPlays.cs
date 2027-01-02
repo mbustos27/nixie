@@ -76,6 +76,16 @@ public sealed record RecentPlay(Guid ItemId, string PlaySessionId, long? Positio
 	/// <summary>1.25.3: how long it was watched (<see cref="SiloWatched"/>'s count).</summary>
 	public TimeSpan Watched { get; init; }
 
+	/// <summary>
+	/// Nixie 1.26.1: a short play the server clears (<see cref="PlayGuess.NoResumePoint"/>) that keeps its place, by Silo's rule (<see cref="SiloShortPlay"/>):
+	/// watched long enough, and not left for another title.
+	/// </summary>
+	internal bool KeepsPlace => Guess == PlayGuess.NoResumePoint && string.Equals(EndedReason, "stopped", StringComparison.Ordinal)
+		&& Watched >= TimeSpan.FromSeconds(SiloShortPlay.WatchedLeast) && PositionTicks >= TimeSpan.FromSeconds(SiloShortPlay.AtStart).Ticks;
+
+	/// <summary>Nixie 1.26.1: Nixie wrote that place, and the server has it.</summary>
+	public bool PlaceKept { get; init; }
+
 	/// <summary>How far in it stopped (0-100), when known.</summary>
 	public double? Percent => PositionTicks is { } position && RuntimeTicks is > 0 and var runtime ? Math.Clamp(100.0 * position / runtime, 0, 100) : null;
 
@@ -88,6 +98,11 @@ public sealed record RecentPlay(Guid ItemId, string PlaySessionId, long? Positio
 			if (string.Equals(EndedReason, "eof", StringComparison.Ordinal))
 			{
 				return PlayGuess.Watched;
+			}
+
+			if (PlaceKept)
+			{
+				return PlayGuess.Resumable;
 			}
 
 			if (Percent is not { } percent || RuntimeTicks is not { } runtime)
@@ -180,6 +195,7 @@ public sealed class RecentPlays : IDisposable
 		_subscription = events.Subscribe(Handle);
 		SignInState.Changed += OnSignInChanged;
 		ItemUserData.Changed += OnUserDataChanged;
+		ItemUserData.MarkedByHand += OnMarkedByHand;
 		if (silo is not null)
 		{
 			silo.ProofRenewed += OnProofRenewed;
@@ -227,6 +243,39 @@ public sealed class RecentPlays : IDisposable
 		}
 	}
 
+	private Task _places = Task.CompletedTask;
+
+	// short plays the server took the stop of, by session, until their place is written (KeepPlaceAsync); one marked by hand meanwhile leaves
+	private readonly Dictionary<string, Guid> _keeping = new(StringComparer.Ordinal);
+	private bool _closing;
+
+	/// <summary>
+	/// Nixie 1.26.1: the app closes: before the backend's shutdown, which reports the play with no <c>ended</c> before it (docs/BRIDGE.md §3). From
+	/// now on a play reported like that was stopped.
+	/// </summary>
+	public void Closing()
+	{
+		lock (_lock)
+		{
+			_closing = true;
+		}
+	}
+
+	/// <summary>
+	/// Nixie 1.26.1: the places of short plays still being written (<see cref="RecentPlay.KeepsPlace"/>), for the app's close: 2 s at most. Not what
+	/// is shown of them: that waits for the UI thread, which Windows ending the session holds. Never throws.
+	/// </summary>
+	public async Task PlacesAsync()
+	{
+		Task places;
+		lock (_lock)
+		{
+			places = _places;
+		}
+
+		await Task.WhenAny(places, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false);
+	}
+
 	/// <summary>The plays of this server and user that ended in the last <see cref="KeptFor"/>, the latest of each item, oldest first.</summary>
 	public IReadOnlyList<RecentPlay> Recent(string? serverUrl, Guid userId)
 	{
@@ -251,6 +300,7 @@ public sealed class RecentPlays : IDisposable
 	{
 		SignInState.Changed -= OnSignInChanged;
 		ItemUserData.Changed -= OnUserDataChanged;
+		ItemUserData.MarkedByHand -= OnMarkedByHand;
 		if (_silo is not null)
 		{
 			_silo.ProofRenewed -= OnProofRenewed;
@@ -305,10 +355,15 @@ public sealed class RecentPlays : IDisposable
 		if (changed.Outcome == BridgeReported.Sent)
 		{
 			// the server took the report: reported once it shows it (CatchUpAsync)
-			var catchUp = Task.Run(() => CatchUpAsync(changed));
+			var placed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 			lock (_lock)
 			{
+				var catchUp = Task.Run(() => CatchUpAsync(changed, placed));
 				_catchingUp = _catchingUp.IsCompleted ? catchUp : Task.WhenAll(_catchingUp, catchUp);
+				if (_keeping.ContainsKey(changed.PlaySessionId))
+				{
+					_places = _places.IsCompleted ? placed.Task : Task.WhenAll(_places, placed.Task);
+				}
 			}
 			return;
 		}
@@ -427,7 +482,17 @@ public sealed class RecentPlays : IDisposable
 			_current = null;
 		}
 
+		if (_closing && reported.Outcome == BridgeReported.Sent)
+		{
+			session.EndedReason ??= "stopped";
+		}
+
 		var play = session.Play(reported.Outcome ?? "", _time.GetUtcNow());
+		if (play.KeepsPlace && reported.Outcome == BridgeReported.Sent && !session.Marked)
+		{
+			_keeping[play.PlaySessionId] = play.ItemId;
+		}
+
 		if (session.Refused && reported.Outcome == BridgeReported.Failed && play.PositionTicks is not null)
 		{
 			// 1.7.5 (BH-151-m8): its place is sent after the user signs in again (SendOwedAsync)
@@ -485,6 +550,25 @@ public sealed class RecentPlays : IDisposable
 			if (e.StartOver == StartOverStep.Done)
 			{
 				_recent.Clear(); // 1.26: one of its episodes, just played, was shown at its old place for up to a minute (which show a play is of isn't known here)
+				_keeping.Clear(); // 1.26.1
+			}
+		}
+	}
+
+	// 1.26.1: marked watched or unwatched, or its progress reset, since it stopped: the place a short play left would undo that
+	private void OnMarkedByHand(BaseItemDto dto, IReadOnlyList<Guid>? episodes)
+	{
+		bool IsMarked(Guid item) => item == dto.Id || episodes?.Contains(item) == true;
+		lock (_lock)
+		{
+			foreach (var key in _keeping.Where(x => IsMarked(x.Value)).Select(x => x.Key).ToList())
+			{
+				_keeping.Remove(key);
+			}
+
+			foreach (var session in _sessions.Values.Where(x => x.EndedReason is not null && IsMarked(x.ItemId)))
+			{
+				session.Marked = true;
 			}
 		}
 	}
@@ -636,7 +720,7 @@ public sealed class RecentPlays : IDisposable
 
 	// the server took the Stopped report: its user data of the item, read again while it does not show the play yet (at most
 	// CatchUpRetries more times), then the play is reported with it, and every surface showing the item gets it (UI thread)
-	private async Task CatchUpAsync(RecentPlay play)
+	private async Task CatchUpAsync(RecentPlay play, TaskCompletionSource placed)
 	{
 		UserItemDataDto? data = null;
 		try
@@ -669,6 +753,20 @@ public sealed class RecentPlays : IDisposable
 			_logger?.LogInformation("The played item {ItemId} could not be read again after its stop report: {Error}", play.ItemId, ex.GetType().Name);
 		}
 
+		var (written, now) = await KeepPlaceAsync(play, data).ConfigureAwait(false);
+		placed.SetResult(); // the close waits for no more than this
+		if (written)
+		{
+			// not read back: what was read before the write is no news of it, so it is read again, and told to nobody until it is known
+			for (var attempt = 0; now is null && attempt < CatchUpRetries.Count; attempt++)
+			{
+				await Task.Delay(CatchUpRetries[attempt], _time).ConfigureAwait(false);
+				now = await ReadBackAsync(play).ConfigureAwait(false);
+			}
+
+			(play, data) = (play with { PlaceKept = now is { PlaybackPositionTicks: > 0 } }, now);
+		}
+
 		play = play with { ServerData = data };
 		Emit(play);
 		if (data is null || _ui is null)
@@ -696,6 +794,57 @@ public sealed class RecentPlays : IDisposable
 			}
 		});
 		await done.Task;
+	}
+
+	/// <summary>
+	/// Nixie 1.26.1: Jellyfin clears the place of a play that stops under its share of the title (5 %: a minute of an episode). As for Silo
+	/// (<see cref="SiloShortPlay"/>), Nixie writes it once the server has the stop, but only where the server then holds nothing: a place another
+	/// device left since, and a title watched, stay as they are. The position alone is written (as an Undo writes it), no playback report:
+	/// the backend is the one reporter. Written: it was sent; Now: the item as the server has it then, null when it couldn't be read. Never throws.
+	/// </summary>
+	private async Task<(bool Written, UserItemDataDto? Now)> KeepPlaceAsync(RecentPlay play, UserItemDataDto? held)
+	{
+		if (!StillKeeps(play) || held is not { Played: not true, PlaybackPositionTicks: null or 0 } || !play.IsOf(_client.BaseUrl, _client.UserId)
+			|| play.PositionTicks is not { } position)
+		{
+			return default;
+		}
+
+		try
+		{
+			await _client.SetResumePosition(play.ItemId, position).ConfigureAwait(false);
+		}
+		catch (Exception)
+		{
+			// refused, or taken with no answer: the read says
+		}
+
+		// read back whatever it answered: a server that drops a small place answers the write all the same
+		var now = await ReadBackAsync(play).ConfigureAwait(false);
+		_logger?.LogInformation("[plays] the place of a short play of {ItemId}: {What}", play.ItemId,
+			now is null ? "sent, not known to be kept (not read back)" : now.PlaybackPositionTicks is > 0 ? "written by Nixie" : "not kept");
+		return (true, now);
+	}
+
+	private async Task<UserItemDataDto?> ReadBackAsync(RecentPlay play)
+	{
+		try
+		{
+			return play.IsOf(_client.BaseUrl, _client.UserId) ? (await _client.GetItem(play.ItemId).ConfigureAwait(false))?.UserData : null;
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	// its place is its own to keep: not marked by hand since, nor the same title started again here (then its place is that play's)
+	private bool StillKeeps(RecentPlay play)
+	{
+		lock (_lock)
+		{
+			return _keeping.Remove(play.PlaySessionId) && !_sessions.Values.Any(x => x.ItemId == play.ItemId);
+		}
 	}
 
 	private sealed class Session(string playSessionId, Guid itemId, string? serverUrl, Guid userId)
@@ -731,6 +880,9 @@ public sealed class RecentPlays : IDisposable
 		public long? RuntimeTicks { get; set; }
 
 		public string? EndedReason { get; set; }
+
+		/// <summary>1.26.1: marked by hand since it ended.</summary>
+		public bool Marked { get; set; }
 
 		/// <summary>1.7.5 (BH-151-m8): the server refused its reports (<c>auth_failed</c>).</summary>
 		public bool Refused { get; set; }

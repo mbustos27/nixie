@@ -73,6 +73,13 @@ public partial class JellyfinClient
 	/// </summary>
 	public async Task<BaseItemDtoQueryResult?> GetSeriesEpisodes(Guid seriesId)
 	{
+		var answer = await ReadSeriesEpisodes(seriesId);
+		ItemPlay.FollowsRewatches(answer?.Items ?? [], () => NextUpRewatching); // Nixie 1.26.1
+		return answer;
+	}
+
+	private async Task<BaseItemDtoQueryResult?> ReadSeriesEpisodes(Guid seriesId)
+	{
 		try
 		{
 			var first = await EpisodesPage(seriesId, null);

@@ -114,6 +114,10 @@ class Library:
         self.runtime = runtime_ticks
         #: how long the end credits (the Outro segment) run, to the end; POST /__harness/segments changes it
         self.outro_seconds = 40
+        #: Nixie 1.26.1: a scene of that many seconds after the credits, which end before it (the same POST's outro_after)
+        self.outro_after = 0
+        #: Nixie 1.26.1: a play stopped under this share of the title loses its place, as on Jellyfin (0: off; POST /__harness/resume)
+        self.min_resume_pct = 0
         #: Nixie 1.4.0: the showcase movie's trailer link instead of the harness's YouTube id (POST /__harness/trailer {"url"})
         self.trailer_url = None
         #: Nixie 1.10 (B11): the showcase movie lists no trailer either (POST /__harness/trailer {"none": true}): the app's
@@ -1299,6 +1303,8 @@ class Library:
                 ud["position"] = max(0, int(position_ticks))
             if stopped and self.runtime and ud["position"] >= 0.9 * self.runtime:
                 ud.update(played=True, position=0, play_count=ud["play_count"] + 1)
+            elif stopped and self.runtime and ud["position"] < self.min_resume_pct / 100 * self.runtime:
+                ud["position"] = 0   # Nixie 1.26.1: as Jellyfin's MinResumePct; off until POST /__harness/resume
         return item
 
     def set_played(self, item_id, played):
@@ -1313,6 +1319,11 @@ class Library:
                     ud.update(played=played, position=0, last_played=_utcnow() if played else None,
                               play_count=ud["play_count"] + 1 if played else ud["play_count"])
         return item
+
+    def set_played_days_ago(self, item, days):
+        """Nixie 1.26.1: when the item's watched episodes were last played (an hour apart, in order)."""
+        for k, t in enumerate(self.episodes_of(item["Id"]) if item["kind"] == "series" else [item]):
+            self._ud(t["Id"])["last_played"] = _utcnow() - datetime.timedelta(days=days) + datetime.timedelta(hours=k)
 
     def set_position(self, item_id, ticks):
         """The user's resume point, as Jellyfin's POST /UserItems/{id}/UserData sets it (0: out of Continue Watching)."""
@@ -1532,8 +1543,9 @@ class Library:
             out.append({"Id": _id("seg", item["Id"], "intro"), "ItemId": item["Id"], "Type": "Intro",
                         "StartTicks": 10 * TICKS, "EndTicks": 40 * TICKS})
         if item["kind"] in ("episode", "movie"):
+            end = rt - int(self.outro_after * TICKS)
             out.append({"Id": _id("seg", item["Id"], "outro"), "ItemId": item["Id"], "Type": "Outro",
-                        "StartTicks": max(0, rt - int(self.outro_seconds * TICKS)), "EndTicks": rt})
+                        "StartTicks": max(0, end - int(self.outro_seconds * TICKS)), "EndTicks": end})
         return out
 
     # ---------------------------------------------------------------- queries

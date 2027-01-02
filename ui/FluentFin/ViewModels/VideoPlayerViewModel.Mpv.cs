@@ -221,6 +221,28 @@ public partial class VideoPlayerViewModel
 	/// <summary>Home's probe of libmpv, under way or done (tests give a slow one); never faults.</summary>
 	internal Func<Task> LibmpvProbe { get; set; } = FluentFin.Controls.PlayIntent.Probe;
 
+	/// <summary>1.26.1: see <see cref="FirstControlsTurn"/> (tests give a slow one).</summary>
+	internal Func<Task> ControlsTurn { get; set; } = FirstControlsTurn;
+
+	private static bool s_controlsMade;
+
+	/// <summary>
+	/// 1.26.1: a run's first player page and then its first controls are each read and compiled then, 150 and 75 ms of the
+	/// window's thread, one after the other. Before the first controls the window takes what waits for it and draws the page.
+	/// </summary>
+	private static Task FirstControlsTurn()
+	{
+		if (s_controlsMade || SynchronizationContext.Current is not Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext
+			|| Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread() is not { } queue)
+		{
+			return Task.CompletedTask;
+		}
+
+		s_controlsMade = true;
+		var turn = new TaskCompletionSource();
+		return queue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, turn.SetResult) ? turn.Task : Task.CompletedTask;
+	}
+
 	/// <summary>The same answer the video surface gives the backend at connect (<see cref="FluentFin.Mpv.MpvVideoSurfaceChoice"/>).</summary>
 	private (bool Use, string? WhyNot) ChooseControls()
 	{
@@ -345,6 +367,20 @@ public partial class VideoPlayerViewModel
 
 		// fluentfin-mpv player controls: the same answer the video surface gives the backend at connect
 		var (useFluentFinControls, whyNot) = ChooseControls();
+		if (useFluentFinControls && ControlsTurn() is { IsCompleted: false } turn)
+		{
+			if (parameter is not MpvSelfTestRequest)
+			{
+				FluentFin.Controls.PlayIntent.Say(); // as above: the backend's start runs beside it
+			}
+
+			await turn;
+			if (_mpvLeaving || !mpvPlayback.IsCurrent(generation))
+			{
+				return true;
+			}
+		}
+
 		UsesFluentFinControls = useFluentFinControls;
 		_siloFeed = parameter is MpvSelfTestRequest ? null : CreateSiloFeed(generation); // 1.10 silo (B3)
 		if (_siloSaves.IsCancellationRequested)

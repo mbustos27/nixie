@@ -41,6 +41,7 @@ public static class ItemPlay
 	/// <list type="number">
 	/// <item>Nixie 1.25.3: where the show is being watched again, when the client knows it (<see cref="RewatchSays"/>), though that episode
 	/// is marked watched.</item>
+	/// <item>Nixie 1.26.1: the same on Jellyfin, by the dates (<see cref="FollowsRewatches"/>, <see cref="Services.JellyfinRewatch"/>).</item>
 	/// <item>The server's own answer, when a read named one (<see cref="ServerSays"/>: Silo's <c>play_content_id</c>) and that
 	/// episode is not finished.</item>
 	/// <item>With dates (Jellyfin): what was played last decides. An episode under way: it is resumed. A watched one: the first
@@ -54,6 +55,11 @@ public static class ItemPlay
 	/// </summary>
 	public static int StartIndex(IReadOnlyList<BaseItemDto> episodes)
 	{
+		if (Rewatched(episodes) is { } rewatched)
+		{
+			return episodes.TakeWhile(x => !ReferenceEquals(x, rewatched)).Count();
+		}
+
 		static bool Watched(BaseItemDto e) => e.UserData?.Played == true;
 		static bool UnderWay(BaseItemDto e) => e.UserData?.PlaybackPositionTicks is > 0;
 		static DateTimeOffset At(BaseItemDto e) => e.UserData?.LastPlayedDate ?? DateTimeOffset.MinValue;
@@ -172,6 +178,23 @@ public static class ItemPlay
 	/// </summary>
 	public static void RewatchSays(BaseItemDto episode) => ServerNext.AddOrUpdate(episode, Again);
 
+	private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BaseItemDto, Func<bool>> ByDates = [];
+
+	/// <summary>
+	/// Nixie 1.26.1: these copies of a series' episodes say by their dates whether the show is being watched again, as long as
+	/// <paramref name="included"/> (Settings' "Include shows I'm rewatching"). It is worked out at each look, so a mark made here counts at once.
+	/// </summary>
+	public static void FollowsRewatches(IEnumerable<BaseItemDto> episodes, Func<bool> included)
+	{
+		foreach (var episode in episodes)
+		{
+			ByDates.AddOrUpdate(episode, included);
+		}
+	}
+
+	private static BaseItemDto? Rewatched(IReadOnlyList<BaseItemDto> episodes) =>
+		episodes.Count > 0 && ByDates.TryGetValue(episodes[0], out var included) && included() ? Services.JellyfinRewatch.Next(episodes) : null;
+
 	/// <summary>Nixie 1.26: whether this copy is still the one named (<see cref="ServerSays"/>, <see cref="RewatchSays"/>).</summary>
 	internal static bool IsSaid(BaseItemDto episode) => ServerNext.TryGetValue(episode, out _);
 
@@ -217,7 +240,7 @@ public static class ItemPlay
 			return new PlayTarget(label, name, percent, episode.Id, episode);
 		}
 
-		if (episode.UserData?.Played == true && !(ServerNext.TryGetValue(episode, out var said) && ReferenceEquals(said, Again)))
+		if (episode.UserData?.Played == true && !(ServerNext.TryGetValue(episode, out var said) && ReferenceEquals(said, Again)) && !ReferenceEquals(Rewatched(episodes), episode))
 		{
 			// every episode is watched and none is under way again: Play starts the first one, from its beginning
 			return new PlayTarget("Play from the start", title.Length > 0 ? $"Play from the start, {title}" : "Play from the start", null);
