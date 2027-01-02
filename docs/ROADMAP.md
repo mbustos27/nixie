@@ -1,5 +1,13 @@
 # Nixie roadmap
 
+Updated 2027-01-02, 12:20 PM PT: **1.26.1 is released** (12:18 PM PT, tag v1.26.1, built on GitHub from d1149ab6).
+
+- **Fixed in 1.26.1, player:** the first Play after Nixie starts freezes the window for less time (237 ms at most in the checks, 302 before), a gamepad's A presses Cancel on the loading screen, and an episode with a scene after its credits no longer moves on during the credits.
+- **Fixed in 1.26.1 on Jellyfin:** Play follows a rewatch, and a film or an episode stopped after half a minute or more keeps its place. Silo had both already.
+- **Not checked:** real libraries, a real gamepad, Windows shutting down during a short play.
+- **Next on the PC, 1.26.2:** marks made by hand while a short play is being saved, no reads after sign-out, and previews after the credits when "Ads and previews the server marks" is off.
+- **TV 1.6 is being built again:** Friends and Watch together, with the TV as its own friend. The lock comes after.
+
 Updated 2027-01-02, 9:49 AM PT: **Nixie for TV 1.5.6 is released** (9:47 AM PT, tag v1.5.6). PC 1.26.1 is in its review fixes.
 
 - **Released: TV 1.5.6.** Start over for a show or a season, Go to show opens the first season, Up next and Play follow a rewatch, normal audio instead of commentary, short plays keep their place on Silo. Not checked on a TV with a real server.
